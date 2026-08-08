@@ -34,6 +34,7 @@ init_vm_object :: (vm: *Vm) {
         add_static_method(vm, object_obj, "entries",                  object_entries);
         add_static_method(vm, object_obj, "assign",                   object_assign);
         add_static_method(vm, object_obj, "getOwnPropertyNames",      object_get_own_property_names);
+        add_static_method(vm, object_obj, "getOwnPropertySymbols",    object_get_own_property_symbols);
         add_static_method(vm, object_obj, "isExtensible",             object_is_extensible);
         add_static_method(vm, object_obj, "is",                       object_is);
 
@@ -754,10 +755,48 @@ object_get_own_property_names :: (vm: *Vm, this: Value, arguments: [] Value, is_
     obj := arg.object;
     if !obj return .{ type = .OBJECT, object = arr_obj };
 
-    for obj.shape.property_names {
-        offset_pointer := table_find_pointer(*obj.shape.property_offsets, it);
-        if offset_pointer && offset_pointer.* < obj.fields.count && obj.fields[offset_pointer.*].type != .EMPTY {
-            array_add(*arr_obj.elements, Value.{ type = .STRING, s = copy_string(it) });
+    if obj.shape {
+        for obj.shape.property_names {
+            if starts_with(it, "@@") continue;
+            offset_pointer := table_find_pointer(*obj.shape.property_offsets, it);
+            if offset_pointer && offset_pointer.* < obj.fields.count && obj.fields[offset_pointer.*].type != .EMPTY {
+                array_add(*arr_obj.elements, Value.{ type = .STRING, s = copy_string(it) });
+            }
+        }
+    }
+
+    set_object_property(vm, arr_obj, "length", .{ type = .NUMBER, number = cast(float64) arr_obj.elements.count });
+    return .{ type = .OBJECT, object = arr_obj };
+}
+
+object_get_own_property_symbols :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    arr_obj := allocate_object(vm);
+    arr_obj.kind = .ARRAY;
+    arr_obj.prototype = vm.array_prototype;
+
+    if arguments.count == 0 return .{ type = .OBJECT, object = arr_obj };
+
+    arg := arguments[0];
+    if arg.type != .OBJECT && arg.type != .ARRAY && arg.type != .FUNCTION && arg.type != .NATIVE_FUNCTION {
+        return .{ type = .OBJECT, object = arr_obj };
+    }
+
+    obj := arg.object;
+    if !obj return .{ type = .OBJECT, object = arr_obj };
+
+    if obj.shape {
+        for obj.shape.property_names {
+            if starts_with(it, "@@") {
+                offset_pointer := table_find_pointer(*obj.shape.property_offsets, it);
+                if offset_pointer && offset_pointer.* < obj.fields.count && obj.fields[offset_pointer.*].type != .EMPTY {
+                    sym_obj := allocate_object(vm);
+                    sym_obj.kind = .SYMBOL;
+                    sym_obj.prototype = vm.symbol_prototype;
+                    sym_obj.primitive_value = .{ type = .STRING, s = copy_string(it) };
+                    sym_val := Value.{ type = .SYMBOL, object = sym_obj, symbol_object = sym_obj };
+                    array_add(*arr_obj.elements, sym_val);
+                }
+            }
         }
     }
 
