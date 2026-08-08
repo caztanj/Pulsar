@@ -520,6 +520,7 @@ Gc_Object_Kind :: enum u8 {
     DATA_VIEW;
     BIGINT_WRAPPER;
     ERROR;
+    FINALIZATION_REGISTRY;
 }
 
 Gc_Object :: struct {

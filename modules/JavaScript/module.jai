@@ -124,6 +124,7 @@ Permission :: enum_flags {
 #load "extensions/atomics.jai";
 #load "extensions/bigint.jai";
 #load "extensions/uri.jai";
+#load "extensions/finalization_registry.jai";
 
 #scope_module
 
