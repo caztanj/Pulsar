@@ -545,7 +545,15 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     last_value = registers_data[instruction.dest];
 
                 case .SET_FIELD;
-                    object := registers_data[instruction.dest].object;
+                    target_val := *registers_data[instruction.dest];
+                    if target_val.type == .NULL || target_val.type == .UNDEFINED {
+                        type_str := ifx target_val.type == .NULL then "null" else "undefined";
+                        property_name := vm.program.property_names[instruction.imm];
+                        throw_exception(vm, tprint("TypeError: Cannot set property '%' of %", property_name, type_str));
+                        break;
+                    }
+
+                    object := target_val.object;
 
                     if object {
                         property_name := vm.program.property_names[instruction.imm];
@@ -607,6 +615,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     property_name := vm.program.property_names[instruction.imm];
 
                     vm.last_looked_up_property = property_name;
+
+                    if value.type == .NULL || value.type == .UNDEFINED {
+                        type_str := ifx value.type == .NULL then "null" else "undefined";
+                        throw_exception(vm, tprint("TypeError: Cannot read property '%' of %", property_name, type_str));
+                        break;
+                    }
 
                     if (value.type == .OBJECT || value.type == .ARRAY) && value.object {
                         object := value.object;
