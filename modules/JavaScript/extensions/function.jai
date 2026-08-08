@@ -17,7 +17,13 @@ init_vm_function :: (vm: *Vm) {
         set_object_property(vm, vm.function_prototype, "arguments__setter__", args_setter_val);
 
         add_instance_method(vm, vm.function_prototype, "call", function_call);
+        add_instance_method(vm, vm.function_prototype, "apply", function_apply);
         add_instance_method(vm, vm.function_prototype, "bind", function_bind);
+
+        found_apply, apply_val := lookup_property(vm, vm.function_prototype, "apply");
+        if found_apply && apply_val.type == .NATIVE_FUNCTION && apply_val.object {
+            set_object_property(vm, apply_val.object, "length", Value.{ type = .NUMBER, number = 2.0 });
+        }
 
         vm.async_function_prototype = allocate_object(vm);
         vm.async_function_prototype.prototype = vm.function_prototype;
@@ -393,6 +399,70 @@ function_call :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
     }
 
     return call_value(vm, this_arg, this, call_args, false);
+}
+
+function_apply :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .FUNCTION && this.type != .NATIVE_FUNCTION {
+        throw_exception(vm, "TypeError: Function.prototype.apply called on non-callable");
+        return .{};
+    }
+
+    this_arg := Value.{ type = .UNDEFINED };
+    if arguments.count > 0 {
+        this_arg = arguments[0];
+    }
+
+    arg_array := Value.{ type = .UNDEFINED };
+    if arguments.count > 1 {
+        arg_array = arguments[1];
+    }
+
+    if arg_array.type == .UNDEFINED || arg_array.type == .NULL {
+        return call_value(vm, this_arg, this, .[]);
+    }
+
+    if arg_array.type != .OBJECT && arg_array.type != .ARRAY {
+        throw_exception(vm, "TypeError: CreateListFromArrayLike called on non-object");
+        return .{};
+    }
+
+    arg_obj := arg_array.object;
+    if !arg_obj return call_value(vm, this_arg, this, .[]);
+
+    found_len, len_val := lookup_property(vm, arg_obj, "length");
+    if vm.has_exception return .{};
+
+    len: s64 = 0;
+    if found_len {
+        len_num := value_to_number(len_val);
+        if vm.has_exception return .{};
+        if !isnan(len_num) && len_num > 0 {
+            if len_num > 9007199254740991.0 len_num = 9007199254740991.0;
+            len = cast(s64) len_num;
+        }
+    }
+
+    if len > 2147483647 {
+        throw_exception(vm, "RangeError: Invalid array length");
+        return .{};
+    }
+
+    args_list: [..] Value;
+    args_list.allocator = temp;
+
+    for i: 0..len - 1 {
+        idx_str := tprint("%", i);
+        found_elem, elem_val := lookup_property(vm, arg_obj, idx_str);
+        if vm.has_exception return .{};
+
+        if found_elem {
+            array_add(*args_list, elem_val);
+        } else {
+            array_add(*args_list, .{ type = .UNDEFINED });
+        }
+    }
+
+    return call_value(vm, this_arg, this, args_list);
 }
 
 function_bind :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
