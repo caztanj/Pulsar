@@ -1254,25 +1254,25 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
             node.callee = parse_postfix(parser, allow_calls = false);
 
             skip_whitespace_and_comments(parser);
-            consume(parser, "(");
+            if match(parser, "(") {
+                if !check(parser, ")") {
+                    while true {
+                        skip_whitespace_and_comments(parser);
 
-            if !check(parser, ")") {
-                while true {
-                    skip_whitespace_and_comments(parser);
+                        argument := parse_expression(parser);
+                        array_add(*node.arguments, xx argument);
 
-                    argument := parse_expression(parser);
-                    array_add(*node.arguments, xx argument);
+                        skip_whitespace_and_comments(parser);
 
-                    skip_whitespace_and_comments(parser);
+                        if !match(parser, ",") break;
 
-                    if !match(parser, ",") break;
-
-                    skip_whitespace_and_comments(parser);
-                    if check(parser, ")") break;
+                        skip_whitespace_and_comments(parser);
+                        if check(parser, ")") break;
+                    }
                 }
-            }
 
-            consume(parser, ")");
+                consume(parser, ")");
+            }
 
             return xx node;
         } else if token.text == "this" {
