@@ -704,6 +704,12 @@ validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body
             }
 
             if param_name.count > 0 {
+                if param_name == "eval" || param_name == "arguments" {
+                    tok := Token.{ line = p.line, column = p.column, text = param_name };
+                    report_parse_error(parser, tok, tprint("SyntaxError: Parameter name '%' is not allowed in strict mode", param_name));
+                    return;
+                }
+
                 if table_contains(*seen_names, param_name) {
                     tok := Token.{ line = p.line, column = p.column, text = param_name };
                     report_parse_error(parser, tok, tprint("SyntaxError: Duplicate parameter name '%' not allowed in strict mode", param_name));
