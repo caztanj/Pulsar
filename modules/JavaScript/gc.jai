@@ -521,6 +521,7 @@ Gc_Object_Kind :: enum u8 {
     BIGINT_WRAPPER;
     ERROR;
     FINALIZATION_REGISTRY;
+    WEAK_REF;
 }
 
 Gc_Object :: struct {

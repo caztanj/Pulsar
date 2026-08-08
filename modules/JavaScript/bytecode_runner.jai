@@ -2250,6 +2250,7 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_bigint(vm);
     init_vm_uri(vm);
     init_vm_finalization_registry(vm);
+    init_vm_weak_ref(vm);
 }
 
 init_vm_core :: (vm: *Vm) {
@@ -3550,6 +3551,7 @@ Vm :: struct {
     disposable_stack_prototype:       *Gc_Object;
     async_disposable_stack_prototype: *Gc_Object;
     finalization_registry_prototype:  *Gc_Object;
+    weak_ref_prototype:               *Gc_Object;
 
     program:         *Bytecode_Program;
 
