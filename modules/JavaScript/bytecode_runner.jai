@@ -2128,6 +2128,16 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
                 throw_exception(vm, tprint("TypeError: % instances are not constructors", ifx callee.object.prototype == vm.async_generator_function_prototype then "AsyncGeneratorFunction" else ifx callee.object.prototype == vm.generator_function_prototype then "GeneratorFunction" else "AsyncFunction"));
                 return .{};
             }
+
+            if !is_constructor(vm, callee) {
+                name := "function";
+                if callee.object {
+                    found_name, name_val := lookup_property(vm, callee.object, "name");
+                    if found_name && name_val.type == .STRING then name = name_val.s;
+                }
+                throw_exception(vm, tprint("TypeError: % is not a constructor", name));
+                return .{};
+            }
         }
 
         effective_this := this;
