@@ -6,6 +6,16 @@ init_vm_function :: (vm: *Vm) {
         set_object_property(vm, vm.function_prototype, "length", Value.{ type = .NUMBER, number = 0.0 });
         set_object_property(vm, vm.function_prototype, "name", Value.{ type = .STRING, s = "" });
 
+        throw_func := Value.{
+            type            = .NATIVE_FUNCTION,
+            native_function = restricted_function_property_throw,
+        };
+
+        set_object_property(vm, vm.function_prototype, "caller__getter__", throw_func);
+        set_object_property(vm, vm.function_prototype, "caller__setter__", throw_func);
+        set_object_property(vm, vm.function_prototype, "arguments__getter__", throw_func);
+        set_object_property(vm, vm.function_prototype, "arguments__setter__", throw_func);
+
         add_instance_method(vm, vm.function_prototype, "call", function_call);
         add_instance_method(vm, vm.function_prototype, "bind", function_bind);
 
@@ -437,4 +447,9 @@ bound_function_runner :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
 
     array_free(final_args);
     return result;
+}
+
+restricted_function_property_throw :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    throw_exception(vm, "TypeError: 'caller' and 'arguments' are restricted function properties and cannot be accessed in this context");
+    return .{};
 }
