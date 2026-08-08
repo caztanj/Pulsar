@@ -106,6 +106,7 @@ install_error_cause :: (vm: *Vm, object: *Gc_Object, options: Value) {
 
 error_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool, name: string) -> Value {
     object := allocate_object(vm);
+    object.kind = .ERROR;
 
     found_property, index := get_global_index(vm, name);
     if found_property {
@@ -161,6 +162,7 @@ error_constructor_AggregateError :: (vm: *Vm, this: Value, arguments: [] Value, 
 
 aggregate_error_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     object := allocate_object(vm);
+    object.kind = .ERROR;
 
     has_custom_proto := false;
     if is_new && (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION || (this.type == .OBJECT && this.object.kind == .PROXY)) {

@@ -632,35 +632,67 @@ object_has_own_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: b
     return .{ type = .BOOLEAN, boolean = false };
 }
 
+is_error_object :: (vm: *Vm, object: *Gc_Object) -> bool {
+    if !object return false;
+    if object.kind == .ERROR return true;
+    current := object;
+    while current {
+        if current == vm.error_prototype return true;
+        current = current.prototype;
+    }
+    return false;
+}
+
 object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type == .UNDEFINED return .{ type = .STRING, s = "[object Undefined]" };
     if this.type == .NULL      return .{ type = .STRING, s = "[object Null]" };
 
-    if this.type == .NUMBER          return .{ type = .STRING, s = "[object Number]" };
-    if this.type == .STRING          return .{ type = .STRING, s = "[object String]" };
-    if this.type == .BOOLEAN         return .{ type = .STRING, s = "[object Boolean]" };
-    if this.type == .ARRAY           return .{ type = .STRING, s = "[object Array]" };
-    if this.type == .FUNCTION        return .{ type = .STRING, s = "[object Function]" };
-    if this.type == .NATIVE_FUNCTION return .{ type = .STRING, s = "[object Function]" };
-    if this.type == .GENERATOR       return .{ type = .STRING, s = "[object Generator]" };
-    if this.type == .SYMBOL          return .{ type = .STRING, s = "[object Symbol]" };
-    if this.type == .BIGINT          return .{ type = .STRING, s = "[object BigInt]" };
+    obj: *Gc_Object;
+    builtin_tag := "Object";
 
-    if this.type == .OBJECT && this.object {
-        kind := this.object.kind;
-        if kind == .ARRAY           return .{ type = .STRING, s = "[object Array]" };
-        if kind == .DATE            return .{ type = .STRING, s = "[object Date]" };
-        if kind == .REGEXP          return .{ type = .STRING, s = "[object RegExp]" };
-        if kind == .BOOLEAN_WRAPPER return .{ type = .STRING, s = "[object Boolean]" };
-        if kind == .NUMBER_WRAPPER  return .{ type = .STRING, s = "[object Number]" };
-        if kind == .STRING_WRAPPER  return .{ type = .STRING, s = "[object String]" };
-        if kind == .BIGINT_WRAPPER  return .{ type = .STRING, s = "[object BigInt]" };
-        if kind == .PROMISE         return .{ type = .STRING, s = "[object Promise]" };
-        if kind == .MAP             return .{ type = .STRING, s = "[object Map]" };
-        if kind == .SET             return .{ type = .STRING, s = "[object Set]" };
+    if this.type == .NUMBER {
+        builtin_tag = "Number";
+    } else if this.type == .STRING {
+        builtin_tag = "String";
+    } else if this.type == .BOOLEAN {
+        builtin_tag = "Boolean";
+    } else if this.type == .ARRAY {
+        builtin_tag = "Array";
+        obj = this.object;
+    } else if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
+        builtin_tag = "Function";
+        obj = this.object;
+    } else if this.type == .GENERATOR {
+        builtin_tag = "Generator";
+        obj = this.generator_object;
+    } else if this.type == .SYMBOL {
+        builtin_tag = "Symbol";
+    } else if this.type == .BIGINT {
+        builtin_tag = "BigInt";
+    } else if this.type == .OBJECT && this.object {
+        obj = this.object;
+        kind := obj.kind;
+        if kind == .ARRAY                builtin_tag = "Array";
+        else if kind == .DATE            builtin_tag = "Date";
+        else if kind == .REGEXP          builtin_tag = "RegExp";
+        else if kind == .BOOLEAN_WRAPPER builtin_tag = "Boolean";
+        else if kind == .NUMBER_WRAPPER  builtin_tag = "Number";
+        else if kind == .STRING_WRAPPER  builtin_tag = "String";
+        else if kind == .BIGINT_WRAPPER  builtin_tag = "BigInt";
+        else if is_error_object(vm, obj) builtin_tag = "Error";
+        else if kind == .PROMISE         builtin_tag = "Promise";
+        else if kind == .MAP             builtin_tag = "Map";
+        else if kind == .SET             builtin_tag = "Set";
     }
 
-    return .{ type = .STRING, s = "[object Object]" };
+    if obj {
+        found_tag, tag_val := lookup_property(vm, obj, "@@Symbol.toStringTag");
+        if found_tag && tag_val.type == .STRING {
+            return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", tag_val.s)) };
+        }
+    }
+
+    return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", builtin_tag)) };
 }
 
 object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

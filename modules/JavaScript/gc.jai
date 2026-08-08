@@ -519,6 +519,7 @@ Gc_Object_Kind :: enum u8 {
     SYMBOL;
     DATA_VIEW;
     BIGINT_WRAPPER;
+    ERROR;
 }
 
 Gc_Object :: struct {
