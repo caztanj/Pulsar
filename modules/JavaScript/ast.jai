@@ -655,8 +655,64 @@ parse_function_declaration :: (parser: *Parser) -> *Ast_Function_Declaration {
     skip_whitespace_and_comments(parser);
 
     function_declaration.body = parse_block_statement(parser);
+    validate_function_parameters(parser, function_declaration.parameters, xx function_declaration.body);
 
     return function_declaration;
+}
+
+validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node) {
+    if !body return;
+
+    is_strict := false;
+
+    if body.kind == .BLOCK_STATEMENT {
+        block := cast(*Ast_Block_Statement) body;
+        if block.body.count > 0 {
+            first_stmt := block.body[0];
+            if first_stmt.kind == .EXPRESSION_STATEMENT {
+                expr_stmt := cast(*Ast_Expression_Statement) first_stmt;
+                if expr_stmt.expression && expr_stmt.expression.kind == .LITERAL_STRING {
+                    str_lit := cast(*Ast_Literal_String) expr_stmt.expression;
+                    if str_lit.value == "use strict" {
+                        is_strict = true;
+                    }
+                }
+            }
+        }
+    }
+
+    if is_strict {
+        seen_names: Table(string, bool);
+        seen_names.allocator = temp;
+
+        for p: parameters {
+            if !p continue;
+            param_name := "";
+
+            if p.kind == .IDENTIFIER {
+                param_name = (cast(*Ast_Identifier) p).name;
+            } else if p.kind == .SPREAD_ELEMENT {
+                spread := cast(*Ast_Spread_Element) p;
+                if spread.argument && spread.argument.kind == .IDENTIFIER {
+                    param_name = (cast(*Ast_Identifier) spread.argument).name;
+                }
+            } else if p.kind == .ASSIGNMENT_EXPRESSION {
+                assign_pat := cast(*Ast_Assignment_Expression) p;
+                if assign_pat.left && assign_pat.left.kind == .IDENTIFIER {
+                    param_name = (cast(*Ast_Identifier) assign_pat.left).name;
+                }
+            }
+
+            if param_name.count > 0 {
+                if table_contains(*seen_names, param_name) {
+                    tok := Token.{ line = p.line, column = p.column, text = param_name };
+                    report_parse_error(parser, tok, tprint("SyntaxError: Duplicate parameter name '%' not allowed in strict mode", param_name));
+                    return;
+                }
+                table_add(*seen_names, param_name, true);
+            }
+        }
+    }
 }
 
 parse_return_statement :: (parser: *Parser) -> *Ast_Node {
@@ -1757,6 +1813,7 @@ parse_function_expression :: (parser: *Parser) -> *Ast_Function_Expression {
     skip_whitespace_and_comments(parser);
 
     node.body = parse_block_statement(parser);
+    validate_function_parameters(parser, node.parameters, xx node.body);
 
     return node;
 }
