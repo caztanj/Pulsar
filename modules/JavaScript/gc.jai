@@ -533,6 +533,8 @@ Gc_Object :: struct {
 
     kind:   Gc_Object_Kind;
 
+    bytecode_function: *Bytecode_Function;
+
     next: *Gc_Object;
 
     prototype: *Gc_Object;

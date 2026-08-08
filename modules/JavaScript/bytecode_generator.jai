@@ -365,6 +365,24 @@ collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node) {
     }
 }
 
+has_strict_directive :: (statements: [] *Ast_Node) -> bool {
+    for statements {
+        if !it continue;
+        if it.kind == .EXPRESSION_STATEMENT {
+            expr_stmt := cast(*Ast_Expression_Statement) it;
+            if expr_stmt.expression && expr_stmt.expression.kind == .LITERAL_STRING {
+                str_lit := cast(*Ast_Literal_String) expr_stmt.expression;
+                if str_lit.value == "use strict" return true;
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    return false;
+}
+
 generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *Bytecode_Program {
     generator: Bytecode_Generator;
     generator.function_scope = New(Lexical_Scope,, temp);
@@ -470,8 +488,14 @@ generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *
 
     generator.current_function = main_function;
 
+    if has_strict_directive(ast.statements) {
+        generator.is_strict = true;
+        main_function.flags |= .IS_STRICT;
+    }
+
     for ast.statements collect_globals(*generator, it);
-    for ast.statements emit_statement(*generator, it);
+    for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
+    for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
 
     main_function.locals_count = max(main_function.locals_count, generator.next_register);
 
@@ -479,14 +503,16 @@ generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *
         def := pop(*generator.program.deferred_functions);
         if def.node.kind == .FUNCTION_EXPRESSION {
             function_expression := cast(*Ast_Function_Expression) def.node;
-            for function_expression.body.body emit_statement(def.generator, it);
+            for function_expression.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
+            for function_expression.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         } else if def.node.kind == .ARROW_FUNCTION_EXPRESSION {
             arrow_expression := cast(*Ast_Arrow_Function_Expression) def.node;
             if arrow_expression.body.kind == .BLOCK_STATEMENT {
                 block_statement := cast(*Ast_Block_Statement) arrow_expression.body;
-                for block_statement.body emit_statement(def.generator, it);
+                for block_statement.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
+                for block_statement.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             } else {
                 register := emit_expression(def.generator, arrow_expression.body, true);
                 instruction := Instruction.{ op_code = .RETURN, arg1 = register };
@@ -496,7 +522,8 @@ generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         } else if def.node.kind == .FUNCTION_DECLARATION {
             function_declaration := cast(*Ast_Function_Declaration) def.node;
-            for function_declaration.body.body emit_statement(def.generator, it);
+            for function_declaration.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
+            for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         }
@@ -530,8 +557,14 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
 
     generator.current_function = module_function;
 
+    if has_strict_directive(ast.statements) {
+        generator.is_strict = true;
+        module_function.flags |= .IS_STRICT;
+    }
+
     for ast.statements collect_globals(*generator, it);
-    for ast.statements emit_statement(*generator, it);
+    for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
+    for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
 
     module_function.locals_count = max(module_function.locals_count, generator.next_register);
 
@@ -539,14 +572,16 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
         def := pop(*generator.program.deferred_functions);
         if def.node.kind == .FUNCTION_EXPRESSION {
             function_expression := cast(*Ast_Function_Expression) def.node;
-            for function_expression.body.body emit_statement(def.generator, it);
+            for function_expression.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
+            for function_expression.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         } else if def.node.kind == .ARROW_FUNCTION_EXPRESSION {
             arrow_expression := cast(*Ast_Arrow_Function_Expression) def.node;
             if arrow_expression.body.kind == .BLOCK_STATEMENT {
                 block_statement := cast(*Ast_Block_Statement) arrow_expression.body;
-                for block_statement.body emit_statement(def.generator, it);
+                for block_statement.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
+                for block_statement.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             } else {
                 register := emit_expression(def.generator, arrow_expression.body, true);
                 instruction := Instruction.{ op_code = .RETURN, arg1 = register };
@@ -556,7 +591,8 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         } else if def.node.kind == .FUNCTION_DECLARATION {
             function_declaration := cast(*Ast_Function_Declaration) def.node;
-            for function_declaration.body.body emit_statement(def.generator, it);
+            for function_declaration.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
+            for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         }
@@ -980,6 +1016,14 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             bytecode_function.arguments_count = function_declaration.parameters.count;
             if function_declaration.is_generator bytecode_function.flags |= .GENERATOR;
             if function_declaration.is_async bytecode_function.flags |= .ASYNC;
+
+            is_strict_func := generator.is_strict;
+            if function_declaration.body && function_declaration.body.kind == .BLOCK_STATEMENT {
+                block := cast(*Ast_Block_Statement) function_declaration.body;
+                if has_strict_directive(block.body) is_strict_func = true;
+            }
+            nested_generator.is_strict = is_strict_func;
+            if is_strict_func bytecode_function.flags |= .IS_STRICT;
 
             for function_declaration.parameters {
                 if it.kind == .SPREAD_ELEMENT {
@@ -2963,6 +3007,7 @@ Bytecode_Function_Flags :: enum_flags u8 {
     ARROW;
     REST_PARAMETER;
     USES_ARGUMENTS;
+    IS_STRICT;
 }
 
 Bytecode_Function :: struct {
@@ -3030,6 +3075,7 @@ Bytecode_Generator :: struct {
 
     try_depth:     int;
     pending_label: string;
+    is_strict:     bool;
 }
 
 Value_Type :: enum u8 {
@@ -3240,7 +3286,15 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
     }
     bytecode_function.arguments_count = function_expression.parameters.count;
     if function_expression.is_generator bytecode_function.flags |= .GENERATOR;
-    if function_expression.is_async bytecode_function.flags |= .ASYNC;
+    if function_expression.is_async     bytecode_function.flags |= .ASYNC;
+
+    is_strict_func := generator.is_strict;
+    if function_expression.body && function_expression.body.kind == .BLOCK_STATEMENT {
+        block := cast(*Ast_Block_Statement) function_expression.body;
+        if has_strict_directive(block.body) is_strict_func = true;
+    }
+    nested_generator.is_strict = is_strict_func;
+    if is_strict_func bytecode_function.flags |= .IS_STRICT;
 
     for function_expression.parameters {
         if it.kind == .SPREAD_ELEMENT {
@@ -3324,6 +3378,14 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
     bytecode_function.arguments_count = arrow_expression.parameters.count;
     bytecode_function.flags |= .ARROW;
     if arrow_expression.is_async bytecode_function.flags |= .ASYNC;
+
+    is_strict_func := generator.is_strict;
+    if arrow_expression.body.kind == .BLOCK_STATEMENT {
+        block := cast(*Ast_Block_Statement) arrow_expression.body;
+        if has_strict_directive(block.body) is_strict_func = true;
+    }
+    nested_generator.is_strict = is_strict_func;
+    if is_strict_func bytecode_function.flags |= .IS_STRICT;
 
     for arrow_expression.parameters {
         if it.kind == .SPREAD_ELEMENT {

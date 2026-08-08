@@ -122,10 +122,12 @@ run_test :: (full_name: string, short_name: string) {
     init_string_builder(*includes_code);
     defer free_buffers(*includes_code);
 
+    is_only_strict := false;
     header_start := find_index_from_left(test_code, "/*---");
     header_end   := find_index_from_left(test_code, "---*/");
     if header_start >= 0 && header_end > header_start {
         header := slice(test_code, header_start, header_end - header_start);
+        is_only_strict = contains(header, "onlyStrict");
         includes_index := find_index_from_left(header, "includes: [");
         if includes_index >= 0 {
             start := includes_index + 11;
@@ -152,7 +154,8 @@ run_test :: (full_name: string, short_name: string) {
 
     includes_string := builder_to_string(*includes_code);
     defer free(includes_string);
-    full_code := tprint("%\n%\n%\n", harness_code_global, includes_string, test_code);
+    strict_prefix := ifx is_only_strict then "\"use strict\";\n" else "";
+    full_code := tprint("%1%2\n%3\n%4\n", strict_prefix, harness_code_global, includes_string, test_code);
 
     print("RUN: %\n", full_name);
     vm := run(full_code, permissions = 0, silence_console_output = true);

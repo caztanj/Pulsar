@@ -342,7 +342,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     loaded_function := vm.program.functions[instruction.imm];
 
-                    function_object           := allocate_object(vm);
+                    function_object                   := allocate_object(vm);
+                    function_object.bytecode_function = loaded_function;
                     if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
                         function_object.prototype = vm.async_generator_function_prototype;
                     } else if loaded_function.flags & .ASYNC {

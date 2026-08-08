@@ -6,15 +6,15 @@ init_vm_function :: (vm: *Vm) {
         set_object_property(vm, vm.function_prototype, "length", Value.{ type = .NUMBER, number = 0.0 });
         set_object_property(vm, vm.function_prototype, "name", Value.{ type = .STRING, s = "" });
 
-        throw_func := Value.{
-            type            = .NATIVE_FUNCTION,
-            native_function = restricted_function_property_throw,
-        };
+        caller_getter_val := Value.{ type = .NATIVE_FUNCTION, native_function = function_caller_getter };
+        caller_setter_val := Value.{ type = .NATIVE_FUNCTION, native_function = function_caller_setter };
+        args_getter_val   := Value.{ type = .NATIVE_FUNCTION, native_function = function_arguments_getter };
+        args_setter_val   := Value.{ type = .NATIVE_FUNCTION, native_function = function_arguments_setter };
 
-        set_object_property(vm, vm.function_prototype, "caller__getter__", throw_func);
-        set_object_property(vm, vm.function_prototype, "caller__setter__", throw_func);
-        set_object_property(vm, vm.function_prototype, "arguments__getter__", throw_func);
-        set_object_property(vm, vm.function_prototype, "arguments__setter__", throw_func);
+        set_object_property(vm, vm.function_prototype, "caller__getter__", caller_getter_val);
+        set_object_property(vm, vm.function_prototype, "caller__setter__", caller_setter_val);
+        set_object_property(vm, vm.function_prototype, "arguments__getter__", args_getter_val);
+        set_object_property(vm, vm.function_prototype, "arguments__setter__", args_setter_val);
 
         add_instance_method(vm, vm.function_prototype, "call", function_call);
         add_instance_method(vm, vm.function_prototype, "bind", function_bind);
@@ -286,6 +286,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
     loaded_func := vm.program.functions[target_func_idx];
     func_obj := allocate_object(vm);
+    func_obj.bytecode_function = loaded_func;
     if is_async_gen {
         target_proto: *Gc_Object = vm.async_generator_function_prototype;
         if (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION) && this.object {
@@ -449,7 +450,71 @@ bound_function_runner :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
     return result;
 }
 
-restricted_function_property_throw :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+function_caller_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    func: *Bytecode_Function = null;
+    if this.type == .FUNCTION {
+        func = this.function.function;
+    } else if this.type == .OBJECT && this.object {
+        func = this.object.bytecode_function;
+    }
+
+    if func {
+        if (func.flags & .IS_STRICT) || (func.flags & .ARROW) || (func.flags & .ASYNC) || (func.flags & .GENERATOR) {
+            throw_exception(vm, "TypeError: 'caller' and 'arguments' are restricted function properties and cannot be accessed in this context");
+            return .{};
+        }
+    }
+
+    for < i: vm.call_frames.count - 1 .. 0 {
+        frame := *vm.call_frames[i];
+        if func == null || frame.function == func {
+            if i == vm.call_frames.count - 1 && func == null continue;
+
+            if i > 0 {
+                caller_frame := *vm.call_frames[i - 1];
+                if caller_frame.function {
+                    if (caller_frame.function.flags & .IS_STRICT) {
+                        return .{ type = .NULL };
+                    }
+                    return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.env } };
+                }
+            }
+            return .{ type = .NULL };
+        }
+    }
+
+    return .{ type = .NULL };
+}
+
+function_caller_setter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    throw_exception(vm, "TypeError: 'caller' and 'arguments' are restricted function properties and cannot be accessed in this context");
+    return .{};
+}
+
+function_arguments_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .FUNCTION && this.type != .NATIVE_FUNCTION {
+        throw_exception(vm, "TypeError: 'arguments' accessor called on non-function");
+        return .{};
+    }
+
+    if this.type == .FUNCTION && this.function.function {
+        func := this.function.function;
+        if (func.flags & .IS_STRICT) || (func.flags & .ARROW) || (func.flags & .ASYNC) || (func.flags & .GENERATOR) {
+            throw_exception(vm, "TypeError: 'caller' and 'arguments' are restricted function properties and cannot be accessed in this context");
+            return .{};
+        }
+        return .{ type = .NULL };
+    }
+
+    if this.type == .NATIVE_FUNCTION {
+        throw_exception(vm, "TypeError: 'caller' and 'arguments' are restricted function properties and cannot be accessed in this context");
+        return .{};
+    }
+
+    return .{ type = .NULL };
+}
+
+function_arguments_setter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     throw_exception(vm, "TypeError: 'caller' and 'arguments' are restricted function properties and cannot be accessed in this context");
     return .{};
 }
