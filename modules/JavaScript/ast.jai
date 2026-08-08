@@ -428,6 +428,9 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
 
         token = peek(parser);
 
+        old_allow_in := parser.allow_in;
+        parser.allow_in = false;
+
         if token.type == .IDENTIFIER && (token.text == "let" || token.text == "const" || token.text == "var") {
             decl := new_node(parser, Ast_Variable_Declaration);
             decl.kind = .VARIABLE_DECLARATION;
@@ -464,6 +467,8 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
             }
         }
 
+        parser.allow_in = old_allow_in;
+
         skip_whitespace_and_comments(parser);
         if is_for_of consume(parser, "of");
         else         consume(parser, "in");
@@ -498,6 +503,9 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
     skip_whitespace_and_comments(parser);
 
     if !check(parser, ";") {
+        old_allow_in := parser.allow_in;
+        parser.allow_in = false;
+
         token := peek(parser);
 
         if token.type == .IDENTIFIER && (token.text == "let" || token.text == "const" || token.text == "var") {
@@ -505,6 +513,8 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
         } else {
             node.init = parse_expression_statement(parser);
         }
+
+        parser.allow_in = old_allow_in;
     } else {
         consume(parser, ";");
     }
@@ -763,7 +773,7 @@ parse_binary :: (parser: *Parser, precedence: int) -> *Ast_Node {
         if is_at_end(parser) break;
 
         token := peek(parser);
-        if token.type != .OPERATOR && !(token.type == .IDENTIFIER && (token.text == "instanceof" || token.text == "in")) break;
+        if token.type != .OPERATOR && !(token.type == .IDENTIFIER && (token.text == "instanceof" || (token.text == "in" && parser.allow_in))) break;
 
         next_precedence := get_precedence(token.text);
         if next_precedence <= precedence break;
@@ -1843,6 +1853,8 @@ Parser :: struct {
 
     has_error: bool;
     error_message: string;
+
+    allow_in: bool = true;
 }
 
 can_insert_semicolon :: (parser: *Parser) -> bool {

@@ -708,10 +708,12 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
     if !obj return .{ type = .BOOLEAN, boolean = false };
 
     found := false;
-    for obj.shape.property_names {
-        if it == name {
-            found = true;
-            break;
+    if obj.shape {
+        for obj.shape.property_names {
+            if it == name {
+                found = true;
+                break;
+            }
         }
     }
 

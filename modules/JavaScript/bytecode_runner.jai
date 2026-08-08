@@ -1622,7 +1622,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     result.kind      = .ARRAY;
                     result.prototype = vm.array_prototype;
 
-                    if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .STRING {
+                    if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .STRING || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION || argument.type == .GENERATOR {
                         seen_keys: Table(string, bool);
                         seen_keys.allocator = temp;
 
@@ -1635,9 +1635,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             }
                         }
 
-                        if argument.type == .OBJECT || argument.type == .ARRAY {
-                            object := argument.object;
-                            for object.elements {
+                        curr_obj := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
+                        while curr_obj {
+                            for curr_obj.elements {
                                 if it.type == .UNDEFINED continue;
                                 key := allocate_string(vm, tprint("%", it_index));
                                 if !table_contains(*seen_keys, key) {
@@ -1647,12 +1647,22 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 }
                             }
 
-                            if object.shape {
-                                for object.shape.property_names {
-                                    offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
+                            if curr_obj.shape {
+                                for curr_obj.shape.property_names {
+                                    offset_pointer := table_find_pointer(*curr_obj.shape.property_offsets, it);
 
-                                    if !offset_pointer || offset_pointer.* >= object.fields.count continue;
-                                    if object.fields[offset_pointer.*].type == .UNDEFINED         continue;
+                                    if !offset_pointer || offset_pointer.* >= curr_obj.fields.count continue;
+                                    if curr_obj.fields[offset_pointer.*].type == .UNDEFINED         continue;
+
+                                    is_enum := true;
+                                    if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" || starts_with(it, "@@") || curr_obj.kind == .GLOBAL_PROXY {
+                                        is_enum = false;
+                                    }
+                                    found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, tprint("attr_enumerable_%", it));
+                                    if found_enum_attr && enum_attr_val.type == .BOOLEAN {
+                                        is_enum = enum_attr_val.boolean;
+                                    }
+                                    if !is_enum continue;
 
                                     if !table_contains(*seen_keys, it) {
                                         value := Value.{ type = .STRING, s = it };
@@ -1661,6 +1671,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                     }
                                 }
                             }
+
+                            curr_obj = curr_obj.prototype;
                         }
                     }
 
@@ -2193,9 +2205,9 @@ get_or_add_global_index :: (vm: *Vm, name: string) -> int {
 }
 
 init_common_vm_globals :: (vm: *Vm) {
-    init_vm_core(vm);
     init_vm_object(vm);
     init_vm_function(vm);
+    init_vm_core(vm);
     init_vm_boolean(vm);
     init_vm_math(vm);
     init_vm_intl(vm);
@@ -2272,6 +2284,9 @@ init_vm_core :: (vm: *Vm) {
     if found {
         eval_obj := allocate_object(vm);
         eval_obj.prototype = vm.function_prototype;
+        eval_obj.is_not_constructor = true;
+        set_object_property(vm, eval_obj, "name", Value.{ type = .STRING, s = "eval" });
+        set_object_property(vm, eval_obj, "length", Value.{ type = .NUMBER, number = 1.0 });
         vm.current_realm.globals[eval_index] = Value.{ type = .NATIVE_FUNCTION, native_function = eval_stub, object = eval_obj };
     }
 }
