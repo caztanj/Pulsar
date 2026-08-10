@@ -138,11 +138,6 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
     body_str := "";
     params_str := "";
 
-    if arguments.count > 0 {
-        body_str = abstract_to_string(vm, arguments[arguments.count - 1]);
-        if vm.has_exception return .{};
-    }
-
     param_count := 0;
     if arguments.count > 1 {
         builder: String_Builder;
@@ -160,6 +155,11 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
             }
         }
         params_str = builder_to_string(*builder);
+    }
+
+    if arguments.count > 0 {
+        body_str = abstract_to_string(vm, arguments[arguments.count - 1]);
+        if vm.has_exception return .{};
     }
 
     code_str := "";
