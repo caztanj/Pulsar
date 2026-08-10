@@ -139,7 +139,8 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
     params_str := "";
 
     if arguments.count > 0 {
-        body_str = value_to_string(vm, arguments[arguments.count - 1]);
+        body_str = abstract_to_string(vm, arguments[arguments.count - 1]);
+        if vm.has_exception return .{};
     }
 
     param_count := 0;
@@ -148,7 +149,8 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         builder.allocator = temp;
         for i: 0..arguments.count - 2 {
             if i > 0 append(*builder, ", ");
-            s := value_to_string(vm, arguments[i]);
+            s := abstract_to_string(vm, arguments[i]);
+            if vm.has_exception return .{};
             append(*builder, s);
             parts := split(s, ",");
             defer array_free(parts);
