@@ -86,6 +86,44 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
                 if found_global && target_realm.globals[global_idx].type != .EMPTY return true, target_realm.globals[global_idx];
             }
 
+            if name == "constructor" {
+                target_realm := ifx object.realm then object.realm else (ifx current.realm then current.realm else vm.current_realm);
+                if current == vm.object_prototype {
+                    found, idx := get_global_index(vm, "Object");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.number_prototype {
+                    found, idx := get_global_index(vm, "Number");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.boolean_prototype {
+                    found, idx := get_global_index(vm, "Boolean");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.string_prototype {
+                    found, idx := get_global_index(vm, "String");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.array_prototype {
+                    found, idx := get_global_index(vm, "Array");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.function_prototype {
+                    found, idx := get_global_index(vm, "Function");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.symbol_prototype {
+                    found, idx := get_global_index(vm, "Symbol");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.bigint_prototype {
+                    found, idx := get_global_index(vm, "BigInt");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.regexp_prototype {
+                    found, idx := get_global_index(vm, "RegExp");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.date_prototype {
+                    found, idx := get_global_index(vm, "Date");
+                    if found return true, target_realm.globals[idx];
+                } else if current == vm.array_buffer_prototype {
+                    found, idx := get_global_index(vm, "ArrayBuffer");
+                    if found return true, target_realm.globals[idx];
+                }
+            }
+
             if current.shape {
                 offset, found := shape_lookup_property(current.shape, name, imm);
                 if found && offset < current.fields.count && current.fields[offset].type != .EMPTY return true, current.fields[offset];

@@ -39,6 +39,7 @@ init_vm_number :: (vm: *Vm) {
         };
 
         add_static_property(vm, number_object, "prototype", prototype_value);
+        add_static_property(vm, vm.number_prototype, "constructor", vm.current_realm.globals[index]);
     }
 
     found_infinity, infinity_index := get_global_index(vm, "Infinity");
