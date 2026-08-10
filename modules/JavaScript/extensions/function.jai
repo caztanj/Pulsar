@@ -62,9 +62,9 @@ init_vm_function :: (vm: *Vm) {
     function_constructor_object.prototype = vm.function_prototype;
     vm.function_constructor_object = function_constructor_object;
 
-    set_object_property(vm, function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.function_prototype });
-    set_object_property(vm, function_constructor_object, "name", Value.{ type = .STRING, s = "Function" });
     set_object_property(vm, function_constructor_object, "length", Value.{ type = .NUMBER, number = 1.0 });
+    set_object_property(vm, function_constructor_object, "name", Value.{ type = .STRING, s = "Function" });
+    set_object_property(vm, function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.function_prototype });
 
     found, index := get_global_index(vm, "Function");
     if found {
@@ -85,9 +85,9 @@ init_vm_function :: (vm: *Vm) {
         native_function = function_constructor,
         object = async_function_constructor_object,
     };
-    set_object_property(vm, async_function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.async_function_prototype });
-    set_object_property(vm, async_function_constructor_object, "name", Value.{ type = .STRING, s = "AsyncFunction" });
     set_object_property(vm, async_function_constructor_object, "length", Value.{ type = .NUMBER, number = 1 });
+    set_object_property(vm, async_function_constructor_object, "name", Value.{ type = .STRING, s = "AsyncFunction" });
+    set_object_property(vm, async_function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.async_function_prototype });
 
     set_object_property(vm, vm.async_function_prototype, "constructor", async_func_val);
 
@@ -101,9 +101,9 @@ init_vm_function :: (vm: *Vm) {
         object = generator_function_constructor_object,
     };
 
-    set_object_property(vm, generator_function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.generator_function_prototype });
-    set_object_property(vm, generator_function_constructor_object, "name", Value.{ type = .STRING, s = "GeneratorFunction" });
     set_object_property(vm, generator_function_constructor_object, "length", Value.{ type = .NUMBER, number = 1 });
+    set_object_property(vm, generator_function_constructor_object, "name", Value.{ type = .STRING, s = "GeneratorFunction" });
+    set_object_property(vm, generator_function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.generator_function_prototype });
 
     set_object_property(vm, vm.generator_function_prototype, "constructor", gen_func_val);
 
@@ -117,9 +117,9 @@ init_vm_function :: (vm: *Vm) {
         object = async_generator_function_constructor_object,
     };
 
-    set_object_property(vm, async_generator_function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.async_generator_function_prototype });
-    set_object_property(vm, async_generator_function_constructor_object, "name", Value.{ type = .STRING, s = "AsyncGeneratorFunction" });
     set_object_property(vm, async_generator_function_constructor_object, "length", Value.{ type = .NUMBER, number = 1 });
+    set_object_property(vm, async_generator_function_constructor_object, "name", Value.{ type = .STRING, s = "AsyncGeneratorFunction" });
+    set_object_property(vm, async_generator_function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.async_generator_function_prototype });
 
     set_object_property(vm, vm.async_generator_function_prototype, "constructor", async_gen_func_val);
 }
@@ -348,8 +348,8 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
     res.function.environment = null;
     res.object = func_obj;
 
-    set_object_property(vm, func_obj, "name", .{ type = .STRING, s = "anonymous" });
     set_object_property(vm, func_obj, "length", .{ type = .NUMBER, number = cast(float64) param_count });
+    set_object_property(vm, func_obj, "name", .{ type = .STRING, s = "anonymous" });
 
     if is_async_gen {
         proto_obj := allocate_object(vm);
