@@ -473,6 +473,9 @@ function_bind :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 
     bound_object := allocate_object(vm);
     bound_object.prototype = vm.function_prototype;
+    if this.object && this.object.realm {
+        bound_object.realm = this.object.realm;
+    }
 
     array_add(*bound_object.fields, this);
 

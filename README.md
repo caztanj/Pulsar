@@ -38,8 +38,8 @@ jai first.jai - test262
 
 | Status | Count | Percentage |
 |---|---|---|
-| Passed | 13837 | 26% |
-| Failed | 39723 | 74% |
+| Passed | 13999 | 26% |
+| Failed | 39561 | 74% |
 | Skipped | 14 | 0% |
 | **Total** | **53574** | **100%** |
 

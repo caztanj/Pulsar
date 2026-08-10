@@ -168,6 +168,17 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
             array_add(*vm.call_stack, env);
 
+            if !(function.flags & .IS_STRICT) {
+                if this_value.type == .UNDEFINED || this_value.type == .NULL || this_value.type == .EMPTY {
+                    found, index := get_global_index(vm, "globalThis");
+                    if found && index < vm.current_realm.globals.count {
+                        this_value = vm.current_realm.globals[index];
+                    }
+                } else if this_value.type == .BOOLEAN || this_value.type == .NUMBER || this_value.type == .STRING || this_value.type == .BIGINT || this_value.type == .SYMBOL {
+                    this_value = object_constructor(vm, .{}, .[this_value], false);
+                }
+            }
+
             if (function.flags & .ARROW) && parent_env env.this_value = parent_env.this_value;
             else                                       env.this_value = this_value;
 
@@ -489,8 +500,13 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         frame.dest_register        = instruction.dest;
                         frame.initial_try_count    = initial_try_count;
                         frame.generator            = generator;
+                        frame.realm                = vm.current_realm;
 
                         array_add(*vm.call_frames, frame);
+
+                        callee_realm := ifx callee.object && callee.object.realm then callee.object.realm else vm.current_realm;
+                        vm.current_realm     = callee_realm;
+                        globals_data         = vm.current_realm.globals.data;
 
                         function             = callee.function.function;
                         call_final_arguments = final_arguments;
@@ -898,6 +914,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         instructions_pointer = frame.instructions_pointer;
                         pc_pointer           = frame.pc_pointer;
                         pc_end               = frame.pc_end;
+                        if frame.realm vm.current_realm = frame.realm;
                         globals_data         = vm.current_realm.globals.data;
                         generator            = frame.generator;
 
@@ -1902,6 +1919,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     instructions_pointer = frame.instructions_pointer;
                     pc_pointer           = frame.pc_pointer;
                     pc_end               = frame.pc_end;
+                    if frame.realm vm.current_realm = frame.realm;
                     globals_data         = vm.current_realm.globals.data;
                     generator            = frame.generator;
 
@@ -1944,6 +1962,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 instructions_pointer = frame.instructions_pointer;
                 pc_pointer           = frame.pc_pointer;
                 pc_end               = frame.pc_end;
+                if frame.realm vm.current_realm = frame.realm;
                 globals_data         = vm.current_realm.globals.data;
                 generator            = frame.generator;
 
@@ -2047,6 +2066,11 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
     final_arguments.count = count;
 
     if callee.type == .FUNCTION {
+        callee_realm := ifx callee.object && callee.object.realm then callee.object.realm else vm.current_realm;
+        old_realm := vm.current_realm;
+        vm.current_realm = callee_realm;
+        defer vm.current_realm = old_realm;
+
         if is_new {
             flags := callee.function.function.flags;
             if (flags & .ASYNC) || (flags & .ARROW) || (flags & .GENERATOR) {
@@ -2127,6 +2151,18 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
 
             effective_this.type   = .OBJECT;
             effective_this.object = object;
+        } else {
+            callee_func := callee.function.function;
+            if !(callee_func.flags & .IS_STRICT) {
+                if effective_this.type == .UNDEFINED || effective_this.type == .NULL || effective_this.type == .EMPTY {
+                    found, index := get_global_index(vm, "globalThis");
+                    if found && index < callee_realm.globals.count {
+                        effective_this = callee_realm.globals[index];
+                    }
+                } else if effective_this.type == .BOOLEAN || effective_this.type == .NUMBER || effective_this.type == .STRING || effective_this.type == .BIGINT || effective_this.type == .SYMBOL {
+                    effective_this = object_constructor(vm, .{}, .[effective_this], false);
+                }
+            }
         }
 
         result := execute_function(vm, callee.function.function, final_arguments, effective_this, null, callee.function.environment);
@@ -2138,6 +2174,11 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
 
         return result;
     } else if callee.type == .NATIVE_FUNCTION {
+        callee_realm := ifx callee.object && callee.object.realm then callee.object.realm else vm.current_realm;
+        old_realm := vm.current_realm;
+        vm.current_realm = callee_realm;
+        defer vm.current_realm = old_realm;
+
         if is_new {
             if callee.object && (callee.object.prototype == vm.async_function_prototype || callee.object.prototype == vm.generator_function_prototype || callee.object.prototype == vm.async_generator_function_prototype) {
                 throw_exception(vm, tprint("TypeError: % instances are not constructors", ifx callee.object.prototype == vm.async_generator_function_prototype then "AsyncGeneratorFunction" else ifx callee.object.prototype == vm.generator_function_prototype then "GeneratorFunction" else "AsyncFunction"));
@@ -3493,6 +3534,7 @@ Call_Frame :: struct {
     dest_register:        u16;
     initial_try_count:    s64;
     generator:            *Gc_Object;
+    realm:                *Realm;
 }
 
 Timer :: struct {
