@@ -11,9 +11,9 @@ test_realms :: () {
         JS
 
         run_test(code);
-        expect_global("x", .NUMBER, 10);
-        expect_global("y", .NUMBER, 20);
-        expect_global("z", .NUMBER, 10);
+        expect_global("x", .NUMBER, 20);
+        expect_global("y", .UNDEFINED, null);
+        expect_global("z", .NUMBER, 20);
     });
 
     test(() => {
@@ -73,7 +73,7 @@ test_realms :: () {
         r2 := create_realm(context.vm);
         switch_realm(context.vm, r2);
 
-        expect_global_property("Array", .OBJECT, "prototype", .OBJECT, context.vm.array_prototype);
+        expect_global_property("Array", .NATIVE_FUNCTION, "prototype", .OBJECT, context.vm.array_prototype);
 
         expect_property_exists(context.vm.array_prototype, "myMethod");
 

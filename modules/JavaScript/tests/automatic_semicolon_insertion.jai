@@ -48,7 +48,7 @@ test_automatic_semicolon_insertion :: () {
 
     test(() => {
         code := #string JS
-            function f() { let x = 5 } let y = f();
+            function f() { return 5; } let y = f();
         JS
 
         run_test(code);

@@ -2886,6 +2886,7 @@ operator == :: (a: Value, b: Value) -> bool {
         case .STRING;          return a.s                    == b.s;
         case .GENERATOR;       return a.generator_object     == b.generator_object;
         case .SYMBOL;          return a.symbol_object        == b.symbol_object;
+        case .BIGINT;          return a.bigint_val           == b.bigint_val;
         case .EMPTY;           return true;
     }
 }

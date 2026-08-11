@@ -2235,6 +2235,49 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
     return .{};
 }
 
+add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = null, prototype_slot: **Gc_Object = null, length: float64 = 1.0, prototype_parent: *Gc_Object = null) -> object: *Gc_Object, prototype_object: *Gc_Object {
+    found, index := get_global_index(vm, name);
+    if !found return null, null;
+
+    parent_prototype := ifx prototype_parent else vm.object_prototype;
+
+    object := allocate_object(vm);
+
+    if native_function {
+        object.prototype = vm.function_prototype;
+
+        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
+        vm.current_realm.globals[index].native_function = native_function;
+        vm.current_realm.globals[index].object          = object;
+    } else {
+        object.prototype = parent_prototype;
+
+        vm.current_realm.globals[index].type   = .OBJECT;
+        vm.current_realm.globals[index].object = object;
+    }
+
+    prototype: *Gc_Object;
+    if prototype_slot && prototype_slot.* {
+        prototype = prototype_slot.*;
+    } else {
+        prototype           = allocate_object(vm);
+        prototype.prototype = parent_prototype;
+        if prototype_slot prototype_slot.* = prototype;
+    }
+
+    prototype_value := Value.{
+        type   = .OBJECT,
+        object = prototype,
+    };
+
+    add_static_property(vm, object,    "prototype",   prototype_value);
+    add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
+
+    set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
+    set_object_property(vm, object, "name",   .{ type = .STRING, s      = name });
+
+    return object, prototype;
+}
 
 get_global_index :: (vm: *Vm, name: string) -> found: bool, index: int {
     for vm.program.globals {
