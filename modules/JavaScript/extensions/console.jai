@@ -1,22 +1,18 @@
 init_vm_console :: (vm: *Vm) {
-    found, console_index := get_global_index(vm, "console");
-    if found {
-        console_object := allocate_object(vm);
+    object, prototype := add_global_object(vm, "console");
+    if !object return;
 
-        vm.current_realm.globals[console_index].type   = .OBJECT;
-        vm.current_realm.globals[console_index].object = console_object;
-
-        add_static_method(vm, console_object, "log",     console_log);
-        add_static_method(vm, console_object, "error",   console_error);
-        add_static_method(vm, console_object, "warn",    console_warn);
-        add_static_method(vm, console_object, "info",    console_info);
-        add_static_method(vm, console_object, "debug",   console_log);
-        add_static_method(vm, console_object, "time",    console_time);
-        add_static_method(vm, console_object, "timeEnd", console_timeEnd);
-        add_static_method(vm, console_object, "assert",  console_assert);
-        add_static_method(vm, console_object, "clear",   console_clear);
-    }
+    add_static_method(vm, object, "log",     console_log);
+    add_static_method(vm, object, "error",   console_error);
+    add_static_method(vm, object, "warn",    console_warn);
+    add_static_method(vm, object, "info",    console_info);
+    add_static_method(vm, object, "debug",   console_log);
+    add_static_method(vm, object, "time",    console_time);
+    add_static_method(vm, object, "timeEnd", console_timeEnd);
+    add_static_method(vm, object, "assert",  console_assert);
+    add_static_method(vm, object, "clear",   console_clear);
 }
+
 
 console_stringify :: (vm: *Vm, builder: *String_Builder, value: Value, depth: int) {
     if value.type == {
@@ -34,7 +30,9 @@ console_stringify :: (vm: *Vm, builder: *String_Builder, value: Value, depth: in
 
         case .STRING;
             if depth > 0 append(builder, "'");
+
             append(builder, value.s);
+
             if depth > 0 append(builder, "'");
 
         case .FUNCTION; #through;
@@ -85,6 +83,7 @@ console_stringify :: (vm: *Vm, builder: *String_Builder, value: Value, depth: in
                     if !offset_pointer || offset_pointer.* >= object.fields.count continue;
 
                     property_value := object.fields[offset_pointer.*];
+
                     if property_value.type == .UNDEFINED continue;
                     if !first append(builder, ", ");
 
@@ -116,7 +115,9 @@ console_print_args :: (vm: *Vm, arguments: [] Value, to_stderr: bool) {
     }
 
     append(*builder, "\n");
+
     s := builder_to_string(*builder,, temp);
+
     write_string(s, to_standard_error = to_stderr);
 }
 
@@ -146,19 +147,23 @@ console_assert :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = fal
     condition := is_truthy(arguments[0]);
     if !condition {
         if vm.silence_console_output return .{};
-        
+
         builder: String_Builder;
         builder.allocator = temp;
+
         append(*builder, "Assertion failed");
 
         if arguments.count > 1 {
             append(*builder, ": ");
+
             for 1..arguments.count-1 {
                 if it > 1 append(*builder, " ");
                 console_stringify(vm, *builder, arguments[it], 0);
             }
         }
+
         append(*builder, "\n");
+
         write_string(builder_to_string(*builder,, temp), to_standard_error = true);
     }
 
@@ -172,6 +177,7 @@ console_clear :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = fals
 
 console_time :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
     label := "default";
+
     if arguments.count > 0 {
         label = value_to_string(vm, arguments[0]);
     }
@@ -184,22 +190,27 @@ console_time :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false
 
 console_timeEnd :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
     label := "default";
+
     if arguments.count > 0 {
         label = value_to_string(vm, arguments[0]);
     }
 
-    start_time_ptr := table_find_pointer(*global_console_timers, label);
-    if start_time_ptr {
-        start_time := start_time_ptr.*;
-        end_time := seconds_since_init();
-        elapsed := (end_time - start_time) * 1000.0;
+    start_time_pointer := table_find_pointer(*global_console_timers, label);
+
+    if start_time_pointer {
+        start_time := start_time_pointer.*;
+        end_time   := seconds_since_init();
+        elapsed    := (end_time - start_time) * 1000.0;
 
         if !vm.silence_console_output {
             builder: String_Builder;
             builder.allocator = temp;
+
             append(*builder, label);
             append(*builder, ": ");
+
             print_item_to_builder(*builder, elapsed);
+
             append(*builder, " ms\n");
 
             write_string(builder_to_string(*builder,, temp));
