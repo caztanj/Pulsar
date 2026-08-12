@@ -1,10 +1,6 @@
 init_vm_fetch :: (vm: *Vm) {
-    found, index := get_global_index(vm, "fetch");
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = fetch;
-    }
+    object, prototype := add_global_object(vm, "fetch", fetch, length = 1.0);
+    if !object return;
 }
 
 fetch :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -37,9 +33,11 @@ fetch :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
         found_headers, headers_value := lookup_property(vm, options, "headers");
         if found_headers && headers_value.type == .OBJECT {
             headers_object := headers_value.object;
+
             if headers_object.shape {
                 for headers_object.shape.property_names {
                     offset_pointer := table_find_pointer(*headers_object.shape.property_offsets, it);
+
                     if offset_pointer && offset_pointer.* < headers_object.fields.count {
                         value := headers_object.fields[offset_pointer.*];
                         if value.type == .STRING {
@@ -68,8 +66,8 @@ fetch :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
         set_object_property(vm, response_object, "ok",     .{ type = .BOOLEAN, boolean = (response.code >= 200 && response.code < 300) });
         set_object_property(vm, response_object, "url",    .{ type = .STRING,  s       = allocate_string(vm, url) });
 
-        body_str := ifx response.body else "";
-        set_object_property(vm, response_object, "__body", .{ type = .STRING, s = allocate_string(vm, body_str) });
+        body_string := ifx response.body else "";
+        set_object_property(vm, response_object, "__body", .{ type = .STRING, s = allocate_string(vm, body_string) });
 
         add_instance_method(vm, response_object, "text", response_text);
         add_instance_method(vm, response_object, "json", response_json);
