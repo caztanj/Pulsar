@@ -1,71 +1,26 @@
 init_vm_disposable_stack :: (vm: *Vm) {
-    {
-        found, index := get_global_index(vm, "DisposableStack");
-        if found {
-            vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-            vm.current_realm.globals[index].native_function = disposable_stack_constructor;
-
-            constructor_object := allocate_object(vm);
-            constructor_object.prototype = vm.function_prototype;
-            vm.current_realm.globals[index].object = constructor_object;
-
-            set_object_property(vm, constructor_object, "name",   Value.{ type = .STRING, s = "DisposableStack" });
-            set_object_property(vm, constructor_object, "length", Value.{ type = .NUMBER, number = 0 });
-
-            if !vm.disposable_stack_prototype {
-                vm.disposable_stack_prototype = allocate_object(vm);
-                vm.disposable_stack_prototype.prototype = vm.object_prototype;
-            }
-
-            prototype_value := Value.{ type = .OBJECT, object = vm.disposable_stack_prototype };
-
-            add_static_property(vm, constructor_object,            "prototype",   prototype_value);
-            add_static_property(vm, vm.disposable_stack_prototype, "constructor", vm.current_realm.globals[index]);
-        }
-    }
-
-    {
-        found, index := get_global_index(vm, "AsyncDisposableStack");
-        if found {
-            vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-            vm.current_realm.globals[index].native_function = async_disposable_stack_constructor;
-
-            constructor_object := allocate_object(vm);
-            constructor_object.prototype = vm.function_prototype;
-            vm.current_realm.globals[index].object = constructor_object;
-
-            set_object_property(vm, constructor_object, "name",   Value.{ type = .STRING, s = "AsyncDisposableStack" });
-            set_object_property(vm, constructor_object, "length", Value.{ type = .NUMBER, number = 0 });
-
-            if !vm.async_disposable_stack_prototype {
-                vm.async_disposable_stack_prototype = allocate_object(vm);
-                vm.async_disposable_stack_prototype.prototype = vm.object_prototype;
-            }
-
-            prototype_value := Value.{ type = .OBJECT, object = vm.async_disposable_stack_prototype };
-
-            add_static_property(vm, constructor_object,                  "prototype",   prototype_value);
-            add_static_property(vm, vm.async_disposable_stack_prototype, "constructor", vm.current_realm.globals[index]);
-        }
-    }
+    add_global_object(vm, "DisposableStack", disposable_stack_constructor, *vm.disposable_stack_prototype, length = 0.0);
+    add_global_object(vm, "AsyncDisposableStack", async_disposable_stack_constructor, *vm.async_disposable_stack_prototype, length = 0.0);
 }
 
-get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_proto: *Gc_Object) -> (ok: bool, proto: *Gc_Object) {
-    new_target_obj: *Gc_Object;
+get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype: *Gc_Object) -> (success: bool, prototype: *Gc_Object) {
+    new_target_object: *Gc_Object;
 
     if new_target.type == .OBJECT || new_target.type == .FUNCTION || new_target.type == .NATIVE_FUNCTION {
-        new_target_obj = new_target.object;
+        new_target_object = new_target.object;
     }
 
-    if new_target_obj {
-        found, proto_val := lookup_property(vm, new_target_obj, "prototype");
+    if new_target_object {
+        found, prototype_value := lookup_property(vm, new_target_object, "prototype");
+
         if vm.has_exception return false, null;
-        if found && (proto_val.type == .OBJECT || proto_val.type == .ARRAY) && proto_val.object {
-            return true, proto_val.object;
+
+        if found && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) && prototype_value.object {
+            return true, prototype_value.object;
         }
     }
 
-    return true, default_proto;
+    return true, default_prototype;
 }
 
 disposable_stack_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -74,11 +29,11 @@ disposable_stack_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_n
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.disposable_stack_prototype);
-    if !ok return .{};
+    success, prototype := get_prototype_from_constructor(vm, this, vm.disposable_stack_prototype);
+    if !success return .{};
 
     object := allocate_object(vm);
-    object.prototype = proto;
+    object.prototype = prototype;
 
     return .{ type = .OBJECT, object = object };
 }
@@ -89,11 +44,11 @@ async_disposable_stack_constructor :: (vm: *Vm, this: Value, arguments: [] Value
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.async_disposable_stack_prototype);
-    if !ok return .{};
+    success, prototype := get_prototype_from_constructor(vm, this, vm.async_disposable_stack_prototype);
+    if !success return .{};
 
     object := allocate_object(vm);
-    object.prototype = proto;
+    object.prototype = prototype;
 
     return .{ type = .OBJECT, object = object };
 }
