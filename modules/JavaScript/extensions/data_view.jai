@@ -1,57 +1,34 @@
 init_vm_data_view :: (vm: *Vm) {
-    found, index := get_global_index(vm, "DataView");
+    object, prototype := add_global_object(vm, "DataView", data_view_constructor, *vm.data_view_prototype, length = 1.0);
+    if !object return;
 
-    if !vm.data_view_prototype {
-        vm.data_view_prototype = allocate_object(vm);
-        vm.data_view_prototype.prototype = vm.object_prototype;
-        add_instance_method(vm, vm.data_view_prototype, "buffer__getter__",     data_view_buffer_getter);
-        add_instance_method(vm, vm.data_view_prototype, "byteLength__getter__", data_view_byte_length_getter);
-        add_instance_method(vm, vm.data_view_prototype, "byteOffset__getter__", data_view_byte_offset_getter);
-        add_instance_method(vm, vm.data_view_prototype, "getUint8",             data_view_get_uint8);
-    }
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = data_view_constructor;
-
-        data_view_object := allocate_object(vm);
-        vm.current_realm.globals[index].object = data_view_object;
-        data_view_object.prototype = vm.function_prototype;
-
-        set_object_property(vm, data_view_object, "name",   Value.{ type = .STRING, s = "DataView" });
-        set_object_property(vm, data_view_object, "length", Value.{ type = .NUMBER, number = 1 });
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.data_view_prototype,
-        };
-
-        add_static_property(vm, data_view_object,    "prototype",   prototype_value);
-        add_static_property(vm, vm.data_view_prototype, "constructor", vm.current_realm.globals[index]);
-    }
+    add_instance_method(vm, prototype, "buffer__getter__",     data_view_buffer_getter);
+    add_instance_method(vm, prototype, "byteLength__getter__", data_view_byte_length_getter);
+    add_instance_method(vm, prototype, "byteOffset__getter__", data_view_byte_offset_getter);
+    add_instance_method(vm, prototype, "getUint8",             data_view_get_uint8);
 }
 
-abstract_to_index :: (vm: *Vm, value: Value, error_message: string) -> int, bool {
-    if value.type == .UNDEFINED return 0, true;
+abstract_to_index :: (vm: *Vm, value: Value, error_message: string) -> int, error: bool {
+    if value.type == .UNDEFINED return 0, false;
 
-    num := abstract_to_number(vm, value);
-    if vm.has_exception return 0, false;
+    number := abstract_to_number(vm, value);
+    if vm.has_exception return 0, true;
 
-    if isnan(num) return 0, true;
+    if isnan(number) return 0, false;
 
-    if isinf(num) || num > 9007199254740991.0 {
+    if isinf(number) || number > 9007199254740991.0 {
         throw_exception(vm, error_message);
-        return 0, false;
+        return 0, true;
     }
 
-    integer_index := cast(float64) cast(s64) num;
+    integer_index := cast(float64) cast(s64) number;
 
     if integer_index < 0.0 {
         throw_exception(vm, error_message);
-        return 0, false;
+        return 0, true;
     }
 
-    return cast(int) integer_index, true;
+    return xx integer_index, false;
 }
 
 data_view_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -65,23 +42,25 @@ data_view_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
         return .{};
     }
 
-    buffer_obj := arguments[0].object;
+    buffer_object := arguments[0].object;
 
-    byte_offset := 0;
+    byte_offset     := 0;
     has_byte_length := false;
-    byte_length := 0;
+    byte_length     := 0;
 
     if arguments.count > 1 && arguments[1].type != .UNDEFINED {
-        offset_val, ok := abstract_to_index(vm, arguments[1], "RangeError: Invalid DataView byteOffset");
-        if !ok return .{};
-        byte_offset = offset_val;
+        offset_value, error := abstract_to_index(vm, arguments[1], "RangeError: Invalid DataView byteOffset");
+        if error return .{};
+
+        byte_offset = offset_value;
     }
 
-    if buffer_obj.is_detached {
+    if buffer_object.is_detached {
         throw_exception(vm, "TypeError: Cannot construct DataView with detached ArrayBuffer");
         return .{};
     }
-    buffer_length := buffer_obj.primitive_value.s.count;
+
+    buffer_length := buffer_object.primitive_value.s.count;
 
     if byte_offset > buffer_length {
         throw_exception(vm, "RangeError: DataView byteOffset out of bounds");
@@ -90,9 +69,11 @@ data_view_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
 
     if arguments.count > 2 && arguments[2].type != .UNDEFINED {
         has_byte_length = true;
-        length_val, ok := abstract_to_index(vm, arguments[2], "RangeError: Invalid DataView byteLength");
-        if !ok return .{};
-        byte_length = length_val;
+
+        length_value, error := abstract_to_index(vm, arguments[2], "RangeError: Invalid DataView byteLength");
+        if error return .{};
+
+        byte_length = length_value;
 
         if byte_offset + byte_length > buffer_length {
             throw_exception(vm, "RangeError: DataView length exceeds ArrayBuffer length");
@@ -100,33 +81,33 @@ data_view_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
         }
     } else {
         has_byte_length = false;
-        byte_length = buffer_length - byte_offset;
+        byte_length     = buffer_length - byte_offset;
     }
 
     object: *Gc_Object;
+
     if this.type == .OBJECT {
         object = this.object;
     } else {
         object = allocate_object(vm);
         if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
             found, prototype_value := lookup_property(vm, this.object, "prototype");
+
             if vm.has_exception return .{};
-            if prototype_value.type == .OBJECT {
-                object.prototype = prototype_value.object;
-            } else {
-                object.prototype = vm.data_view_prototype;
-            }
+
+            if prototype_value.type == .OBJECT object.prototype = prototype_value.object;
+            else                               object.prototype = vm.data_view_prototype;
         } else {
             object.prototype = vm.data_view_prototype;
         }
     }
 
-    if buffer_obj.is_detached {
+    if buffer_object.is_detached {
         throw_exception(vm, "TypeError: Cannot construct DataView with detached ArrayBuffer");
         return .{};
     }
 
-    current_buffer_length := buffer_obj.primitive_value.s.count;
+    current_buffer_length := buffer_object.primitive_value.s.count;
     if byte_offset > current_buffer_length {
         throw_exception(vm, "RangeError: DataView byteOffset out of bounds");
         return .{};
@@ -140,15 +121,13 @@ data_view_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
     }
 
     object.kind = .DATA_VIEW;
-    object.viewed_array_buffer = buffer_obj;
+    object.viewed_array_buffer = buffer_object;
 
     array_add(*object.elements, arguments[0]);
     array_add(*object.elements, .{ type = .NUMBER, number = cast(float64) byte_offset });
-    if has_byte_length {
-        array_add(*object.elements, .{ type = .NUMBER, number = cast(float64) byte_length });
-    } else {
-        array_add(*object.elements, .{ type = .UNDEFINED });
-    }
+
+    if has_byte_length array_add(*object.elements, .{ type = .NUMBER, number = cast(float64) byte_length });
+    else               array_add(*object.elements, .{ type = .UNDEFINED });
 
     return .{ type = .OBJECT, object = object };
 }
@@ -159,12 +138,10 @@ data_view_buffer_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: b
         return .{};
     }
 
-    if this.object.elements.count > 0 {
-        return this.object.elements[0];
-    }
-    if this.object.viewed_array_buffer {
-        return .{ type = .OBJECT, object = this.object.viewed_array_buffer };
-    }
+    if this.object.elements.count > 0 return this.object.elements[0];
+
+    if this.object.viewed_array_buffer return .{ type = .OBJECT, object = this.object.viewed_array_buffer };
+
     return .{ type = .UNDEFINED };
 }
 
@@ -174,29 +151,35 @@ data_view_byte_length_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_n
         return .{};
     }
 
-    buffer_obj := this.object.viewed_array_buffer;
-    if !buffer_obj && this.object.elements.count > 0 && this.object.elements[0].type == .OBJECT {
-        buffer_obj = this.object.elements[0].object;
+    buffer_object := this.object.viewed_array_buffer;
+    if !buffer_object && this.object.elements.count > 0 && this.object.elements[0].type == .OBJECT {
+        buffer_object = this.object.elements[0].object;
     }
-    if buffer_obj && buffer_obj.is_detached return .{ type = .NUMBER, number = 0 };
+
+    if buffer_object && buffer_object.is_detached return .{ type = .NUMBER, number = 0 };
 
     if this.object.elements.count >= 3 {
         byte_offset := 0;
+
         if this.object.elements.count >= 2 && this.object.elements[1].type == .NUMBER {
             byte_offset = cast(int) this.object.elements[1].number;
         }
 
-        buffer_len := ifx buffer_obj then buffer_obj.primitive_value.s.count else 0;
+        buffer_length := ifx buffer_object then buffer_object.primitive_value.s.count else 0;
 
         if this.object.elements[2].type == .UNDEFINED {
-            if byte_offset > buffer_len return .{ type = .NUMBER, number = 0 };
-            return .{ type = .NUMBER, number = cast(float64) (buffer_len - byte_offset) };
+            if byte_offset > buffer_length return .{ type = .NUMBER, number = 0 };
+
+            return .{ type = .NUMBER, number = cast(float64) (buffer_length - byte_offset) };
         } else if this.object.elements[2].type == .NUMBER {
-            byte_len := cast(int) this.object.elements[2].number;
-            if byte_offset + byte_len > buffer_len return .{ type = .NUMBER, number = 0 };
-            return .{ type = .NUMBER, number = cast(float64) byte_len };
+            byte_length := cast(int) this.object.elements[2].number;
+
+            if byte_offset + byte_length > buffer_length return .{ type = .NUMBER, number = 0 };
+
+            return .{ type = .NUMBER, number = cast(float64) byte_length };
         }
     }
+
     return .{ type = .NUMBER, number = 0 };
 }
 
@@ -206,25 +189,28 @@ data_view_byte_offset_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_n
         return .{};
     }
 
-    buffer_obj := this.object.viewed_array_buffer;
-    if !buffer_obj && this.object.elements.count > 0 && this.object.elements[0].type == .OBJECT {
-        buffer_obj = this.object.elements[0].object;
+    buffer_object := this.object.viewed_array_buffer;
+    if !buffer_object && this.object.elements.count > 0 && this.object.elements[0].type == .OBJECT {
+        buffer_object = this.object.elements[0].object;
     }
-    if buffer_obj && buffer_obj.is_detached return .{ type = .NUMBER, number = 0 };
+
+    if buffer_object && buffer_object.is_detached return .{ type = .NUMBER, number = 0 };
 
     if this.object.elements.count >= 2 && this.object.elements[1].type == .NUMBER {
-        byte_offset := cast(int) this.object.elements[1].number;
-        buffer_len := ifx buffer_obj then buffer_obj.primitive_value.s.count else 0;
+        byte_offset   := cast(int) this.object.elements[1].number;
+        buffer_length := ifx buffer_object then buffer_object.primitive_value.s.count else 0;
 
         if this.object.elements.count >= 3 && this.object.elements[2].type == .NUMBER {
-            byte_len := cast(int) this.object.elements[2].number;
-            if byte_offset + byte_len > buffer_len return .{ type = .NUMBER, number = 0 };
+            byte_length := cast(int) this.object.elements[2].number;
+
+            if byte_offset + byte_length > buffer_length return .{ type = .NUMBER, number = 0 };
         } else {
-            if byte_offset > buffer_len return .{ type = .NUMBER, number = 0 };
+            if byte_offset > buffer_length return .{ type = .NUMBER, number = 0 };
         }
 
         return .{ type = .NUMBER, number = cast(float64) byte_offset };
     }
+
     return .{ type = .NUMBER, number = 0 };
 }
 
@@ -236,41 +222,46 @@ data_view_get_uint8 :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
 
     if this.object.elements.count < 3 return .{ type = .UNDEFINED };
 
-    buffer_val := this.object.elements[0];
-    if buffer_val.type != .OBJECT || (buffer_val.object.kind != .ARRAY_BUFFER && buffer_val.object.kind != .SHARED_ARRAY_BUFFER) return .{ type = .UNDEFINED };
+    buffer_value := this.object.elements[0];
 
-    buffer_obj := buffer_val.object;
-    if buffer_obj.is_detached {
+    if buffer_value.type != .OBJECT || (buffer_value.object.kind != .ARRAY_BUFFER && buffer_value.object.kind != .SHARED_ARRAY_BUFFER) return .{ type = .UNDEFINED };
+
+    buffer_object := buffer_value.object;
+    if buffer_object.is_detached {
         throw_exception(vm, "TypeError: ArrayBuffer is detached");
         return .{};
     }
 
-    byte_offset := cast(int) this.object.elements[1].number;
-    buffer_len := buffer_obj.primitive_value.s.count;
+    byte_offset   := cast(int) this.object.elements[1].number;
+    buffer_length := buffer_object.primitive_value.s.count;
 
     byte_length := 0;
     if this.object.elements[2].type == .UNDEFINED {
-        if byte_offset > buffer_len {
+        if byte_offset > buffer_length {
             throw_exception(vm, "RangeError: Offset out of bounds");
             return .{};
         }
-        byte_length = buffer_len - byte_offset;
+
+        byte_length = buffer_length - byte_offset;
     } else {
         byte_length = cast(int) this.object.elements[2].number;
-        if byte_offset + byte_length > buffer_len {
+
+        if byte_offset + byte_length > buffer_length {
             throw_exception(vm, "RangeError: View out of bounds");
             return .{};
         }
     }
 
     index := 0;
+
     if arguments.count > 0 {
-        index_f := value_to_number(arguments[0]);
-        if isnan(index_f) || isinf(index_f) || index_f < 0 {
+        index_number := value_to_number(arguments[0]);
+        if isnan(index_number) || isinf(index_number) || index_number < 0 {
             throw_exception(vm, "RangeError: Invalid index");
             return .{};
         }
-        index = cast(int) index_f;
+
+        index = cast(int) index_number;
     }
 
     if index >= byte_length {
@@ -278,10 +269,10 @@ data_view_get_uint8 :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
         return .{};
     }
 
-    data_ptr := buffer_obj.primitive_value.s.data;
-    if !data_ptr return .{ type = .NUMBER, number = 0 };
+    data_pointer := buffer_object.primitive_value.s.data;
+    if !data_pointer return .{ type = .NUMBER, number = 0 };
 
-    value := data_ptr[byte_offset + index];
+    value := data_pointer[byte_offset + index];
 
     return .{ type = .NUMBER, number = cast(float64) value };
 }
