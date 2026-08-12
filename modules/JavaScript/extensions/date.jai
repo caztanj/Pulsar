@@ -1,255 +1,259 @@
 init_vm_date :: (vm: *Vm) {
-    found, date_global_index := get_global_index(vm, "Date");
+    object, prototype := add_global_object(vm, "Date", date_constructor, *vm.date_prototype, length = 7.0);
+    if !object return;
 
-    if !vm.date_prototype {
-        vm.date_prototype           = allocate_object(vm);
-        vm.date_prototype.prototype = vm.object_prototype;
-        vm.date_prototype.kind      = .DATE;
+    prototype.kind = .DATE;
 
-        add_instance_method(vm, vm.date_prototype, "getTime",              date_get_time);
-        add_instance_method(vm, vm.date_prototype, "valueOf",              date_get_time);
-        add_instance_method(vm, vm.date_prototype, "getTimezoneOffset",   date_get_timezone_offset);
-        add_instance_method(vm, vm.date_prototype, "getFullYear",          date_get_full_year);
-        add_instance_method(vm, vm.date_prototype, "getMonth",        date_get_month);
-        add_instance_method(vm, vm.date_prototype, "getDate",         date_get_date);
-        add_instance_method(vm, vm.date_prototype, "getHours",        date_get_hours);
-        add_instance_method(vm, vm.date_prototype, "getMinutes",      date_get_minutes);
-        add_instance_method(vm, vm.date_prototype, "getSeconds",      date_get_seconds);
-        add_instance_method(vm, vm.date_prototype, "getMilliseconds", date_get_milliseconds);
-        add_instance_method(vm, vm.date_prototype, "toString",             date_to_string);
-        add_instance_method(vm, vm.date_prototype, "toISOString",          date_to_iso_string);
-        add_instance_method(vm, vm.date_prototype, "@@Symbol.toPrimitive", date_to_primitive);
-    }
+    add_instance_method(vm, prototype, "getTime",              date_get_time);
+    add_instance_method(vm, prototype, "valueOf",              date_get_time);
+    add_instance_method(vm, prototype, "getTimezoneOffset",   date_get_timezone_offset);
+    add_instance_method(vm, prototype, "getFullYear",          date_get_full_year);
+    add_instance_method(vm, prototype, "getMonth",        date_get_month);
+    add_instance_method(vm, prototype, "getDate",         date_get_date);
+    add_instance_method(vm, prototype, "getHours",        date_get_hours);
+    add_instance_method(vm, prototype, "getMinutes",      date_get_minutes);
+    add_instance_method(vm, prototype, "getSeconds",      date_get_seconds);
+    add_instance_method(vm, prototype, "getMilliseconds", date_get_milliseconds);
+    add_instance_method(vm, prototype, "toString",             date_to_string);
+    add_instance_method(vm, prototype, "toISOString",          date_to_iso_string);
+    add_instance_method(vm, prototype, "@@Symbol.toPrimitive", date_to_primitive);
 
-    if found {
-        vm.current_realm.globals[date_global_index].type = .NATIVE_FUNCTION;
-        vm.current_realm.globals[date_global_index].native_function = date_constructor;
-
-        date_object := allocate_object(vm);
-
-        vm.current_realm.globals[date_global_index].object = date_object;
-
-        date_object.prototype = vm.function_prototype;
-
-        add_static_method(vm, date_object, "now", date_now);
-        add_static_method(vm, date_object, "parse", date_parse);
-        add_static_method(vm, date_object, "UTC", date_utc);
-
-        add_static_property(vm, date_object, "name",   .{ type = .STRING, s = "Date" });
-        add_static_property(vm, date_object, "length", .{ type = .NUMBER, number = 7 });
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.date_prototype,
-        };
-
-        add_static_property(vm, date_object,       "prototype",   prototype_value);
-        add_static_property(vm, vm.date_prototype, "constructor", vm.current_realm.globals[date_global_index]);
-    }
+    add_static_method(vm, object, "now",   date_now);
+    add_static_method(vm, object, "parse", date_parse);
+    add_static_method(vm, object, "UTC",   date_utc);
 }
 
-is_leap_year :: (y: int) -> bool {
-    return (y % 4 == 0) && (y % 100 != 0 || y % 400 == 0);
+is_leap_year :: (year: int) -> bool {
+    return (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0);
 }
 
-floor_div :: (a: int, b: int) -> int {
-    res := a / b;
-    rem := a % b;
-    if (rem != 0) && ((a < 0) != (b < 0)) res -= 1;
-    return res;
+floor_div :: (dividend: int, divisor: int) -> int {
+    result := dividend / divisor;
+    remainder := dividend % divisor;
+
+    if (remainder != 0) && ((dividend < 0) != (divisor < 0)) result -= 1;
+
+    return result;
 }
 
-days_from_year :: (y: int) -> int {
-    return 365 * (y - 1970) + floor_div(y - 1969, 4) - floor_div(y - 1901, 100) + floor_div(y - 1601, 400);
+days_from_year :: (year: int) -> int {
+    return 365 * (year - 1970) + floor_div(year - 1969, 4) - floor_div(year - 1901, 100) + floor_div(year - 1601, 400);
 }
 
-days_before_month :: (m: int, leap: bool) -> int {
+days_before_month :: (month: int, is_leap: bool) -> int {
     MONTH_DAYS :: int.[0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    days := MONTH_DAYS[m];
-    if m >= 2 && leap days += 1;
+
+    days := MONTH_DAYS[month];
+
+    if month >= 2 && is_leap days += 1;
+
     return days;
 }
 
-compute_date_millis :: (y_in: int, m_in: int, d_in: int, h_in: int, min_in: int, sec_in: int, ms_in: int, zone: Time_Zone) -> float64 {
-    y := y_in;
-    m := m_in;
+compute_date_millis :: (year_input: int, month_input: int, day_input: int, hour_input: int, minute_input: int, second_input: int, millisecond_input: int, zone: Time_Zone) -> float64 {
+    year := year_input;
+    month := month_input;
 
-    extra_y := floor_div(m, 12);
-    m = m % 12;
-    if m < 0 m += 12;
-    y += extra_y;
+    extra_years := floor_div(month, 12);
+    month = month % 12;
 
-    if abs(y) > 285616 return FLOAT64_NAN;
+    if month < 0 month += 12;
 
-    leap := is_leap_year(y);
-    total_days := days_from_year(y) + days_before_month(m, leap) + (d_in - 1);
-    total_ms := cast(float64) total_days * 86400000.0 + cast(float64) h_in * 3600000.0 + cast(float64) min_in * 60000.0 + cast(float64) sec_in * 1000.0 + cast(float64) ms_in;
+    year += extra_years;
+
+    if abs(year) > 285616 return FLOAT64_NAN;
+
+    is_leap := is_leap_year(year);
+    total_days := days_from_year(year) + days_before_month(month, is_leap) + (day_input - 1);
+    total_milliseconds := cast(float64) total_days * 86400000.0 + cast(float64) hour_input * 3600000.0 + cast(float64) minute_input * 60000.0 + cast(float64) second_input * 1000.0 + cast(float64) millisecond_input;
 
     if zone == .LOCAL {
         now := current_time_consensus();
-        cal_utc := to_calendar(now, .UTC);
-        cal_loc := to_calendar(now, .LOCAL);
-        tz_offset_ms := cast(float64) (cal_loc.hour - cal_utc.hour) * 3600000.0 + cast(float64) (cal_loc.minute - cal_utc.minute) * 60000.0;
-        total_ms -= tz_offset_ms;
+        calendar_utc := to_calendar(now, .UTC);
+        calendar_local := to_calendar(now, .LOCAL);
+        timezone_offset_milliseconds := cast(float64) (calendar_local.hour - calendar_utc.hour) * 3600000.0 + cast(float64) (calendar_local.minute - calendar_utc.minute) * 60000.0;
+        total_milliseconds -= timezone_offset_milliseconds;
     }
 
-    return total_ms;
+    return total_milliseconds;
 }
 
-parse_date_string :: (s: string) -> float64, bool {
-    str := trim(s);
-    if str.count == 0 return FLOAT64_NAN, false;
+parse_date_string :: (input_string: string) -> float64, bool {
+    trimmed_string := trim(input_string);
+    if trimmed_string.count == 0 return FLOAT64_NAN, false;
 
-    idx := 0;
-    sign := 1;
-    if str[idx] == #char "-" {
+    index := 0;
+    sign  := 1;
+
+    if trimmed_string[index] == "-" {
         sign = -1;
-        idx += 1;
-    } else if str[idx] == #char "+" {
+        index += 1;
+    } else if trimmed_string[index] == "+" {
         sign = 1;
-        idx += 1;
+        index += 1;
     }
 
     year_digits := 0;
-    year_val := 0;
-    while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-        year_val = year_val * 10 + cast(int)(str[idx] - #char "0");
+    year_value := 0;
+
+    while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+        year_value = year_value * 10 + cast(int)(trimmed_string[index] - "0");
         year_digits += 1;
-        idx += 1;
+        index += 1;
     }
 
     if year_digits == 0 return FLOAT64_NAN, false;
-    if sign == -1 && year_val == 0 return FLOAT64_NAN, false;
-    year := sign * year_val;
+    if sign == -1 && year_value == 0 return FLOAT64_NAN, false;
 
-    month := 1;
-    day := 1;
-    hour := 0;
-    minute := 0;
-    second := 0;
+    year := sign * year_value;
+
+    month       := 1;
+    day         := 1;
+    hour        := 0;
+    minute      := 0;
+    second      := 0;
     millisecond := 0;
 
     is_date_only := true;
-    is_utc := true;
+    is_utc       := true;
 
-    if idx < str.count && str[idx] == #char "-" {
-        idx += 1;
-        m_val := 0;
-        m_digits := 0;
-        while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-            m_val = m_val * 10 + cast(int)(str[idx] - #char "0");
-            m_digits += 1;
-            idx += 1;
+    if index < trimmed_string.count && trimmed_string[index] == "-" {
+        index += 1;
+        month_value := 0;
+        month_digits := 0;
+
+        while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+            month_value = month_value * 10 + cast(int)(trimmed_string[index] - "0");
+            month_digits += 1;
+            index += 1;
         }
-        if m_digits > 0 month = m_val;
 
-        if idx < str.count && str[idx] == #char "-" {
-            idx += 1;
-            d_val := 0;
-            d_digits := 0;
-            while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-                d_val = d_val * 10 + cast(int)(str[idx] - #char "0");
-                d_digits += 1;
-                idx += 1;
+        if month_digits > 0 month = month_value;
+
+        if index < trimmed_string.count && trimmed_string[index] == "-" {
+            index += 1;
+            day_value := 0;
+            day_digits := 0;
+
+            while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+                day_value = day_value * 10 + cast(int)(trimmed_string[index] - "0");
+                day_digits += 1;
+                index += 1;
             }
-            if d_digits > 0 day = d_val;
+
+            if day_digits > 0 day = day_value;
         }
     }
 
-    if idx < str.count && (str[idx] == #char "T" || str[idx] == #char "t" || str[idx] == #char " ") {
+    if index < trimmed_string.count && (trimmed_string[index] == "T" || trimmed_string[index] == "t" || trimmed_string[index] == " ") {
         is_date_only = false;
         is_utc = false;
-        idx += 1;
+        index += 1;
 
-        h_val := 0;
-        while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-            h_val = h_val * 10 + cast(int)(str[idx] - #char "0");
-            idx += 1;
+        hour_value := 0;
+
+        while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+            hour_value = hour_value * 10 + cast(int)(trimmed_string[index] - "0");
+            index += 1;
         }
-        hour = h_val;
 
-        if idx < str.count && str[idx] == #char ":" {
-            idx += 1;
-            min_val := 0;
-            while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-                min_val = min_val * 10 + cast(int)(str[idx] - #char "0");
-                idx += 1;
+        hour = hour_value;
+
+        if index < trimmed_string.count && trimmed_string[index] == ":" {
+            index += 1;
+            minute_value := 0;
+
+            while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+                minute_value = minute_value * 10 + cast(int)(trimmed_string[index] - "0");
+                index += 1;
             }
-            minute = min_val;
 
-            if idx < str.count && str[idx] == #char ":" {
-                idx += 1;
-                sec_val := 0;
-                while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-                    sec_val = sec_val * 10 + cast(int)(str[idx] - #char "0");
-                    idx += 1;
+            minute = minute_value;
+
+            if index < trimmed_string.count && trimmed_string[index] == ":" {
+                index += 1;
+                second_value := 0;
+
+                while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+                    second_value = second_value * 10 + cast(int)(trimmed_string[index] - "0");
+                    index += 1;
                 }
-                second = sec_val;
 
-                if idx < str.count && str[idx] == #char "." {
-                    idx += 1;
-                    ms_val := 0;
-                    ms_digits := 0;
-                    while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-                        if ms_digits < 3 ms_val = ms_val * 10 + cast(int)(str[idx] - #char "0");
-                        ms_digits += 1;
-                        idx += 1;
+                second = second_value;
+
+                if index < trimmed_string.count && trimmed_string[index] == "." {
+                    index += 1;
+
+                    millisecond_value := 0;
+                    millisecond_digits := 0;
+
+                    while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+                        if millisecond_digits < 3 millisecond_value = millisecond_value * 10 + cast(int)(trimmed_string[index] - "0");
+
+                        millisecond_digits += 1;
+                        index += 1;
                     }
-                    if ms_digits == 1 ms_val *= 100;
-                    else if ms_digits == 2 ms_val *= 10;
-                    millisecond = ms_val;
+
+                    if      millisecond_digits == 1 millisecond_value *= 100;
+                    else if millisecond_digits == 2 millisecond_value *= 10;
+
+                    millisecond = millisecond_value;
                 }
             }
         }
     }
 
-    if idx < str.count {
-        if str[idx] == #char "Z" || str[idx] == #char "z" {
+    if index < trimmed_string.count {
+        if trimmed_string[index] == "Z" || trimmed_string[index] == "z" {
             is_utc = true;
-            idx += 1;
-        } else if str[idx] == #char "+" || str[idx] == #char "-" {
+            index += 1;
+        } else if trimmed_string[index] == "+" || trimmed_string[index] == "-" {
             is_utc = true;
-            tz_sign := ifx str[idx] == #char "-" then -1 else 1;
-            idx += 1;
-            tz_h := 0;
-            while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-                tz_h = tz_h * 10 + cast(int)(str[idx] - #char "0");
-                idx += 1;
+            timezone_sign := ifx trimmed_string[index] == "-" then -1 else 1;
+            index += 1;
+            timezone_hours := 0;
+
+            while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+                timezone_hours = timezone_hours * 10 + cast(int)(trimmed_string[index] - "0");
+                index += 1;
             }
-            tz_m := 0;
-            if idx < str.count && str[idx] == #char ":" {
-                idx += 1;
-                while idx < str.count && str[idx] >= #char "0" && str[idx] <= #char "9" {
-                    tz_m = tz_m * 10 + cast(int)(str[idx] - #char "0");
-                    idx += 1;
+
+            timezone_minutes := 0;
+
+            if index < trimmed_string.count && trimmed_string[index] == ":" {
+                index += 1;
+
+                while index < trimmed_string.count && trimmed_string[index] >= "0" && trimmed_string[index] <= "9" {
+                    timezone_minutes = timezone_minutes * 10 + cast(int)(trimmed_string[index] - "0");
+                    index += 1;
                 }
             }
-            minute -= tz_sign * tz_m;
-            hour -= tz_sign * tz_h;
+
+            minute -= timezone_sign * timezone_minutes;
+            hour -= timezone_sign * timezone_hours;
         }
     }
 
     if is_date_only is_utc = true;
 
-    millis := compute_date_millis(year, month - 1, day, hour, minute, second, millisecond, ifx is_utc then .UTC else .LOCAL);
-    if isnan(millis) return FLOAT64_NAN, false;
-    return millis, true;
-}
+    milliseconds := compute_date_millis(year, month - 1, day, hour, minute, second, millisecond, ifx is_utc then .UTC else .LOCAL);
 
-MONTH_NAMES :: string.["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-DAY_NAMES   :: string.["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    if isnan(milliseconds) return FLOAT64_NAN, false;
+
+    return milliseconds, true;
+}
 
 date_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
         now      := current_time_consensus();
         calendar := to_calendar(now, .LOCAL);
 
-        month_str := ifx calendar.month_starting_at_0 >= 0 && calendar.month_starting_at_0 < 12 then MONTH_NAMES[calendar.month_starting_at_0] else "Jan";
-        day_str   := ifx calendar.day_of_week_starting_at_0 >= 0 && calendar.day_of_week_starting_at_0 < 7 then DAY_NAMES[calendar.day_of_week_starting_at_0] else "Sun";
+        month_string := ifx calendar.month_starting_at_0 >= 0 && calendar.month_starting_at_0 < 12 then MONTH_NAMES[calendar.month_starting_at_0] else "Jan";
+        day_string   := ifx calendar.day_of_week_starting_at_0 >= 0 && calendar.day_of_week_starting_at_0 < 7 then DAY_NAMES[calendar.day_of_week_starting_at_0] else "Sun";
 
-        s := sprint("% % % % %:%:% GMT", day_str, month_str, formatInt(calendar.day_of_month_starting_at_0 + 1, minimum_digits = 2), calendar.year, formatInt(calendar.hour, minimum_digits = 2), formatInt(calendar.minute, minimum_digits = 2), formatInt(calendar.second, minimum_digits = 2));
+        formatted_string := sprint("% % % % %:%:% GMT", day_string, month_string, formatInt(calendar.day_of_month_starting_at_0 + 1, minimum_digits = 2), calendar.year, formatInt(calendar.hour, minimum_digits = 2), formatInt(calendar.minute, minimum_digits = 2), formatInt(calendar.second, minimum_digits = 2));
 
-        return .{ type = .STRING, s = s };
+        return .{ type = .STRING, s = formatted_string };
     }
 
     milliseconds: float64;
@@ -258,81 +262,87 @@ date_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         now          := current_time_consensus();
         milliseconds  = to_float64_seconds(now - APOLLO_TIME_FOR_JAN_1_1970) * 1000.0;
     } else if arguments.count == 1 {
-        arg := arguments[0];
-        if arg.type == .STRING {
-            millis, ok := parse_date_string(arg.s);
-            if ok {
-                milliseconds = millis;
+        argument := arguments[0];
+
+        if argument.type == .STRING {
+            parsed_milliseconds, success := parse_date_string(argument.s);
+            if success {
+                milliseconds = parsed_milliseconds;
             } else {
                 milliseconds = FLOAT64_NAN;
             }
-        } else if arg.type == .OBJECT && arg.object.kind == .DATE {
-            milliseconds = arg.object.primitive_value.number;
+        } else if argument.type == .OBJECT && argument.object.kind == .DATE {
+            milliseconds = argument.object.primitive_value.number;
         } else {
-            prim := to_primitive(vm, arg, .DEFAULT);
+            primitive := to_primitive(vm, argument, .DEFAULT);
+
             if vm.has_exception return .{};
-            if prim.type == .STRING {
-                millis, ok := parse_date_string(prim.s);
-                if ok {
-                    milliseconds = millis;
+
+            if primitive.type == .STRING {
+                parsed_milliseconds, success := parse_date_string(primitive.s);
+                if success {
+                    milliseconds = parsed_milliseconds;
                 } else {
                     milliseconds = FLOAT64_NAN;
                 }
             } else {
-                milliseconds = abstract_to_number(vm, prim);
+                milliseconds = abstract_to_number(vm, primitive);
                 if vm.has_exception return .{};
             }
         }
     } else {
-        y_val := abstract_to_number(vm, arguments[0]);
-        if vm.has_exception return .{};
-        m_val := abstract_to_number(vm, arguments[1]);
+        year_value := abstract_to_number(vm, arguments[0]);
         if vm.has_exception return .{};
 
-        d_val: float64 = 1.0;
+        month_value := abstract_to_number(vm, arguments[1]);
+        if vm.has_exception return .{};
+
+        day_value: float64 = 1.0;
         if arguments.count > 2 {
-            d_val = abstract_to_number(vm, arguments[2]);
+            day_value = abstract_to_number(vm, arguments[2]);
             if vm.has_exception return .{};
         }
 
-        h_val: float64 = 0.0;
+        hour_value: float64 = 0.0;
         if arguments.count > 3 {
-            h_val = abstract_to_number(vm, arguments[3]);
+            hour_value = abstract_to_number(vm, arguments[3]);
             if vm.has_exception return .{};
         }
 
-        min_val: float64 = 0.0;
+        minute_value: float64 = 0.0;
         if arguments.count > 4 {
-            min_val = abstract_to_number(vm, arguments[4]);
+            minute_value = abstract_to_number(vm, arguments[4]);
             if vm.has_exception return .{};
         }
 
-        sec_val: float64 = 0.0;
+        second_value: float64 = 0.0;
         if arguments.count > 5 {
-            sec_val = abstract_to_number(vm, arguments[5]);
+            second_value = abstract_to_number(vm, arguments[5]);
             if vm.has_exception return .{};
         }
 
-        ms_val: float64 = 0.0;
+        millisecond_value: float64 = 0.0;
         if arguments.count > 6 {
-            ms_val = abstract_to_number(vm, arguments[6]);
+            millisecond_value = abstract_to_number(vm, arguments[6]);
             if vm.has_exception return .{};
         }
 
-        if isnan(y_val) || isnan(m_val) || isnan(d_val) || isnan(h_val) || isnan(min_val) || isnan(sec_val) || isnan(ms_val) ||
-           isinf(y_val) || isinf(m_val) || isinf(d_val) || isinf(h_val) || isinf(min_val) || isinf(sec_val) || isinf(ms_val) {
+        if isnan(year_value) || isnan(month_value) || isnan(day_value) || isnan(hour_value) || isnan(minute_value) || isnan(second_value) || isnan(millisecond_value) ||
+           isinf(year_value) || isinf(month_value) || isinf(day_value) || isinf(hour_value) || isinf(minute_value) || isinf(second_value) || isinf(millisecond_value) {
             milliseconds = FLOAT64_NAN;
         } else {
-            y := cast(int) y_val;
-            if y >= 0 && y <= 99 y += 1900;
-            m := cast(int) m_val;
-            d := cast(int) d_val;
-            h := cast(int) h_val;
-            min := cast(int) min_val;
-            sec := cast(int) sec_val;
-            ms := cast(int) ms_val;
+            year := cast(int) year_value;
 
-            milliseconds = compute_date_millis(y, m, d, h, min, sec, ms, .LOCAL);
+            if year >= 0 && year <= 99 year += 1900;
+
+            month       := cast(int) month_value;
+            day         := cast(int) day_value;
+            hour        := cast(int) hour_value;
+            minute      := cast(int) minute_value;
+            second      := cast(int) second_value;
+            millisecond := cast(int) millisecond_value;
+
+            milliseconds = compute_date_millis(year, month, day, hour, minute, second, millisecond, .LOCAL);
         }
     }
 
@@ -342,13 +352,14 @@ date_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         milliseconds = cast(float64) cast(s64) milliseconds;
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.date_prototype);
-    if !ok return .{};
+    success, prototype := get_prototype_from_constructor(vm, this, vm.date_prototype);
+    if !success return .{};
 
-    date_object                 := allocate_object(vm);
+    date_object := allocate_object(vm);
+
     date_object.kind             = .DATE;
     date_object.primitive_value  = .{ type = .NUMBER, number = milliseconds };
-    date_object.prototype        = proto;
+    date_object.prototype        = prototype;
 
     return .{ type = .OBJECT, object = date_object };
 }
@@ -356,70 +367,74 @@ date_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 date_parse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    str := value_to_string(vm, arguments[0]);
+    date_string := value_to_string(vm, arguments[0]);
     if vm.has_exception return .{};
 
-    millis, ok := parse_date_string(str);
-    if !ok return .{ type = .NUMBER, number = FLOAT64_NAN };
+    milliseconds, success := parse_date_string(date_string);
+    if !success return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    return .{ type = .NUMBER, number = millis };
+    return .{ type = .NUMBER, number = milliseconds };
 }
 
 date_utc :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    y_val := abstract_to_number(vm, arguments[0]);
-    if vm.has_exception return .{};
-    m_val := ifx arguments.count > 1 then abstract_to_number(vm, arguments[1]) else 0.0;
+    year_value := abstract_to_number(vm, arguments[0]);
+
     if vm.has_exception return .{};
 
-    d_val: float64 = 1.0;
+    month_value := ifx arguments.count > 1 then abstract_to_number(vm, arguments[1]) else 0.0;
+    if vm.has_exception return .{};
+
+    day_value: float64 = 1.0;
     if arguments.count > 2 {
-        d_val = abstract_to_number(vm, arguments[2]);
+        day_value = abstract_to_number(vm, arguments[2]);
         if vm.has_exception return .{};
     }
 
-    h_val: float64 = 0.0;
+    hour_value: float64 = 0.0;
     if arguments.count > 3 {
-        h_val = abstract_to_number(vm, arguments[3]);
+        hour_value = abstract_to_number(vm, arguments[3]);
         if vm.has_exception return .{};
     }
 
-    min_val: float64 = 0.0;
+    minute_value: float64 = 0.0;
     if arguments.count > 4 {
-        min_val = abstract_to_number(vm, arguments[4]);
+        minute_value = abstract_to_number(vm, arguments[4]);
         if vm.has_exception return .{};
     }
 
-    sec_val: float64 = 0.0;
+    second_value: float64 = 0.0;
     if arguments.count > 5 {
-        sec_val = abstract_to_number(vm, arguments[5]);
+        second_value = abstract_to_number(vm, arguments[5]);
         if vm.has_exception return .{};
     }
 
-    ms_val: float64 = 0.0;
+    millisecond_value: float64 = 0.0;
     if arguments.count > 6 {
-        ms_val = abstract_to_number(vm, arguments[6]);
+        millisecond_value = abstract_to_number(vm, arguments[6]);
         if vm.has_exception return .{};
     }
 
-    if isnan(y_val) || isnan(m_val) || isnan(d_val) || isnan(h_val) || isnan(min_val) || isnan(sec_val) || isnan(ms_val) ||
-       isinf(y_val) || isinf(m_val) || isinf(d_val) || isinf(h_val) || isinf(min_val) || isinf(sec_val) || isinf(ms_val) {
+    if isnan(year_value) || isnan(month_value) || isnan(day_value) || isnan(hour_value) || isnan(minute_value) || isnan(second_value) || isnan(millisecond_value) ||
+       isinf(year_value) || isinf(month_value) || isinf(day_value) || isinf(hour_value) || isinf(minute_value) || isinf(second_value) || isinf(millisecond_value) {
         return .{ type = .NUMBER, number = FLOAT64_NAN };
     }
 
-    y := cast(int) y_val;
-    if y >= 0 && y <= 99 y += 1900;
-    m := cast(int) m_val;
-    d := cast(int) d_val;
-    h := cast(int) h_val;
-    min := cast(int) min_val;
-    sec := cast(int) sec_val;
-    ms := cast(int) ms_val;
+    year := cast(int) year_value;
 
-    millis := compute_date_millis(y, m, d, h, min, sec, ms, .UTC);
+    if year >= 0 && year <= 99 year += 1900;
 
-    return .{ type = .NUMBER, number = millis };
+    month       := cast(int) month_value;
+    day         := cast(int) day_value;
+    hour        := cast(int) hour_value;
+    minute      := cast(int) minute_value;
+    second      := cast(int) second_value;
+    millisecond := cast(int) millisecond_value;
+
+    milliseconds := compute_date_millis(year, month, day, hour, minute, second, millisecond, .UTC);
+
+    return .{ type = .NUMBER, number = milliseconds };
 }
 
 date_now :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -436,9 +451,9 @@ get_date_milliseconds :: (this: Value) -> float64 {
 }
 
 get_apollo_from_millis :: (milliseconds: float64) -> Apollo_Time {
-    diff := milliseconds_to_apollo(cast(s64) milliseconds);
+    difference := milliseconds_to_apollo(cast(s64) milliseconds);
 
-    return APOLLO_TIME_FOR_JAN_1_1970 + diff;
+    return APOLLO_TIME_FOR_JAN_1_1970 + difference;
 }
 
 Date_Components :: struct {
@@ -452,39 +467,47 @@ Date_Components :: struct {
     millisecond: int; // 0..999
 }
 
-millis_to_components :: (millis: float64) -> Date_Components {
-    comp: Date_Components;
-    if isnan(millis) return comp;
+millis_to_components :: (milliseconds: float64) -> Date_Components {
+    components: Date_Components;
 
-    day := cast(int) floor(millis / 86400000.0);
-    time := cast(int) fmod_cycling(millis, 86400000.0);
+    if isnan(milliseconds) return components;
+
+    day := cast(int) floor(milliseconds / 86400000.0);
+    time := cast(int) fmod_cycling(milliseconds, 86400000.0);
+
     if time < 0 time += 86400000;
 
-    comp.hour = time / 3600000;
-    time = time % 3600000;
-    comp.minute = time / 60000;
-    time = time % 60000;
-    comp.second = time / 1000;
-    comp.millisecond = time % 1000;
+    components.hour        = time / 3600000;
+    time                   = time % 3600000;
+    components.minute      = time / 60000;
+    time                   = time % 60000;
+    components.second      = time / 1000;
+    components.millisecond = time % 1000;
 
-    dow := (day + 4) % 7;
-    if dow < 0 dow += 7;
-    comp.day_of_week = dow;
+    day_of_week := (day + 4) % 7;
 
-    y := 1970 + cast(int) floor(cast(float64) day / 365.2425);
-    while days_from_year(y + 1) <= day y += 1;
-    while days_from_year(y) > day y -= 1;
-    comp.year = y;
+    if day_of_week < 0 day_of_week += 7;
 
-    day_in_year := day - days_from_year(y);
-    leap := is_leap_year(y);
+    components.day_of_week = day_of_week;
 
-    m := 11;
-    while m > 0 && days_before_month(m, leap) > day_in_year m -= 1;
-    comp.month = m;
-    comp.day = day_in_year - days_before_month(m, leap) + 1;
+    year := 1970 + cast(int) floor(cast(float64) day / 365.2425);
 
-    return comp;
+    while days_from_year(year + 1) <= day year += 1;
+    while days_from_year(year) > day year -= 1;
+
+    components.year = year;
+
+    day_in_year := day - days_from_year(year);
+    is_leap     := is_leap_year(year);
+
+    month := 11;
+
+    while month > 0 && days_before_month(month, is_leap) > day_in_year month -= 1;
+
+    components.month = month;
+    components.day   = day_in_year - days_before_month(month, is_leap) + 1;
+
+    return components;
 }
 
 format_year_string :: (year: int) -> string {
@@ -500,101 +523,126 @@ date_get_time :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 }
 
 date_get_timezone_offset :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
+    milliseconds := get_date_milliseconds(this);
 
-    now := current_time_consensus();
-    cal_utc := to_calendar(now, .UTC);
-    cal_loc := to_calendar(now, .LOCAL);
-    tz_offset_minutes := cast(float64) ((cal_utc.hour - cal_loc.hour) * 60 + (cal_utc.minute - cal_loc.minute));
-    return .{ type = .NUMBER, number = tz_offset_minutes };
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    now                     := current_time_consensus();
+    calendar_utc            := to_calendar(now, .UTC);
+    calendar_local          := to_calendar(now, .LOCAL);
+    timezone_offset_minutes := cast(float64) ((calendar_utc.hour - calendar_local.hour) * 60 + (calendar_utc.minute - calendar_local.minute));
+
+    return .{ type = .NUMBER, number = timezone_offset_minutes };
 }
 
 date_get_full_year :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.year };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.year };
 }
 
 date_get_month :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.month };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.month };
 }
 
 date_get_date :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.day };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.day };
 }
 
 date_get_hours :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.hour };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.hour };
 }
 
 date_get_minutes :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.minute };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.minute };
 }
 
 date_get_seconds :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.second };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.second };
 }
 
 date_get_milliseconds :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) return .{ type = .NUMBER, number = FLOAT64_NAN };
-    comp := millis_to_components(millis);
-    return .{ type = .NUMBER, number = cast(float64) comp.millisecond };
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
+
+    components := millis_to_components(milliseconds);
+
+    return .{ type = .NUMBER, number = cast(float64) components.millisecond };
 }
 
 date_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) {
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) {
         s := copy_string("Invalid Date");
         table_set(*vm.allocated_strings, s.data, .{ s = s, marked = false });
         return .{ type = .STRING, s = s };
     }
 
-    comp := millis_to_components(millis);
+    components := millis_to_components(milliseconds);
 
-    month_str := ifx comp.month >= 0 && comp.month < 12 then MONTH_NAMES[comp.month] else "Jan";
-    day_str   := ifx comp.day_of_week >= 0 && comp.day_of_week < 7 then DAY_NAMES[comp.day_of_week] else "Sun";
-    year_str  := format_year_string(comp.year);
+    month_string := ifx components.month >= 0 && components.month < 12 then MONTH_NAMES[components.month] else "Jan";
+    day_string   := ifx components.day_of_week >= 0 && components.day_of_week < 7 then DAY_NAMES[components.day_of_week] else "Sun";
+    year_string  := format_year_string(components.year);
 
-    s := sprint("% % % % %:%:% GMT", day_str, month_str, formatInt(comp.day, minimum_digits = 2), year_str, formatInt(comp.hour, minimum_digits = 2), formatInt(comp.minute, minimum_digits = 2), formatInt(comp.second, minimum_digits = 2));
+    formatted_string := sprint("% % % % %:%:% GMT", day_string, month_string, formatInt(components.day, minimum_digits = 2), year_string, formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2));
 
-    table_set(*vm.allocated_strings, s.data, .{ s = s, marked = false });
+    table_set(*vm.allocated_strings, formatted_string.data, .{ s = formatted_string, marked = false });
 
-    return .{ type = .STRING, s = s };
+    return .{ type = .STRING, s = formatted_string };
 }
 
 date_to_iso_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    millis := get_date_milliseconds(this);
-    if isnan(millis) || isinf(millis) {
+    milliseconds := get_date_milliseconds(this);
+
+    if isnan(milliseconds) || isinf(milliseconds) {
         throw_exception(vm, "RangeError: Invalid time value");
         return .{};
     }
 
-    comp := millis_to_components(millis);
-    year_str := format_year_string(comp.year);
+    components := millis_to_components(milliseconds);
+    year_string := format_year_string(components.year);
 
-    s := sprint("%-%-%T%:%:%.%Z", year_str, formatInt(comp.month + 1, minimum_digits = 2), formatInt(comp.day, minimum_digits = 2), formatInt(comp.hour, minimum_digits = 2), formatInt(comp.minute, minimum_digits = 2), formatInt(comp.second, minimum_digits = 2), formatInt(comp.millisecond, minimum_digits = 3));
+    formatted_string := sprint("%-%-%T%:%:%.%Z", year_string, formatInt(components.month + 1, minimum_digits = 2), formatInt(components.day, minimum_digits = 2), formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2), formatInt(components.millisecond, minimum_digits = 3));
 
-    table_set(*vm.allocated_strings, s.data, .{ s = s, marked = false });
+    table_set(*vm.allocated_strings, formatted_string.data, .{ s = formatted_string, marked = false });
 
-    return .{ type = .STRING, s = s };
+    return .{ type = .STRING, s = formatted_string };
 }
 
 date_to_primitive :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -617,39 +665,46 @@ date_to_primitive :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     try_first := ifx hint == "number" then "number" else "string";
 
     if try_first == "string" {
-        found_fn, fn_val := lookup_property(vm, this.object, "toString");
+        found_to_string_function, to_string_function_value := lookup_property(vm, this.object, "toString");
         if vm.has_exception return .{};
-        if found_fn && (fn_val.type == .FUNCTION || fn_val.type == .NATIVE_FUNCTION) {
-            res := call_value(vm, this, fn_val, .[]);
+        if found_to_string_function && (to_string_function_value.type == .FUNCTION || to_string_function_value.type == .NATIVE_FUNCTION) {
+            result := call_value(vm, this, to_string_function_value, .[]);
+
             if vm.has_exception return .{};
-            if res.type != .OBJECT && res.type != .ARRAY && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION return res;
+            if result.type != .OBJECT && result.type != .ARRAY && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION return result;
         }
 
-        found_fn2, fn_val2 := lookup_property(vm, this.object, "valueOf");
+        found_value_of_function, value_of_function_value := lookup_property(vm, this.object, "valueOf");
         if vm.has_exception return .{};
-        if found_fn2 && (fn_val2.type == .FUNCTION || fn_val2.type == .NATIVE_FUNCTION) {
-            res := call_value(vm, this, fn_val2, .[]);
+        if found_value_of_function && (value_of_function_value.type == .FUNCTION || value_of_function_value.type == .NATIVE_FUNCTION) {
+            result := call_value(vm, this, value_of_function_value, .[]);
+
             if vm.has_exception return .{};
-            if res.type != .OBJECT && res.type != .ARRAY && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION return res;
+            if result.type != .OBJECT && result.type != .ARRAY && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION return result;
         }
     } else {
-        found_fn, fn_val := lookup_property(vm, this.object, "valueOf");
+        found_value_of_function, value_of_function_value := lookup_property(vm, this.object, "valueOf");
         if vm.has_exception return .{};
-        if found_fn && (fn_val.type == .FUNCTION || fn_val.type == .NATIVE_FUNCTION) {
-            res := call_value(vm, this, fn_val, .[]);
+        if found_value_of_function && (value_of_function_value.type == .FUNCTION || value_of_function_value.type == .NATIVE_FUNCTION) {
+            result := call_value(vm, this, value_of_function_value, .[]);
+
             if vm.has_exception return .{};
-            if res.type != .OBJECT && res.type != .ARRAY && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION return res;
+            if result.type != .OBJECT && result.type != .ARRAY && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION return result;
         }
 
-        found_fn2, fn_val2 := lookup_property(vm, this.object, "toString");
+        found_to_string_function, to_string_function_value := lookup_property(vm, this.object, "toString");
         if vm.has_exception return .{};
-        if found_fn2 && (fn_val2.type == .FUNCTION || fn_val2.type == .NATIVE_FUNCTION) {
-            res := call_value(vm, this, fn_val2, .[]);
+        if found_to_string_function && (to_string_function_value.type == .FUNCTION || to_string_function_value.type == .NATIVE_FUNCTION) {
+            result := call_value(vm, this, to_string_function_value, .[]);
+
             if vm.has_exception return .{};
-            if res.type != .OBJECT && res.type != .ARRAY && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION return res;
+            if result.type != .OBJECT && result.type != .ARRAY && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION return result;
         }
     }
 
     throw_exception(vm, "TypeError: Cannot convert Date to primitive");
     return .{};
 }
+
+MONTH_NAMES :: string.["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+DAY_NAMES   :: string.["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
