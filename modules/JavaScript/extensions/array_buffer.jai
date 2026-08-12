@@ -1,13 +1,10 @@
 init_vm_array_buffer :: (vm: *Vm) {
-    found, index := get_global_index(vm, "ArrayBuffer");
-
-    if !vm.array_buffer_prototype {
-        vm.array_buffer_prototype = allocate_object(vm);
-        vm.array_buffer_prototype.prototype = vm.object_prototype;
-        add_instance_method(vm, vm.array_buffer_prototype, "byteLength__getter__",    array_buffer_byte_length_getter);
-        add_instance_method(vm, vm.array_buffer_prototype, "resizable__getter__",     array_buffer_resizable_getter);
-        add_instance_method(vm, vm.array_buffer_prototype, "maxByteLength__getter__", array_buffer_max_byte_length_getter);
-        add_instance_method(vm, vm.array_buffer_prototype, "resize",                  array_buffer_resize);
+    object, prototype := add_global_object(vm, "ArrayBuffer", array_buffer_constructor, *vm.array_buffer_prototype, length = 1.0);
+    if object {
+        add_instance_method(vm, prototype, "byteLength__getter__",    array_buffer_byte_length_getter);
+        add_instance_method(vm, prototype, "resizable__getter__",     array_buffer_resizable_getter);
+        add_instance_method(vm, prototype, "maxByteLength__getter__", array_buffer_max_byte_length_getter);
+        add_instance_method(vm, prototype, "resize",                  array_buffer_resize);
     }
 
     detach_found, detach_index := get_global_index(vm, "__detachArrayBuffer__");
@@ -16,52 +13,9 @@ init_vm_array_buffer :: (vm: *Vm) {
         vm.current_realm.globals[detach_index].native_function = array_buffer_detach;
     }
 
-    sab_found, sab_index := get_global_index(vm, "SharedArrayBuffer");
-
-    if !vm.shared_array_buffer_prototype {
-        vm.shared_array_buffer_prototype = allocate_object(vm);
-        vm.shared_array_buffer_prototype.prototype = vm.object_prototype;
-        add_instance_method(vm, vm.shared_array_buffer_prototype, "byteLength__getter__", array_buffer_byte_length_getter);
-    }
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = array_buffer_constructor;
-
-        array_buffer_object := allocate_object(vm);
-        vm.current_realm.globals[index].object = array_buffer_object;
-        array_buffer_object.prototype = vm.function_prototype;
-
-        set_object_property(vm, array_buffer_object, "name",   Value.{ type = .STRING, s = "ArrayBuffer" });
-        set_object_property(vm, array_buffer_object, "length", Value.{ type = .NUMBER, number = 1 });
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.array_buffer_prototype,
-        };
-
-        add_static_property(vm, array_buffer_object,    "prototype",   prototype_value);
-        add_static_property(vm, vm.array_buffer_prototype, "constructor", vm.current_realm.globals[index]);
-    }
-
-    if sab_found {
-        vm.current_realm.globals[sab_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[sab_index].native_function = shared_array_buffer_constructor;
-
-        sab_object := allocate_object(vm);
-        vm.current_realm.globals[sab_index].object = sab_object;
-        sab_object.prototype = vm.function_prototype;
-
-        set_object_property(vm, sab_object, "name",   Value.{ type = .STRING, s = "SharedArrayBuffer" });
-        set_object_property(vm, sab_object, "length", Value.{ type = .NUMBER, number = 1 });
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.shared_array_buffer_prototype,
-        };
-
-        add_static_property(vm, sab_object,                        "prototype",   prototype_value);
-        add_static_property(vm, vm.shared_array_buffer_prototype, "constructor", vm.current_realm.globals[sab_index]);
+    sab_object, sab_prototype := add_global_object(vm, "SharedArrayBuffer", shared_array_buffer_constructor, *vm.shared_array_buffer_prototype, length = 1.0);
+    if sab_object {
+        add_instance_method(vm, sab_prototype, "byteLength__getter__", array_buffer_byte_length_getter);
     }
 }
 
@@ -73,47 +27,52 @@ array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: 
 
     length := 0;
     if arguments.count > 0 {
-        arg := arguments[0];
-        length_f := abstract_to_number(vm, arg);
+        argument := arguments[0];
+        length_float := abstract_to_number(vm, argument);
+
         if vm.has_exception return .{};
 
-        if isnan(length_f) {
-            length_f = 0;
-        } else if !isinf(length_f) {
-            length_f = cast(float64) cast(s64) length_f;
+        if isnan(length_float) {
+            length_float = 0;
+        } else if !isinf(length_float) {
+            length_float = cast(float64) cast(s64) length_float;
         }
 
-        if length_f < 0 || isinf(length_f) || length_f > 9007199254740991 {
+        if length_float < 0 || isinf(length_float) || length_float > 9007199254740991 {
             throw_exception(vm, "RangeError: Invalid ArrayBuffer length");
             return .{};
         }
-        length = cast(int) length_f;
+
+        length = cast(int) length_float;
     }
 
     max_length := -1;
     if arguments.count > 1 && arguments[1].type == .OBJECT && arguments[1].object {
-        found_max, max_val := lookup_property(vm, arguments[1].object, "maxByteLength");
+        found_max, max_value := lookup_property(vm, arguments[1].object, "maxByteLength");
+
         if vm.has_exception return .{};
 
-        if found_max && max_val.type != .UNDEFINED {
-            max_len_f := abstract_to_number(vm, max_val);
+        if found_max && max_value.type != .UNDEFINED {
+            max_length_float := abstract_to_number(vm, max_value);
+
             if vm.has_exception return .{};
 
-            if isnan(max_len_f) {
-                max_len_f = 0;
-            } else if !isinf(max_len_f) {
-                max_len_f = cast(float64) cast(s64) max_len_f;
+            if isnan(max_length_float) {
+                max_length_float = 0;
+            } else if !isinf(max_length_float) {
+                max_length_float = cast(float64) cast(s64) max_length_float;
             }
 
-            if max_len_f < 0 || isinf(max_len_f) || max_len_f > 9007199254740991 {
+            if max_length_float < 0 || isinf(max_length_float) || max_length_float > 9007199254740991 {
                 throw_exception(vm, "RangeError: Invalid maxByteLength");
                 return .{};
             }
-            if max_len_f > 2147483647 {
+            if max_length_float > 2147483647 {
                 throw_exception(vm, "RangeError: ArrayBuffer maxByteLength allocation limit exceeded");
                 return .{};
             }
-            max_length = cast(int) max_len_f;
+
+            max_length = cast(int) max_length_float;
         }
     }
 
@@ -129,6 +88,8 @@ array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: 
         object = allocate_object(vm);
         if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
             found, prototype_value := lookup_property(vm, this.object, "prototype");
+
+
             if vm.has_exception return .{};
             if prototype_value.type == .OBJECT {
                 object.prototype = prototype_value.object;
@@ -139,6 +100,7 @@ array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: 
             object.prototype = vm.array_buffer_prototype;
         }
     }
+
     object.kind = .ARRAY_BUFFER;
 
     if length > 2147483647 {
@@ -146,18 +108,16 @@ array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: 
         return .{};
     }
 
-    data_ptr := alloc(length);
-    memset(data_ptr, 0, length);
+    data_pointer := alloc(length);
+    memset(data_pointer, 0, length);
 
     s: string;
-    s.data = data_ptr;
+    s.data = data_pointer;
     s.count = length;
 
     object.primitive_value = .{ type = .STRING, s = s };
 
-    if max_length >= 0 {
-        array_add(*object.elements, .{ type = .NUMBER, number = cast(float64) max_length });
-    }
+    if max_length >= 0 array_add(*object.elements, .{ type = .NUMBER, number = cast(float64) max_length });
 
     return .{ type = .OBJECT, object = object };
 }
@@ -181,21 +141,23 @@ shared_array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, i
 
     length := 0;
     if arguments.count > 0 {
-        arg := arguments[0];
-        length_f := abstract_to_number(vm, arg);
+        argument := arguments[0];
+        length_float := abstract_to_number(vm, argument);
+
         if vm.has_exception return .{};
 
-        if isnan(length_f) {
-            length_f = 0;
-        } else if !isinf(length_f) {
-            length_f = cast(float64) cast(s64) length_f;
+        if isnan(length_float) {
+            length_float = 0;
+        } else if !isinf(length_float) {
+            length_float = cast(float64) cast(s64) length_float;
         }
 
-        if length_f < 0 || isinf(length_f) || length_f > 9007199254740991 {
+        if length_float < 0 || isinf(length_float) || length_float > 9007199254740991 {
             throw_exception(vm, "RangeError: Invalid SharedArrayBuffer length");
             return .{};
         }
-        length = cast(int) length_f;
+
+        length = cast(int) length_float;
     }
 
     if length > 2147483647 {
@@ -210,7 +172,9 @@ shared_array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, i
         object = allocate_object(vm);
         if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
             found, prototype_value := lookup_property(vm, this.object, "prototype");
+
             if vm.has_exception return .{};
+
             if prototype_value.type == .OBJECT {
                 object.prototype = prototype_value.object;
             } else {
@@ -220,13 +184,14 @@ shared_array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, i
             object.prototype = vm.shared_array_buffer_prototype;
         }
     }
+
     object.kind = .SHARED_ARRAY_BUFFER;
 
-    data_ptr := alloc(length);
-    memset(data_ptr, 0, length);
+    data_pointer := alloc(length);
+    memset(data_pointer, 0, length);
 
     s: string;
-    s.data = data_ptr;
+    s.data = data_pointer;
     s.count = length;
 
     object.primitive_value = .{ type = .STRING, s = s };
@@ -280,6 +245,7 @@ array_buffer_max_byte_length_getter :: (vm: *Vm, this: Value, arguments: [] Valu
     if this.object.elements.count > 0 {
         return this.object.elements[0];
     }
+
     return .{ type = .NUMBER, number = cast(float64) this.object.primitive_value.s.count };
 }
 
@@ -299,49 +265,49 @@ array_buffer_resize :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
         return .{};
     }
 
-    new_len_f := abstract_to_number(vm, arguments[0]);
+    new_length_float := abstract_to_number(vm, arguments[0]);
     if vm.has_exception return .{};
 
-    if isnan(new_len_f) {
-        new_len_f = 0;
-    } else if !isinf(new_len_f) {
-        new_len_f = cast(float64) cast(s64) new_len_f;
+    if isnan(new_length_float) {
+        new_length_float = 0;
+    } else if !isinf(new_length_float) {
+        new_length_float = cast(float64) cast(s64) new_length_float;
     }
 
-    if new_len_f < 0 || isinf(new_len_f) || new_len_f > 9007199254740991 {
+    if new_length_float < 0 || isinf(new_length_float) || new_length_float > 9007199254740991 {
         throw_exception(vm, "RangeError: Invalid ArrayBuffer length");
         return .{};
     }
 
-    new_len := cast(int) new_len_f;
+    new_length := cast(int) new_length_float;
 
     if this.object.is_detached {
         throw_exception(vm, "TypeError: ArrayBuffer is detached");
         return .{};
     }
 
-    max_len := cast(int) this.object.elements[0].number;
-    if new_len > max_len {
+    max_length := cast(int) this.object.elements[0].number;
+    if new_length > max_length {
         throw_exception(vm, "RangeError: ArrayBuffer length exceeds maxByteLength");
         return .{};
     }
 
-    old_len := this.object.primitive_value.s.count;
-    old_ptr := this.object.primitive_value.s.data;
+    old_length := this.object.primitive_value.s.count;
+    old_pointer := this.object.primitive_value.s.data;
 
-    new_ptr := alloc(new_len);
-    if old_ptr && old_len > 0 {
-        copy_len := ifx old_len < new_len then old_len else new_len;
-        memcpy(new_ptr, old_ptr, copy_len);
-    }
-    if new_len > old_len {
-        memset(new_ptr + old_len, 0, new_len - old_len);
+    new_pointer := alloc(new_length);
+
+    if old_pointer && old_length > 0 {
+        copy_length := ifx old_length < new_length then old_length else new_length;
+        memcpy(new_pointer, old_pointer, copy_length);
     }
 
-    if old_ptr free(old_ptr);
+    if new_length > old_length memset(new_pointer + old_length, 0, new_length - old_length);
 
-    this.object.primitive_value.s.data = new_ptr;
-    this.object.primitive_value.s.count = new_len;
+    if old_pointer free(old_pointer);
+
+    this.object.primitive_value.s.data = new_pointer;
+    this.object.primitive_value.s.count = new_length;
 
     return .{ type = .UNDEFINED };
 }
