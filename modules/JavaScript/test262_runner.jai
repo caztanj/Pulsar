@@ -1,4 +1,10 @@
 main :: () {
+    exit_code: int = 0;
+    defer {
+        #if DEBUG_MEMORY report_memory_leaks();
+        if exit_code != 0 exit(cast(s32) exit_code);
+    }
+
     print("\n--- Pulsar Test262 Runner ---\n\n");
 
     assert_javascript, assert_success := read_entire_file("modules/JavaScript/test262/harness/assert.js", log_errors = false);
@@ -11,7 +17,8 @@ main :: () {
     if !assert_success || !sta_success || !done_success {
         print("Error: The test262 submodule is not checked out.\n");
         print("Please run 'git submodule update --init' in the root directory.\n");
-        exit(1);
+        exit_code = 1;
+        return;
     }
 
     harness_code_global = tprint("%\n%\n%\nvar $262 = { createRealm: function() { var r = new Realm(); return { global: r.import('globalThis') }; }, detachArrayBuffer: __detachArrayBuffer__ };\n", assert_javascript, sta_javascript, done_javascript);
@@ -33,8 +40,18 @@ main :: () {
     visit_files(test_dir, true, null, visitor, visit_files=true, visit_directories=true);
 
     for file: test_files {
-        run_test(file.full_name, file.short_name);
+        test_success := run_test(file.full_name, file.short_name);
+        if !test_success && !full_run {
+            exit_code = 1;
+            break;
+        }
     }
+
+    for test_files {
+        free(it.full_name.data);
+        free(it.short_name.data);
+    }
+    array_free(test_files);
 
     print("\n--- Test Summary ---\n");
     print("Passed:  %\n", total_passed);
@@ -48,8 +65,8 @@ main :: () {
     }
 
     if total_failed > 0 {
-        exit(1);
-    } else {
+        exit_code = 1;
+    } else if exit_code == 0 {
         print("\nAll tests passed!\n");
     }
 }
@@ -105,7 +122,7 @@ visitor :: (info: *File_Visit_Info, user_data: *void) {
     array_add(*test_files, test_file);
 }
 
-run_test :: (full_name: string, short_name: string) {
+run_test :: (full_name: string, short_name: string) -> bool {
     state := get_temporary_storage_mark();
     defer set_temporary_storage_mark(state);
 
@@ -113,7 +130,7 @@ run_test :: (full_name: string, short_name: string) {
     defer free(test_code);
     if !success {
         print("Failed to read test: %\n", full_name);
-        exit(1);
+        return false;
     }
 
     expected_to_fail := contains(test_code, "negative:");
@@ -169,8 +186,7 @@ run_test :: (full_name: string, short_name: string) {
             print("FAIL: % (Expected an error but got none)\n", full_name);
             if !full_run write_entire_file("debug_test262.js", full_code);
             total_failed += 1;
-            if !full_run exit(1);
-            return;
+            return false;
         }
     } else {
         if vm.has_exception {
@@ -194,13 +210,13 @@ run_test :: (full_name: string, short_name: string) {
                 print("%\n", vm.stack_trace);
             }
             total_failed += 1;
-            if !full_run exit(1);
-            return;
+            return false;
         }
     }
 
     print("PASS: %\n", short_name);
     total_passed += 1;
+    return true;
 }
 
 update_readme_coverage :: (passed: int, failed: int, skipped: int, total: int) {

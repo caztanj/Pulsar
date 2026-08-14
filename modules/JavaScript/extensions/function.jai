@@ -161,12 +161,11 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
     ast: *Ast_Program;
     {
-        state := get_temporary_storage_mark();
-        defer set_temporary_storage_mark(state);
+        push_allocator(temp);
 
-        has_error, error_msg, tokens := tokenize(code_str);
+        has_error, error_message, tokens := tokenize(code_str);
         if has_error {
-            throw_exception(vm, tprint("SyntaxError: %", error_msg));
+            throw_exception(vm, tprint("SyntaxError: %", error_message));
             return .{};
         }
 
@@ -363,6 +362,14 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
         set_object_property(vm, prototype_object, "constructor", result);
     }
+
+    array_free(new_program.functions);
+    array_free(new_program.constants);
+    array_free(new_program.globals);
+    array_free(new_program.declared_globals);
+    array_free(new_program.property_names);
+    array_free(new_program.deferred_functions);
+    deinit(*new_program.property_names_hash);
 
     return result;
 }

@@ -2416,16 +2416,23 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
 
     code := arguments[0].s;
 
-    has_error, error_msg, tokens := tokenize(code);
-    if has_error {
-        throw_exception(vm, tprint("SyntaxError: %", error_msg));
-        return .{};
-    }
+    has_error: bool;
+    error_message: string;
+    tokens: [] Token;
+    ast: *Ast_Program;
+    {
+        push_allocator(temp);
+        has_error, error_message, tokens = tokenize(code);
+        if has_error {
+            throw_exception(vm, tprint("SyntaxError: %", error_message));
+            return .{};
+        }
 
-    ast := build_ast(code, tokens);
-    if ast.has_error {
-        throw_exception(vm, tprint("SyntaxError: %", ast.error_message));
-        return .{};
+        ast = build_ast(code, tokens);
+        if ast.has_error {
+            throw_exception(vm, tprint("SyntaxError: %", ast.error_message));
+            return .{};
+        }
     }
 
     old_globals_count := vm.program.globals.count;

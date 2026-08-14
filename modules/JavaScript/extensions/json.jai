@@ -164,7 +164,7 @@ json_parse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
 
     json_string := value_to_string(vm, arguments[0]);
 
-    error, error_msg, tokens := tokenize(json_string,, temp);
+    error, error_message, tokens := tokenize(json_string,, temp);
     if error return .{ type = .UNDEFINED };
 
     parser := Json_Parser.{
