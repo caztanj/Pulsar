@@ -200,13 +200,13 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
     global_map: [..] int;
     global_map.allocator = temp;
     for g: new_program.globals {
-        found, idx := get_global_index(vm, g);
+        found, index := get_global_index(vm, g);
         if found {
-            array_add(*global_map, idx);
+            array_add(*global_map, index);
         } else {
             array_add(*vm.program.globals, g);
-            new_idx := vm.program.globals.count - 1;
-            array_add(*global_map, new_idx);
+            new_index := vm.program.globals.count - 1;
+            array_add(*global_map, new_index);
             for r: vm.realms {
                 if r.globals.count < vm.program.globals.count {
                     old_count := r.globals.count;
@@ -227,38 +227,38 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         }
     }
 
-    prop_map: [..] int;
-    prop_map.allocator = temp;
+    property_map: [..] int;
+    property_map.allocator = temp;
     for p: new_program.property_names {
         pointer := table_find_pointer(*vm.program.property_names_hash, p);
         if pointer {
-            array_add(*prop_map, pointer.*);
+            array_add(*property_map, pointer.*);
         } else {
             array_add(*vm.program.property_names, p);
-            new_idx := vm.program.property_names.count - 1;
-            table_set(*vm.program.property_names_hash, p, new_idx);
-            array_add(*prop_map, new_idx);
+            new_index := vm.program.property_names.count - 1;
+            table_set(*vm.program.property_names_hash, p, new_index);
+            array_add(*property_map, new_index);
         }
     }
 
-    func_map: [..] int;
-    func_map.allocator = temp;
-    target_func_idx := -1;
-    for f, f_idx: new_program.functions {
+    function_map: [..] int;
+    function_map.allocator = temp;
+    target_function_index := -1;
+    for f, function_index: new_program.functions {
         array_add(*vm.program.functions, f);
-        new_f_idx := vm.program.functions.count - 1;
-        array_add(*func_map, new_f_idx);
-        if target_func_idx == -1 && !(f.flags & .TOP_LEVEL) {
-            target_func_idx = new_f_idx;
+        new_function_index := vm.program.functions.count - 1;
+        array_add(*function_map, new_function_index);
+        if target_function_index == -1 && !(f.flags & .TOP_LEVEL) {
+            target_function_index = new_function_index;
         }
     }
 
-    if target_func_idx == -1 && func_map.count > 0 {
-        target_func_idx = func_map[0];
+    if target_function_index == -1 && function_map.count > 0 {
+        target_function_index = function_map[0];
     }
 
-    for f_idx: func_map {
-        f := vm.program.functions[f_idx];
+    for function_index: function_map {
+        f := vm.program.functions[function_index];
         for * inst: f.instructions {
             if inst.op_code == {
                 case .LOAD_CONST; #through;
@@ -271,100 +271,100 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                 case .GET_FIELD; #through;
                 case .SET_FIELD; #through;
                 case .DELETE_PROPERTY;
-                    if inst.imm < prop_map.count inst.imm = cast(u16) prop_map[inst.imm];
+                    if inst.imm < property_map.count inst.imm = cast(u16) property_map[inst.imm];
                 case .LOAD_FUNC;
-                    if inst.imm < func_map.count inst.imm = cast(u16) func_map[inst.imm];
+                    if inst.imm < function_map.count inst.imm = cast(u16) function_map[inst.imm];
             }
         }
     }
 
-    loaded_func := vm.program.functions[target_func_idx];
-    func_obj := allocate_object(vm);
-    func_obj.bytecode_function = loaded_func;
+    loaded_func := vm.program.functions[target_function_index];
+    function_object := allocate_object(vm);
+    function_object.bytecode_function = loaded_func;
     if is_async_gen {
-        target_proto: *Gc_Object = vm.async_generator_function_prototype;
+        target_prototype: *Gc_Object = vm.async_generator_function_prototype;
         if (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION) && this.object {
-            found_proto, proto_val := lookup_property(vm, this.object, "prototype");
-            if found_proto && (proto_val.type == .OBJECT || proto_val.type == .ARRAY) && proto_val.object {
-                target_proto = proto_val.object;
+            found_prototype, prototype_value := lookup_property(vm, this.object, "prototype");
+            if found_prototype && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) && prototype_value.object {
+                target_prototype = prototype_value.object;
             } else {
                 new_target_realm := this.object.realm;
                 if new_target_realm && new_target_realm.async_generator_function_prototype {
-                    target_proto = new_target_realm.async_generator_function_prototype;
+                    target_prototype = new_target_realm.async_generator_function_prototype;
                 }
             }
         }
-        func_obj.prototype = target_proto;
+        function_object.prototype = target_prototype;
     } else if is_async {
-        target_proto: *Gc_Object = vm.async_function_prototype;
+        target_prototype: *Gc_Object = vm.async_function_prototype;
         if (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION) && this.object {
-            found_proto, proto_val := lookup_property(vm, this.object, "prototype");
-            if found_proto && (proto_val.type == .OBJECT || proto_val.type == .ARRAY) && proto_val.object {
-                target_proto = proto_val.object;
+            found_prototype, prototype_value := lookup_property(vm, this.object, "prototype");
+            if found_prototype && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) && prototype_value.object {
+                target_prototype = prototype_value.object;
             } else {
                 new_target_realm := this.object.realm;
                 if new_target_realm && new_target_realm.async_function_prototype {
-                    target_proto = new_target_realm.async_function_prototype;
+                    target_prototype = new_target_realm.async_function_prototype;
                 }
             }
         }
-        func_obj.prototype = target_proto;
+        function_object.prototype = target_prototype;
     } else if is_gen {
-        target_proto: *Gc_Object = vm.generator_function_prototype;
+        target_prototype: *Gc_Object = vm.generator_function_prototype;
         if (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION) && this.object {
-            found_proto, proto_val := lookup_property(vm, this.object, "prototype");
-            if found_proto && (proto_val.type == .OBJECT || proto_val.type == .ARRAY) && proto_val.object {
-                target_proto = proto_val.object;
+            found_prototype, prototype_value := lookup_property(vm, this.object, "prototype");
+            if found_prototype && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) && prototype_value.object {
+                target_prototype = prototype_value.object;
             } else {
                 new_target_realm := this.object.realm;
                 if new_target_realm && new_target_realm.generator_function_prototype {
-                    target_proto = new_target_realm.generator_function_prototype;
+                    target_prototype = new_target_realm.generator_function_prototype;
                 }
             }
         }
-        func_obj.prototype = target_proto;
+        function_object.prototype = target_prototype;
     } else {
-        func_obj.prototype = vm.function_prototype;
+        function_object.prototype = vm.function_prototype;
     }
 
     if vm.current_native_callee.type == .NATIVE_FUNCTION && vm.current_native_callee.object {
-        func_obj.realm = vm.current_native_callee.object.realm;
+        function_object.realm = vm.current_native_callee.object.realm;
     }
 
-    res := Value.{ type = .FUNCTION };
-    res.function.function = loaded_func;
-    res.function.environment = null;
-    res.object = func_obj;
+    result := Value.{ type = .FUNCTION };
+    result.function.function = loaded_func;
+    result.function.environment = null;
+    result.object = function_object;
 
-    set_object_property(vm, func_obj, "length", .{ type = .NUMBER, number = cast(float64) param_count });
-    set_object_property(vm, func_obj, "name", .{ type = .STRING, s = "anonymous" });
+    set_object_property(vm, function_object, "length", .{ type = .NUMBER, number = cast(float64) param_count });
+    set_object_property(vm, function_object, "name", .{ type = .STRING, s = "anonymous" });
 
     if is_async_gen {
-        proto_obj := allocate_object(vm);
-        found_proto, proto_val := lookup_property(vm, vm.async_generator_function_prototype, "prototype");
-        if found_proto && proto_val.type == .OBJECT {
-            proto_obj.prototype = proto_val.object;
+        prototype_object := allocate_object(vm);
+        found_prototype, prototype_value := lookup_property(vm, vm.async_generator_function_prototype, "prototype");
+        if found_prototype && prototype_value.type == .OBJECT {
+            prototype_object.prototype = prototype_value.object;
         } else {
-            proto_obj.prototype = vm.object_prototype;
+            prototype_object.prototype = vm.object_prototype;
         }
-        set_object_property(vm, func_obj, "prototype", .{ type = .OBJECT, object = proto_obj });
+        set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
     } else if is_gen {
-        proto_obj := allocate_object(vm);
-        found_proto, proto_val := lookup_property(vm, vm.generator_function_prototype, "prototype");
-        if found_proto && proto_val.type == .OBJECT {
-            proto_obj.prototype = proto_val.object;
+        prototype_object := allocate_object(vm);
+        found_prototype, prototype_value := lookup_property(vm, vm.generator_function_prototype, "prototype");
+        if found_prototype && prototype_value.type == .OBJECT {
+            prototype_object.prototype = prototype_value.object;
         } else {
-            proto_obj.prototype = vm.object_prototype;
+            prototype_object.prototype = vm.object_prototype;
         }
-        set_object_property(vm, func_obj, "prototype", .{ type = .OBJECT, object = proto_obj });
+        set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
     } else if !is_async {
-        proto_obj := allocate_object(vm);
-        proto_obj.prototype = vm.object_prototype;
-        set_object_property(vm, func_obj, "prototype", .{ type = .OBJECT, object = proto_obj });
-        set_object_property(vm, proto_obj, "constructor", res);
+        prototype_object := allocate_object(vm);
+        prototype_object.prototype = vm.object_prototype;
+        set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
+        set_object_property(vm, prototype_object, "constructor", result);
     }
 
-    return res;
+    return result;
 }
 
 empty_function :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -395,62 +395,62 @@ function_apply :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
         return .{};
     }
 
-    this_arg := Value.{ type = .UNDEFINED };
+    this_argument := Value.{ type = .UNDEFINED };
     if arguments.count > 0 {
-        this_arg = arguments[0];
+        this_argument = arguments[0];
     }
 
-    arg_array := Value.{ type = .UNDEFINED };
+    arguments_array := Value.{ type = .UNDEFINED };
     if arguments.count > 1 {
-        arg_array = arguments[1];
+        arguments_array = arguments[1];
     }
 
-    if arg_array.type == .UNDEFINED || arg_array.type == .NULL {
-        return call_value(vm, this_arg, this, .[]);
+    if arguments_array.type == .UNDEFINED || arguments_array.type == .NULL {
+        return call_value(vm, this_argument, this, .[]);
     }
 
-    if arg_array.type != .OBJECT && arg_array.type != .ARRAY {
+    if arguments_array.type != .OBJECT && arguments_array.type != .ARRAY {
         throw_exception(vm, "TypeError: CreateListFromArrayLike called on non-object");
         return .{};
     }
 
-    arg_obj := arg_array.object;
-    if !arg_obj return call_value(vm, this_arg, this, .[]);
+    arguments_object := arguments_array.object;
+    if !arguments_object return call_value(vm, this_argument, this, .[]);
 
-    found_len, len_val := lookup_property(vm, arg_obj, "length");
+    found_length, length_value := lookup_property(vm, arguments_object, "length");
     if vm.has_exception return .{};
 
-    len: s64 = 0;
-    if found_len {
-        len_num := value_to_number(len_val);
+    arguments_length: s64 = 0;
+    if found_length {
+        length_number := value_to_number(length_value);
         if vm.has_exception return .{};
-        if !isnan(len_num) && len_num > 0 {
-            if len_num > 9007199254740991.0 len_num = 9007199254740991.0;
-            len = cast(s64) len_num;
+        if !isnan(length_number) && length_number > 0 {
+            if length_number > 9007199254740991.0 length_number = 9007199254740991.0;
+            arguments_length = cast(s64) length_number;
         }
     }
 
-    if len > 2147483647 {
+    if arguments_length > 2147483647 {
         throw_exception(vm, "RangeError: Invalid array length");
         return .{};
     }
 
-    args_list: [..] Value;
-    args_list.allocator = temp;
+    arguments_list: [..] Value;
+    arguments_list.allocator = temp;
 
-    for i: 0..len - 1 {
-        idx_str := tprint("%", i);
-        found_elem, elem_val := lookup_property(vm, arg_obj, idx_str);
+    for i: 0..arguments_length - 1 {
+        index_string := tprint("%", i);
+        found_element, element_value := lookup_property(vm, arguments_object, index_string);
         if vm.has_exception return .{};
 
-        if found_elem {
-            array_add(*args_list, elem_val);
+        if found_element {
+            array_add(*arguments_list, element_value);
         } else {
-            array_add(*args_list, .{ type = .UNDEFINED });
+            array_add(*arguments_list, .{ type = .UNDEFINED });
         }
     }
 
-    return call_value(vm, this_arg, this, args_list);
+    return call_value(vm, this_argument, this, arguments_list);
 }
 
 function_bind :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

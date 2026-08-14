@@ -6,7 +6,7 @@ init_vm_file :: (vm: *Vm) {
     add_static_method(vm, object, "write_entire_file", file_write_entire_file);
     add_static_method(vm, object, "append_to_file", file_append_to_file);
     add_static_method(vm, object, "delete", file_delete_file);
-    add_static_method(vm, object, "exists", file_exists_func);
+    add_static_method(vm, object, "exists", file_exists_function);
     add_static_method(vm, object, "is_directory", file_is_directory);
     add_static_method(vm, object, "list_directory", file_list_directory);
     add_static_method(vm, object, "copy", file_copy);
@@ -162,7 +162,7 @@ file_delete_file :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = f
     return .{ type = .BOOLEAN, boolean = success };
 }
 
-file_exists_func :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
+file_exists_function :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
     if !(vm.permissions & .FILESYSTEM) {
         throw_exception(vm, "Permission denied: Requires FILESYSTEM permission.");
         return .{};

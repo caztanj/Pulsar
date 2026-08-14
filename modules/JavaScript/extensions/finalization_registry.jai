@@ -7,16 +7,16 @@ init_vm_finalization_registry :: (vm: *Vm) {
     add_instance_method(vm, prototype, "register", finalization_registry_prototype_register);
     add_instance_method(vm, prototype, "unregister", finalization_registry_prototype_unregister);
 
-    found_reg, reg_val := lookup_property(vm, prototype, "register");
-    if found_reg && reg_val.type == .NATIVE_FUNCTION && reg_val.object {
-        set_object_property(vm, reg_val.object, "length", Value.{ type = .NUMBER, number = 2.0 });
-        set_object_property(vm, reg_val.object, "name", Value.{ type = .STRING, s = "register" });
+    found_register, register_value := lookup_property(vm, prototype, "register");
+    if found_register && register_value.type == .NATIVE_FUNCTION && register_value.object {
+        set_object_property(vm, register_value.object, "length", Value.{ type = .NUMBER, number = 2.0 });
+        set_object_property(vm, register_value.object, "name", Value.{ type = .STRING, s = "register" });
     }
 
-    found_unreg, unreg_val := lookup_property(vm, prototype, "unregister");
-    if found_unreg && unreg_val.type == .NATIVE_FUNCTION && unreg_val.object {
-        set_object_property(vm, unreg_val.object, "length", Value.{ type = .NUMBER, number = 1.0 });
-        set_object_property(vm, unreg_val.object, "name", Value.{ type = .STRING, s = "unregister" });
+    found_unregister, unregister_value := lookup_property(vm, prototype, "unregister");
+    if found_unregister && unregister_value.type == .NATIVE_FUNCTION && unregister_value.object {
+        set_object_property(vm, unregister_value.object, "length", Value.{ type = .NUMBER, number = 1.0 });
+        set_object_property(vm, unregister_value.object, "name", Value.{ type = .STRING, s = "unregister" });
     }
 }
 

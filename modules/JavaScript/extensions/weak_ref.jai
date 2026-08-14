@@ -6,10 +6,10 @@ init_vm_weak_ref :: (vm: *Vm) {
 
     add_instance_method(vm, prototype, "deref", weak_ref_prototype_deref);
 
-    found_deref, deref_val := lookup_property(vm, prototype, "deref");
-    if found_deref && deref_val.type == .NATIVE_FUNCTION && deref_val.object {
-        set_object_property(vm, deref_val.object, "length", Value.{ type = .NUMBER, number = 0.0 });
-        set_object_property(vm, deref_val.object, "name", Value.{ type = .STRING, s = "deref" });
+    found_deref, deref_value := lookup_property(vm, prototype, "deref");
+    if found_deref && deref_value.type == .NATIVE_FUNCTION && deref_value.object {
+        set_object_property(vm, deref_value.object, "length", Value.{ type = .NUMBER, number = 0.0 });
+        set_object_property(vm, deref_value.object, "name", Value.{ type = .STRING, s = "deref" });
     }
 }
 

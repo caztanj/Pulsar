@@ -103,7 +103,7 @@ console_stringify :: (vm: *Vm, builder: *String_Builder, value: Value, depth: in
     }
 }
 
-console_print_args :: (vm: *Vm, arguments: [] Value, to_stderr: bool) {
+console_print_arguments :: (vm: *Vm, arguments: [] Value, to_standard_error: bool) {
     if vm.silence_console_output return;
 
     builder: String_Builder;
@@ -116,28 +116,28 @@ console_print_args :: (vm: *Vm, arguments: [] Value, to_stderr: bool) {
 
     append(*builder, "\n");
 
-    s := builder_to_string(*builder,, temp);
+    output_string := builder_to_string(*builder,, temp);
 
-    write_string(s, to_standard_error = to_stderr);
+    write_string(output_string, to_standard_error = to_standard_error);
 }
 
 console_log :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
-    console_print_args(vm, arguments, false);
+    console_print_arguments(vm, arguments, false);
     return .{};
 }
 
 console_error :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
-    console_print_args(vm, arguments, true);
+    console_print_arguments(vm, arguments, true);
     return .{};
 }
 
 console_warn :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
-    console_print_args(vm, arguments, true);
+    console_print_arguments(vm, arguments, true);
     return .{};
 }
 
 console_info :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
-    console_print_args(vm, arguments, false);
+    console_print_arguments(vm, arguments, false);
     return .{};
 }
 

@@ -70,24 +70,24 @@ bigint_this_value :: (vm: *Vm, this: Value) -> Value, error: bool {
     return .{}, true;
 }
 
-format_bigint_radix :: (vm: *Vm, n: s64, radix: int) -> string {
-    if n == 0 return "0";
+format_bigint_radix :: (vm: *Vm, number: s64, radix: int) -> string {
+    if number == 0 return "0";
 
     digits := "0123456789abcdefghijklmnopqrstuvwxyz";
-    is_negative := n < 0;
+    is_negative := number < 0;
 
-    un: u64 = cast(u64) (ifx is_negative then -n else n);
+    unsigned_number: u64 = cast(u64) (ifx is_negative then -number else number);
 
     buffer: [65] u8;
 
     index     := 65;
     radix_u64 := cast(u64) radix;
 
-    while un > 0 {
-        rem := un % radix_u64;
-        un /= radix_u64;
+    while unsigned_number > 0 {
+        remainder := unsigned_number % radix_u64;
+        unsigned_number /= radix_u64;
         index -= 1;
-        buffer[index] = digits[rem];
+        buffer[index] = digits[remainder];
     }
 
     if is_negative {
@@ -95,11 +95,11 @@ format_bigint_radix :: (vm: *Vm, n: s64, radix: int) -> string {
         buffer[index] = "-";
     }
 
-    s: string;
-    s.data = buffer.data + index;
-    s.count = 65 - index;
+    result_string: string;
+    result_string.data = buffer.data + index;
+    result_string.count = 65 - index;
 
-    return allocate_string(vm, s);
+    return allocate_string(vm, result_string);
 }
 
 bigint_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -133,14 +133,14 @@ bigint_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     return value;
 }
 
-parse_string_to_bigint :: (s_input: string) -> s64, bool {
-    s := trim(s_input);
-    if s.count == 0 return 0, true;
+parse_string_to_bigint :: (string_input: string) -> s64, bool {
+    trimmed_string := trim(string_input);
+    if trimmed_string.count == 0 return 0, true;
 
-    if s.count >= 2 && s[0] == "0" {
-        c := s[1];
-        if c == "b" || c == "B" {
-            digits := s;
+    if trimmed_string.count >= 2 && trimmed_string[0] == "0" {
+        character := trimmed_string[1];
+        if character == "b" || character == "B" {
+            digits := trimmed_string;
             digits.data  += 2;
             digits.count -= 2;
 
@@ -149,16 +149,16 @@ parse_string_to_bigint :: (s_input: string) -> s64, bool {
             result: u64 = 0;
 
             for i: 0..digits.count-1 {
-                ch := digits[i];
+                character := digits[i];
 
-                if ch < "0" || ch > "1" return 0, false;
+                if character < "0" || character > "1" return 0, false;
 
-                result = result * 2 + (cast(u64) (ch - "0"));
+                result = result * 2 + (cast(u64) (character - "0"));
             }
 
             return cast,no_check(s64) result, true;
-        } else if c == "o" || c == "O" {
-            digits := s;
+        } else if character == "o" || character == "O" {
+            digits := trimmed_string;
             digits.data  += 2;
             digits.count -= 2;
 
@@ -167,16 +167,16 @@ parse_string_to_bigint :: (s_input: string) -> s64, bool {
             result: u64 = 0;
 
             for i: 0..digits.count-1 {
-                ch := digits[i];
+                character := digits[i];
 
-                if ch < "0" || ch > "7" return 0, false;
+                if character < "0" || character > "7" return 0, false;
 
-                result = result * 8 + (cast(u64) (ch - "0"));
+                result = result * 8 + (cast(u64) (character - "0"));
             }
 
             return cast,no_check(s64) result, true;
-        } else if c == "x" || c == "X" {
-            digits := s;
+        } else if character == "x" || character == "X" {
+            digits := trimmed_string;
             digits.data  += 2;
             digits.count -= 2;
 
@@ -185,13 +185,13 @@ parse_string_to_bigint :: (s_input: string) -> s64, bool {
             result: u64 = 0;
 
             for i: 0..digits.count-1 {
-                ch := digits[i];
+                character := digits[i];
 
                 digit: u64 = 255;
 
-                if      ch >= "0" && ch <= "9" digit = cast(u64) (ch - "0");
-                else if ch >= "a" && ch <= "f" digit = cast(u64) (10 + ch - "a");
-                else if ch >= "A" && ch <= "F" digit = cast(u64) (10 + ch - "A");
+                if      character >= "0" && character <= "9" digit = cast(u64) (character - "0");
+                else if character >= "a" && character <= "f" digit = cast(u64) (10 + character - "a");
+                else if character >= "A" && character <= "F" digit = cast(u64) (10 + character - "A");
 
                 if digit >= 16 return 0, false;
 
@@ -202,7 +202,7 @@ parse_string_to_bigint :: (s_input: string) -> s64, bool {
         }
     }
 
-    digits := s;
+    digits := trimmed_string;
 
     sign: s64 = 1;
 
@@ -221,11 +221,11 @@ parse_string_to_bigint :: (s_input: string) -> s64, bool {
     result: u64 = 0;
 
     for i: 0..digits.count-1 {
-        ch := digits[i];
+        character := digits[i];
 
-        if ch < "0" || ch > "9" return 0, false;
+        if character < "0" || character > "9" return 0, false;
 
-        result = result * 10 + (cast(u64) (ch - "0"));
+        result = result * 10 + (cast(u64) (character - "0"));
     }
 
     final_value := (cast,no_check(s64) result) * sign;

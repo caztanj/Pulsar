@@ -1,13 +1,13 @@
 init_vm_http :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "HttpServer", http_server_constructor_js, length = 1.0);
+    object, prototype := add_global_object(vm, "HttpServer", http_server_constructor_javascript, length = 1.0);
     if !object return;
 
-    add_instance_method(vm, prototype, "on",           http_server_on_js);
-    add_instance_method(vm, prototype, "sendResponse", http_server_send_response_js);
-    add_instance_method(vm, prototype, "shutdown",     http_server_shutdown_js);
+    add_instance_method(vm, prototype, "on",           http_server_on_javascript);
+    add_instance_method(vm, prototype, "sendResponse", http_server_send_response_javascript);
+    add_instance_method(vm, prototype, "shutdown",     http_server_shutdown_javascript);
 }
 
-http_server_constructor_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+http_server_constructor_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !(vm.permissions & .NETWORK) {
         throw_exception(vm, "Permission denied: network");
         return .{};
@@ -46,7 +46,7 @@ http_server_constructor_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new
     return this;
 }
 
-http_server_on_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+http_server_on_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .OBJECT || this.object.primitive_value.type != .OBJECT return .{};
 
     wrapper := cast(*Http_Server_Wrapper) this.object.primitive_value.object;
@@ -65,21 +65,21 @@ http_server_on_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     return this;
 }
 
-http_server_send_response_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+http_server_send_response_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .OBJECT || this.object.primitive_value.type != .OBJECT return .{};
     wrapper := cast(*Http_Server_Wrapper) this.object.primitive_value.object;
     if !wrapper || !wrapper.initialized return .{};
 
     if arguments.count < 2 return .{};
 
-    js_request  := arguments[0];
-    js_response := arguments[1];
+    javascript_request  := arguments[0];
+    javascript_response := arguments[1];
 
-    success, safe_resp := js_to_response(vm, js_request, js_response);
+    success, safe_response := js_to_response(vm, javascript_request, javascript_response);
     if !success return .{};
 
     lock(*wrapper.response_mutex);
-    array_add(*wrapper.response_queue, safe_resp);
+    array_add(*wrapper.response_queue, safe_response);
     unlock(*wrapper.response_mutex);
 
     wakeup_event_loop(*wrapper.server);
@@ -87,7 +87,7 @@ http_server_send_response_js :: (vm: *Vm, this: Value, arguments: [] Value, is_n
     return .{ type = .BOOLEAN, boolean = true };
 }
 
-http_server_shutdown_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+http_server_shutdown_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .OBJECT || this.object.primitive_value.type != .OBJECT return .{};
     wrapper := cast(*Http_Server_Wrapper) this.object.primitive_value.object;
     if !wrapper || !wrapper.initialized return .{};

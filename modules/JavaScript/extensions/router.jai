@@ -1,20 +1,20 @@
 init_vm_router :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "HttpRouter", router_constructor_js, length = 0.0);
+    object, prototype := add_global_object(vm, "HttpRouter", router_constructor_javascript, length = 0.0);
     if !object return;
 
-    add_instance_method(vm, prototype, "get",     router_get_js);
-    add_instance_method(vm, prototype, "post",    router_post_js);
-    add_instance_method(vm, prototype, "put",     router_put_js);
-    add_instance_method(vm, prototype, "delete",  router_delete_js);
-    add_instance_method(vm, prototype, "patch",   router_patch_js);
-    add_instance_method(vm, prototype, "head",    router_head_js);
-    add_instance_method(vm, prototype, "options", router_options_js);
-    add_instance_method(vm, prototype, "connect", router_connect_js);
-    add_instance_method(vm, prototype, "trace",   router_trace_js);
-    add_instance_method(vm, prototype, "handle",  router_handle_js);
+    add_instance_method(vm, prototype, "get",     router_get_javascript);
+    add_instance_method(vm, prototype, "post",    router_post_javascript);
+    add_instance_method(vm, prototype, "put",     router_put_javascript);
+    add_instance_method(vm, prototype, "delete",  router_delete_javascript);
+    add_instance_method(vm, prototype, "patch",   router_patch_javascript);
+    add_instance_method(vm, prototype, "head",    router_head_javascript);
+    add_instance_method(vm, prototype, "options", router_options_javascript);
+    add_instance_method(vm, prototype, "connect", router_connect_javascript);
+    add_instance_method(vm, prototype, "trace",   router_trace_javascript);
+    add_instance_method(vm, prototype, "handle",  router_handle_javascript);
 }
 
-router_constructor_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_constructor_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new return .{};
 
     routes_array := allocate_object(vm);
@@ -32,20 +32,20 @@ router_add_route :: (vm: *Vm, this: Value, method: string, path: string, handler
 
     route_object := allocate_object(vm);
 
-    method_str := copy_string(method);
-    path_str := copy_string(path);
+    method_string := copy_string(method);
+    path_string := copy_string(path);
 
-    table_set(*vm.allocated_strings, method_str.data, .{ s = method_str, marked = false });
-    table_set(*vm.allocated_strings, path_str.data, .{ s = path_str, marked = false });
+    table_set(*vm.allocated_strings, method_string.data, .{ s = method_string, marked = false });
+    table_set(*vm.allocated_strings, path_string.data, .{ s = path_string, marked = false });
 
-    set_object_property(vm, route_object, "method",  .{ type = .STRING, s = method_str });
-    set_object_property(vm, route_object, "path",    .{ type = .STRING, s = path_str });
+    set_object_property(vm, route_object, "method",  .{ type = .STRING, s = method_string });
+    set_object_property(vm, route_object, "path",    .{ type = .STRING, s = path_string });
     set_object_property(vm, route_object, "handler", handler);
 
     array_add(*routes_value.object.elements, .{ type = .OBJECT, object = route_object });
 }
 
-router_get_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_get_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "GET", arguments[0].s, arguments[1]);
@@ -53,7 +53,7 @@ router_get_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
     return .{};
 }
 
-router_post_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_post_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "POST", arguments[0].s, arguments[1]);
@@ -61,7 +61,7 @@ router_post_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     return .{};
 }
 
-router_put_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_put_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "PUT", arguments[0].s, arguments[1]);
@@ -69,7 +69,7 @@ router_put_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
     return .{};
 }
 
-router_delete_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_delete_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "DELETE", arguments[0].s, arguments[1]);
@@ -77,7 +77,7 @@ router_delete_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     return .{};
 }
 
-router_patch_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_patch_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "PATCH", arguments[0].s, arguments[1]);
@@ -85,7 +85,7 @@ router_patch_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     return .{};
 }
 
-router_head_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_head_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "HEAD", arguments[0].s, arguments[1]);
@@ -93,7 +93,7 @@ router_head_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     return .{};
 }
 
-router_options_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_options_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "OPTIONS", arguments[0].s, arguments[1]);
@@ -101,7 +101,7 @@ router_options_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     return .{};
 }
 
-router_connect_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_connect_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "CONNECT", arguments[0].s, arguments[1]);
@@ -109,7 +109,7 @@ router_connect_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     return .{};
 }
 
-router_trace_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_trace_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{};
 
     router_add_route(vm, this, "TRACE", arguments[0].s, arguments[1]);
@@ -117,19 +117,19 @@ router_trace_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     return .{};
 }
 
-router_handle_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+router_handle_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 1 return .{};
 
-    js_request := arguments[0];
+    javascript_request := arguments[0];
 
-    if js_request.type != .OBJECT return .{};
+    if javascript_request.type != .OBJECT return .{};
 
-    found_uri, uri_value     := lookup_property(vm, js_request.object, "uri");
-    found_method, method_val := lookup_property(vm, js_request.object, "method");
+    found_uri, uri_value       := lookup_property(vm, javascript_request.object, "uri");
+    found_method, method_value := lookup_property(vm, javascript_request.object, "method");
     if !found_uri || !found_method return .{};
 
     uri    := uri_value.s;
-    method := method_val.s;
+    method := method_value.s;
 
     found_routes, routes_value := lookup_property(vm, this.object, "_routes");
     if !found_routes || routes_value.type != .OBJECT || routes_value.object.kind != .ARRAY return .{};
@@ -170,14 +170,14 @@ router_handle_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         if request_path == uri {
             _, handler_value := lookup_property(vm, route, "handler");
 
-            arguments: [1] Value = .[js_request];
+            arguments: [1] Value = .[javascript_request];
 
             return call_value(vm, .{}, handler_value, arguments);
         }
     }
 
     if best_glob_match_count >= 0 {
-        arguments: [1] Value = .[js_request];
+        arguments: [1] Value = .[javascript_request];
 
         return call_value(vm, .{}, best_handler, arguments);
     }

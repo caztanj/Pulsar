@@ -28,51 +28,51 @@ init_vm_object :: (vm: *Vm) {
 
 object_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
-        arg := arguments[0];
-        if arg.type == .OBJECT || arg.type == .ARRAY || arg.type == .FUNCTION || arg.type == .NATIVE_FUNCTION || arg.type == .GENERATOR {
-            return arg;
+        argument := arguments[0];
+        if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION || argument.type == .GENERATOR {
+            return argument;
         }
 
-        if arg.type == .BOOLEAN {
-            obj := allocate_object(vm);
-            obj.kind = .BOOLEAN_WRAPPER;
-            obj.primitive_value = arg;
-            obj.prototype = vm.boolean_prototype;
-            return .{ type = .OBJECT, object = obj };
+        if argument.type == .BOOLEAN {
+            object := allocate_object(vm);
+            object.kind = .BOOLEAN_WRAPPER;
+            object.primitive_value = argument;
+            object.prototype = vm.boolean_prototype;
+            return .{ type = .OBJECT, object = object };
         }
-        if arg.type == .NUMBER {
-            obj := allocate_object(vm);
-            obj.kind = .NUMBER_WRAPPER;
-            obj.primitive_value = arg;
-            obj.prototype = vm.number_prototype;
-            return .{ type = .OBJECT, object = obj };
+        if argument.type == .NUMBER {
+            object := allocate_object(vm);
+            object.kind = .NUMBER_WRAPPER;
+            object.primitive_value = argument;
+            object.prototype = vm.number_prototype;
+            return .{ type = .OBJECT, object = object };
         }
-        if arg.type == .STRING {
-            obj := allocate_object(vm);
-            obj.kind = .STRING_WRAPPER;
-            obj.primitive_value = arg;
-            obj.prototype = vm.string_prototype;
-            return .{ type = .OBJECT, object = obj };
+        if argument.type == .STRING {
+            object := allocate_object(vm);
+            object.kind = .STRING_WRAPPER;
+            object.primitive_value = argument;
+            object.prototype = vm.string_prototype;
+            return .{ type = .OBJECT, object = object };
         }
-        if arg.type == .BIGINT {
-            obj := allocate_object(vm);
-            obj.kind = .BIGINT_WRAPPER;
-            obj.primitive_value = arg;
-            obj.prototype = vm.bigint_prototype;
-            return .{ type = .OBJECT, object = obj };
+        if argument.type == .BIGINT {
+            object := allocate_object(vm);
+            object.kind = .BIGINT_WRAPPER;
+            object.primitive_value = argument;
+            object.prototype = vm.bigint_prototype;
+            return .{ type = .OBJECT, object = object };
         }
-        if arg.type == .SYMBOL {
-            obj := allocate_object(vm);
-            obj.kind = .SYMBOL;
-            obj.primitive_value = arg;
-            obj.prototype = vm.symbol_prototype;
-            return .{ type = .OBJECT, object = obj };
+        if argument.type == .SYMBOL {
+            object := allocate_object(vm);
+            object.kind = .SYMBOL;
+            object.primitive_value = argument;
+            object.prototype = vm.symbol_prototype;
+            return .{ type = .OBJECT, object = object };
         }
     }
 
-    obj := allocate_object(vm);
-    obj.prototype = vm.object_prototype;
-    return .{ type = .OBJECT, object = obj };
+    object := allocate_object(vm);
+    object.prototype = vm.object_prototype;
+    return .{ type = .OBJECT, object = object };
 }
 
 object_is_prototype_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

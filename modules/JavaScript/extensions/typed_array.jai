@@ -10,8 +10,8 @@ init_vm_typed_arrays :: (vm: *Vm) {
     init_typed_array(vm, "Float64Array",      .FLOAT64_ARRAY,       *vm.float64_array_prototype,       typed_array_constructor_float64);
 }
 
-init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_ptr: **Gc_Object, constructor: Native_Function) {
-    object, prototype := add_global_object(vm, name, constructor, prototype_ptr, length = 3.0);
+init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_pointer: **Gc_Object, constructor: Native_Function) {
+    object, prototype := add_global_object(vm, name, constructor, prototype_pointer, length = 3.0);
     if !object return;
 
     add_instance_method(vm, prototype, "set",      typed_array_set);
@@ -37,9 +37,9 @@ init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_ptr:
         case .FLOAT64_ARRAY; bytes_per_element = 8;
     }
 
-    bpe_val := Value.{ type = .NUMBER, number = cast(float64) bytes_per_element };
-    add_static_property(vm, object, "BYTES_PER_ELEMENT", bpe_val);
-    add_static_property(vm, prototype, "BYTES_PER_ELEMENT", bpe_val);
+    bytes_per_element_value := Value.{ type = .NUMBER, number = cast(float64) bytes_per_element };
+    add_static_property(vm, object, "BYTES_PER_ELEMENT", bytes_per_element_value);
+    add_static_property(vm, prototype, "BYTES_PER_ELEMENT", bytes_per_element_value);
 }
 
 typed_array_constructor_uint8         :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .UINT8_ARRAY, 1); }

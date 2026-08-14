@@ -330,22 +330,22 @@ skip_json_whitespace :: (parser: *Json_Parser) {
     }
 }
 
-unescape_json_string :: (vm: *Vm, s: string) -> string {
-    if !contains(s, "\\") return s;
+unescape_json_string :: (vm: *Vm, input_string: string) -> string {
+    if !contains(input_string, "\\") return input_string;
 
     builder: String_Builder;
     builder.allocator = temp;
 
-    t     := s.data;
-    max_t := t + s.count;
+    pointer     := input_string.data;
+    max_pointer := pointer + input_string.count;
 
-    while t < max_t {
-        if t.* == {
+    while pointer < max_pointer {
+        if pointer.* == {
             case #char "\\";
-                if t + 1 < max_t {
-                    t += 1;
+                if pointer + 1 < max_pointer {
+                    pointer += 1;
 
-                    if t.* == {
+                    if pointer.* == {
                         case #char "n";  append(*builder, "\n");
                         case #char "r";  append(*builder, "\r");
                         case #char "t";  append(*builder, "\t");
@@ -355,15 +355,15 @@ unescape_json_string :: (vm: *Vm, s: string) -> string {
                         case #char "\""; append(*builder, "\"");
                         case #char "/";  append(*builder, "/");
                         case #char "u";  append(*builder, "\\u");
-                        case;            append(*builder, t.*);
+                        case;            append(*builder, pointer.*);
                     }
                 }
 
             case;
-                append(*builder, t.*);
+                append(*builder, pointer.*);
         }
 
-        t += 1;
+        pointer += 1;
     }
 
     result := builder_to_string(*builder);

@@ -1,12 +1,12 @@
 init_vm_uri :: (vm: *Vm) {
-    init_global_uri_fn(vm, "decodeURI",          uri_decode_uri);
-    init_global_uri_fn(vm, "decodeURIComponent", uri_decode_uri_component);
-    init_global_uri_fn(vm, "encodeURI",          uri_encode_uri);
-    init_global_uri_fn(vm, "encodeURIComponent", uri_encode_uri_component);
+    init_global_uri_function(vm, "decodeURI",          uri_decode_uri);
+    init_global_uri_function(vm, "decodeURIComponent", uri_decode_uri_component);
+    init_global_uri_function(vm, "encodeURI",          uri_encode_uri);
+    init_global_uri_function(vm, "encodeURIComponent", uri_encode_uri_component);
 }
 
-init_global_uri_fn :: (vm: *Vm, name: string, fn: Native_Function) {
-    object, prototype := add_global_object(vm, name, fn, length = 1.0);
+init_global_uri_function :: (vm: *Vm, name: string, function: Native_Function) {
+    object, prototype := add_global_object(vm, name, function, length = 1.0);
     if !object return;
     object.is_not_constructor = true;
 }

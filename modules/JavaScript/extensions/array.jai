@@ -473,7 +473,7 @@ quicksort :: (vm: *Vm, array: [] Value, low: int, high: int, compare_function: V
     }
 }
 
-partition :: (vm: *Vm, array: [] Value, low: int, high: int, compare_fn: Value) -> int {
+partition :: (vm: *Vm, array: [] Value, low: int, high: int, compare_function: Value) -> int {
     pivot := array[low + (high - low) / 2];
 
     i := low - 1;
@@ -483,45 +483,45 @@ partition :: (vm: *Vm, array: [] Value, low: int, high: int, compare_fn: Value) 
         while true {
             i += 1;
 
-            if compare_values_for_sort(vm, array[i], pivot, compare_fn) >= 0 break;
+            if compare_values_for_sort(vm, array[i], pivot, compare_function) >= 0 break;
             if vm.has_exception return 0;
         }
 
         while true {
             j -= 1;
-            if compare_values_for_sort(vm, array[j], pivot, compare_fn) <= 0 break;
+            if compare_values_for_sort(vm, array[j], pivot, compare_function) <= 0 break;
             if vm.has_exception return 0;
         }
 
         if i >= j return j;
 
-        temp := array[i];
+        temporary := array[i];
 
         array[i] = array[j];
-        array[j] = temp;
+        array[j] = temporary;
     }
 
     return 0;
 }
 
-compare_values_for_sort :: (vm: *Vm, v1: Value, v2: Value, compare_function: Value) -> int {
+compare_values_for_sort :: (vm: *Vm, value_1: Value, value_2: Value, compare_function: Value) -> int {
     if compare_function.type == .FUNCTION || compare_function.type == .NATIVE_FUNCTION {
-        arguments: [2] Value = .[v1, v2];
+        arguments: [2] Value = .[value_1, value_2];
 
         result := call_value(vm, .{}, compare_function, arguments);
 
         if vm.has_exception return 0;
 
-        num := value_to_number(result);
+        number := value_to_number(result);
 
-        if isnan(num) return 0;
+        if isnan(number) return 0;
 
-        return cast(int) num;
+        return cast(int) number;
     } else {
-        s1 := value_to_string(vm, v1);
-        s2 := value_to_string(vm, v2);
+        string_1 := value_to_string(vm, value_1);
+        string_2 := value_to_string(vm, value_2);
 
-        return compare(s1, s2);
+        return compare(string_1, string_2);
     }
 }
 
@@ -532,10 +532,10 @@ array_reverse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
         for i: 0..object.elements.count / 2 - 1 {
             j := object.elements.count - 1 - i;
 
-            temp := object.elements[i];
+            temporary := object.elements[i];
 
             object.elements[i] = object.elements[j];
-            object.elements[j] = temp;
+            object.elements[j] = temporary;
         }
     }
 
@@ -556,7 +556,7 @@ array_concat :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
 
     for arguments {
         if (it.type == .ARRAY || (it.type == .OBJECT && it.object.kind == .ARRAY)) && it.object {
-            for val: it.object.elements array_add(*object.elements, val);
+            for value: it.object.elements array_add(*object.elements, value);
         } else {
             array_add(*object.elements, it);
         }
@@ -647,12 +647,12 @@ array_from :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
 
     if array_like.type == .STRING {
         for 0..array_like.s.count - 1 {
-            char           := slice(array_like.s, it, 1);
-            allocated_char := copy_string(char);
+            character           := slice(array_like.s, it, 1);
+            allocated_character := copy_string(character);
 
             // @Todo: Make a copy_string that automatically adds it to allocated_strings.
-            table_set(*vm.allocated_strings, allocated_char.data, .{ s = allocated_char, marked = false });
-            array_add(*object.elements, .{ type = .STRING, s = allocated_char });
+            table_set(*vm.allocated_strings, allocated_character.data, .{ s = allocated_character, marked = false });
+            array_add(*object.elements, .{ type = .STRING, s = allocated_character });
         }
     } else if (array_like.type == .OBJECT || array_like.type == .ARRAY) && array_like.object {
         found, length_value := lookup_property(vm, array_like.object, "length");

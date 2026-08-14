@@ -36,17 +36,17 @@ intl_supported_locales_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new:
     array.prototype = vm.array_prototype;
 
     if arguments.count > 0 {
-        arg := arguments[0];
+        argument := arguments[0];
 
-        if arg.type == .NULL {
+        if argument.type == .NULL {
             throw_exception(vm, "TypeError: Cannot convert null or undefined to object");
             return .{ type = .UNDEFINED };
         }
 
-        if arg.type == .STRING {
-            if arg.s != "zxx" array_add(*array.elements, arg);
-        } else if arg.type == .ARRAY && arg.object {
-            for element: arg.object.elements {
+        if argument.type == .STRING {
+            if argument.s != "zxx" array_add(*array.elements, argument);
+        } else if argument.type == .ARRAY && argument.object {
+            for element: argument.object.elements {
                 if element.type != .STRING && element.type != .OBJECT && element.type != .ARRAY {
                     throw_exception(vm, "TypeError: Locale list elements must be strings or objects");
                     return .{ type = .UNDEFINED };
@@ -87,23 +87,23 @@ intl_supported_locales_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new:
         options := arguments[1];
         if options.type == .OBJECT || options.type == .ARRAY {
             if options.object {
-                found, matcher_val := lookup_property(vm, options.object, "localeMatcher");
-                if found && matcher_val.type != .UNDEFINED {
-                    matcher_str := "";
-                    if matcher_val.type == .OBJECT || matcher_val.type == .ARRAY {
-                        found_to_string, to_string_val := lookup_property(vm, matcher_val.object, "toString");
-                        if found_to_string && (to_string_val.type == .FUNCTION || to_string_val.type == .NATIVE_FUNCTION) {
-                            res := call_value(vm, matcher_val, to_string_val, .[]);
-                            matcher_str = value_to_string(vm, res);
+                found, matcher_value := lookup_property(vm, options.object, "localeMatcher");
+                if found && matcher_value.type != .UNDEFINED {
+                    matcher_string := "";
+                    if matcher_value.type == .OBJECT || matcher_value.type == .ARRAY {
+                        found_to_string, to_string_value := lookup_property(vm, matcher_value.object, "toString");
+                        if found_to_string && (to_string_value.type == .FUNCTION || to_string_value.type == .NATIVE_FUNCTION) {
+                            result := call_value(vm, matcher_value, to_string_value, .[]);
+                            matcher_string = value_to_string(vm, result);
                         } else {
-                            matcher_str = value_to_string(vm, matcher_val);
+                            matcher_string = value_to_string(vm, matcher_value);
                         }
                     } else {
-                        matcher_str = value_to_string(vm, matcher_val);
+                        matcher_string = value_to_string(vm, matcher_value);
                     }
 
-                    if matcher_str != "lookup" && matcher_str != "best fit" {
-                        throw_exception(vm, sprint("RangeError: Invalid localeMatcher value %", matcher_str));
+                    if matcher_string != "lookup" && matcher_string != "best fit" {
+                        throw_exception(vm, sprint("RangeError: Invalid localeMatcher value %", matcher_string));
                         return .{ type = .UNDEFINED };
                     }
                 }

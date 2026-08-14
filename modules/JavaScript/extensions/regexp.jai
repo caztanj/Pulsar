@@ -17,9 +17,9 @@ regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     
     if arguments.count > 0 {
         if arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
-            found_source, source_val := lookup_property(vm, arguments[0].object, "source");
-            if found_source && source_val.type == .STRING {
-                pattern = allocate_string(vm, source_val.s);
+            found_source, source_value := lookup_property(vm, arguments[0].object, "source");
+            if found_source && source_value.type == .STRING {
+                pattern = allocate_string(vm, source_value.s);
             }
         } else if arguments[0].type != .UNDEFINED {
             pattern = value_to_string(vm, arguments[0]);
@@ -36,9 +36,9 @@ regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     
     regexp, success := Uniform.compile(pattern);
     if !success {
-        msg := sprint("Invalid regular expression: %", pattern);
-        throw_exception(vm, allocate_string(vm, msg));
-        free(msg);
+        error_message := sprint("Invalid regular expression: %", pattern);
+        throw_exception(vm, allocate_string(vm, error_message));
+        free(error_message);
         return .{ type = .OBJECT, object = regexp_object };
     }
     
@@ -57,26 +57,26 @@ regexp_test :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         return .{ type = .BOOLEAN, boolean = false };
     }
     
-    str := "undefined";
+    input_string := "undefined";
     if arguments.count > 0 {
-        str = value_to_string(vm, arguments[0]);
+        input_string = value_to_string(vm, arguments[0]);
     }
     
-    flags_val := get_property_or_undefined(vm, this.object, "flags");
-    flags := ifx flags_val.type == .STRING then flags_val.s else "";
+    flags_value := get_property_or_undefined(vm, this.object, "flags");
+    flags := ifx flags_value.type == .STRING then flags_value.s else "";
     is_global := contains(flags, "g");
     is_sticky := contains(flags, "y");
 
     last_index := 0;
     if is_global || is_sticky {
-        last_index_val := get_property_or_undefined(vm, this.object, "lastIndex");
-        if last_index_val.type == .NUMBER {
-            last_index = cast(int) last_index_val.number;
+        last_index_value := get_property_or_undefined(vm, this.object, "lastIndex");
+        if last_index_value.type == .NUMBER {
+            last_index = cast(int) last_index_value.number;
             if last_index < 0 last_index = 0;
         }
     }
 
-    if last_index > str.count {
+    if last_index > input_string.count {
         if is_global || is_sticky {
             set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = 0.0 });
         }
@@ -86,7 +86,7 @@ regexp_test :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     anchor: Uniform.Anchor = .UNANCHORED;
     if is_sticky anchor = .ANCHOR_START;
 
-    matched, captures := Uniform.match(str, this.object.regexp, anchor, last_index);
+    matched, captures := Uniform.match(input_string, this.object.regexp, anchor, last_index);
     defer array_free(captures);
     
     if !matched {
@@ -97,8 +97,8 @@ regexp_test :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     }
 
     match_index := last_index;
-    if captures.count > 0 && captures[0].data >= str.data && captures[0].data <= str.data + str.count {
-        match_index = cast(int)(captures[0].data - str.data);
+    if captures.count > 0 && captures[0].data >= input_string.data && captures[0].data <= input_string.data + input_string.count {
+        match_index = cast(int)(captures[0].data - input_string.data);
     }
     
     if is_global || is_sticky {
@@ -115,26 +115,26 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         return .{ type = .UNDEFINED };
     }
     
-    str := "undefined";
+    input_string := "undefined";
     if arguments.count > 0 {
-        str = value_to_string(vm, arguments[0]);
+        input_string = value_to_string(vm, arguments[0]);
     }
 
-    flags_val := get_property_or_undefined(vm, this.object, "flags");
-    flags := ifx flags_val.type == .STRING then flags_val.s else "";
+    flags_value := get_property_or_undefined(vm, this.object, "flags");
+    flags := ifx flags_value.type == .STRING then flags_value.s else "";
     is_global := contains(flags, "g");
     is_sticky := contains(flags, "y");
 
     last_index := 0;
     if is_global || is_sticky {
-        last_index_val := get_property_or_undefined(vm, this.object, "lastIndex");
-        if last_index_val.type == .NUMBER {
-            last_index = cast(int) last_index_val.number;
+        last_index_value := get_property_or_undefined(vm, this.object, "lastIndex");
+        if last_index_value.type == .NUMBER {
+            last_index = cast(int) last_index_value.number;
             if last_index < 0 last_index = 0;
         }
     }
 
-    if last_index > str.count {
+    if last_index > input_string.count {
         if is_global || is_sticky {
             set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = 0.0 });
         }
@@ -144,7 +144,7 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     anchor: Uniform.Anchor = .UNANCHORED;
     if is_sticky anchor = .ANCHOR_START;
 
-    matched, captures := Uniform.match(str, this.object.regexp, anchor, last_index);
+    matched, captures := Uniform.match(input_string, this.object.regexp, anchor, last_index);
     defer array_free(captures);
     
     if !matched {
@@ -155,8 +155,8 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     }
 
     match_index := last_index;
-    if captures.count > 0 && captures[0].data >= str.data && captures[0].data <= str.data + str.count {
-        match_index = cast(int)(captures[0].data - str.data);
+    if captures.count > 0 && captures[0].data >= input_string.data && captures[0].data <= input_string.data + input_string.count {
+        match_index = cast(int)(captures[0].data - input_string.data);
     }
     
     if is_global || is_sticky {
@@ -174,7 +174,7 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     
     set_object_property(vm, array_object, "length", .{ type = .NUMBER, number = cast(float64) captures.count });
     set_object_property(vm, array_object, "index",  .{ type = .NUMBER, number = cast(float64) match_index });
-    set_object_property(vm, array_object, "input",  .{ type = .STRING, s = allocate_string(vm, str) });
+    set_object_property(vm, array_object, "input",  .{ type = .STRING, s = allocate_string(vm, input_string) });
     
     return .{ type = .OBJECT, object = array_object };
 }

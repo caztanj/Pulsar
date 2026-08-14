@@ -9,9 +9,9 @@ init_vm_array_buffer :: (vm: *Vm) {
 
     add_global_object(vm, "__detachArrayBuffer__", array_buffer_detach, length = 1.0);
 
-    sab_object, sab_prototype := add_global_object(vm, "SharedArrayBuffer", shared_array_buffer_constructor, *vm.shared_array_buffer_prototype, length = 1.0);
-    if sab_object {
-        add_instance_method(vm, sab_prototype, "byteLength__getter__", array_buffer_byte_length_getter);
+    shared_array_buffer_object, shared_array_buffer_prototype := add_global_object(vm, "SharedArrayBuffer", shared_array_buffer_constructor, *vm.shared_array_buffer_prototype, length = 1.0);
+    if shared_array_buffer_object {
+        add_instance_method(vm, shared_array_buffer_prototype, "byteLength__getter__", array_buffer_byte_length_getter);
     }
 }
 
@@ -107,11 +107,11 @@ array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: 
     data_pointer := alloc(length);
     memset(data_pointer, 0, length);
 
-    s: string;
-    s.data = data_pointer;
-    s.count = length;
+    buffer_string: string;
+    buffer_string.data = data_pointer;
+    buffer_string.count = length;
 
-    object.primitive_value = .{ type = .STRING, s = s };
+    object.primitive_value = .{ type = .STRING, s = buffer_string };
 
     if max_length >= 0 array_add(*object.elements, .{ type = .NUMBER, number = cast(float64) max_length });
 
@@ -186,11 +186,11 @@ shared_array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, i
     data_pointer := alloc(length);
     memset(data_pointer, 0, length);
 
-    s: string;
-    s.data = data_pointer;
-    s.count = length;
+    buffer_string: string;
+    buffer_string.data = data_pointer;
+    buffer_string.count = length;
 
-    object.primitive_value = .{ type = .STRING, s = s };
+    object.primitive_value = .{ type = .STRING, s = buffer_string };
 
     return .{ type = .OBJECT, object = object };
 }

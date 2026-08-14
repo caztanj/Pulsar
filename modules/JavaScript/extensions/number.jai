@@ -128,66 +128,66 @@ number_parse_float :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     return .{ type = .NUMBER, number = string_to_float64(input_string) };
 }
 
-js_parse_int :: (str: string, radix: int) -> float64 {
-    i := 0;
-    while i < str.count {
-        c := str[i];
-        if c == #char " " || c == #char "\t" || c == #char "\n" || c == #char "\r" || c == 0x0B || c == 0x0C || c == 0xA0 {
-            i += 1;
+javascript_parse_int :: (input_string: string, radix: int) -> float64 {
+    index := 0;
+    while index < input_string.count {
+        character := input_string[index];
+        if character == #char " " || character == #char "\t" || character == #char "\n" || character == #char "\r" || character == 0x0B || character == 0x0C || character == 0xA0 {
+            index += 1;
         } else {
             break;
         }
     }
 
-    if i >= str.count return not_a_number_value;
+    if index >= input_string.count return not_a_number_value;
 
     sign := 1.0;
-    if str[i] == #char "-" {
+    if input_string[index] == #char "-" {
         sign = -1.0;
-        i += 1;
-    } else if str[i] == #char "+" {
-        i += 1;
+        index += 1;
+    } else if input_string[index] == #char "+" {
+        index += 1;
     }
 
-    R := radix;
-    if R == 0 {
-        if i + 1 < str.count && str[i] == #char "0" && (str[i+1] == #char "x" || str[i+1] == #char "X") {
-            R = 16;
+    radix_base := radix;
+    if radix_base == 0 {
+        if index + 1 < input_string.count && input_string[index] == #char "0" && (input_string[index+1] == #char "x" || input_string[index+1] == #char "X") {
+            radix_base = 16;
         } else {
-            R = 10;
+            radix_base = 10;
         }
     }
 
-    if R == 16 && i + 1 < str.count && str[i] == #char "0" && (str[i+1] == #char "x" || str[i+1] == #char "X") {
-        i += 2;
+    if radix_base == 16 && index + 1 < input_string.count && input_string[index] == #char "0" && (input_string[index+1] == #char "x" || input_string[index+1] == #char "X") {
+        index += 2;
     }
 
-    if R < 2 || R > 36 return not_a_number_value;
+    if radix_base < 2 || radix_base > 36 return not_a_number_value;
 
-    accum: float64 = 0.0;
+    accumulator: float64 = 0.0;
     has_digit := false;
 
-    while i < str.count {
-        c := str[i];
+    while index < input_string.count {
+        character := input_string[index];
         digit := -1;
-        if c >= #char "0" && c <= #char "9" {
-            digit = c - #char "0";
-        } else if c >= #char "a" && c <= #char "z" {
-            digit = 10 + (c - #char "a");
-        } else if c >= #char "A" && c <= #char "Z" {
-            digit = 10 + (c - #char "A");
+        if character >= #char "0" && character <= #char "9" {
+            digit = character - #char "0";
+        } else if character >= #char "a" && character <= #char "z" {
+            digit = 10 + (character - #char "a");
+        } else if character >= #char "A" && character <= #char "Z" {
+            digit = 10 + (character - #char "A");
         }
 
-        if digit < 0 || digit >= R break;
+        if digit < 0 || digit >= radix_base break;
 
         has_digit = true;
-        accum = accum * cast(float64) R + cast(float64) digit;
-        i += 1;
+        accumulator = accumulator * cast(float64) radix_base + cast(float64) digit;
+        index += 1;
     }
 
     if !has_digit return not_a_number_value;
 
-    return sign * accum;
+    return sign * accumulator;
 }
 
 number_parse_int :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -207,7 +207,7 @@ number_parse_int :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         return .{ type = .NUMBER, number = not_a_number_value };
     }
 
-    parsed_value := js_parse_int(input_string, radix);
+    parsed_value := javascript_parse_int(input_string, radix);
 
     return .{ type = .NUMBER, number = parsed_value };
 }

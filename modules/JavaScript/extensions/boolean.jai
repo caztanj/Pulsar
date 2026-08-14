@@ -8,21 +8,21 @@ init_vm_boolean :: (vm: *Vm) {
 
 
 boolean_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    result_bool := false;
+    result_boolean := false;
 
-    if arguments.count > 0 result_bool = is_truthy(arguments[0]);
+    if arguments.count > 0 result_boolean = is_truthy(arguments[0]);
 
     if is_new {
         object := allocate_object(vm);
 
         object.kind             = .BOOLEAN_WRAPPER;
-        object.primitive_value  = .{ type = .BOOLEAN, boolean = result_bool };
+        object.primitive_value  = .{ type = .BOOLEAN, boolean = result_boolean };
         object.prototype        = vm.boolean_prototype;
 
         return .{ type = .OBJECT, object = object };
     }
 
-    return .{ type = .BOOLEAN, boolean = result_bool };
+    return .{ type = .BOOLEAN, boolean = result_boolean };
 }
 
 boolean_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
