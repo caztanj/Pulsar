@@ -159,13 +159,12 @@ message :: (p: *Metaprogram_Plugin, message: *Message) {
                 }
 
                 if import.module_name == "Basic" {
+                    use_guarded_macro = true;
+                    if contains(file.fully_pathed_filename, "Memory_Debugger") continue;
+                    if contains(file.fully_pathed_filename, "Temporary_Storage") continue;
                     if h.name == "temporary_allocator_proc" continue; // This causes a circular dependency if we instrument it, as we need this for our Pool stuff. Or not??
                     if h.name == "IsScalar" continue; // Also a circular dependency here. Not sure why.
                     if h.name == "alloc" || h.name == "free" || h.name == "realloc" || h.name == "aligned_alloc" || h.name == "aligned_free" continue;
-
-                    if contains(file.fully_pathed_filename, "module.jai") {
-                        use_guarded_macro = true;
-                    }
                 }
             }
         }
