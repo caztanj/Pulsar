@@ -178,7 +178,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         ast = ast_temp;
     }
 
-    new_program: Bytecode_Program;
+    new_program: *Bytecode_Program;
     {
         push_allocator(context.default_allocator);
         new_program = generate_bytecode(ast);
@@ -186,6 +186,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
     if new_program.has_error {
         throw_exception(vm, tprint("SyntaxError: %", new_program.error_message));
+        deinit(new_program);
         return .{};
     }
 
@@ -220,7 +221,9 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                         is_declared := i < vm.program.declared_globals.count && vm.program.declared_globals[i];
                         new_globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
                     }
+                    old_data := r.globals.data;
                     r.globals = new_globals;
+                    if old_data free(old_data);
                 }
             }
         }
@@ -370,6 +373,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
     array_free(new_program.property_names);
     array_free(new_program.deferred_functions);
     deinit(*new_program.property_names_hash);
+    free(new_program);
 
     return result;
 }

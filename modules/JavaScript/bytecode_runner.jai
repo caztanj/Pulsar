@@ -2306,7 +2306,9 @@ get_or_add_global_index :: (vm: *Vm, name: string) -> int {
             for i: old_count..new_count-1 {
                 new_globals[i] = Value.{ type = .EMPTY };
             }
+            old_data := r.globals.data;
             r.globals = new_globals;
+            if old_data free(old_data);
         }
     }
     return new_index;
@@ -2465,7 +2467,9 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
                     is_declared := i < vm.program.declared_globals.count && vm.program.declared_globals[i];
                     new_globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
                 }
+                old_data := r.globals.data;
                 r.globals = new_globals;
+                if old_data free(old_data);
             }
         }
     }
