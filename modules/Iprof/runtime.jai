@@ -8,7 +8,7 @@
 
 MAX_DEPTH :: 100;
 
-MAX_HASH_SIZE  :: 65536;   // not unlimited, to catch unbalanced BEGIN/END_PROF.  Umm, is this no longer a concern now that instrumenting is manual? -jblow
+MAX_HASH_SIZE  :: 4194304;   // expanded to support large test runs and deep callstacks
 INIT_HASH_SIZE :: 256;     // balance resource usage and avoid initial growth... MUST BE A POWER OF TWO.
 
 zone_hash: [..] *Zone_Profiling_Data;
@@ -491,7 +491,11 @@ Stack_Push :: (zone: *Zone) -> *Zone_Profiling_Data {
         z := createStackNode(zone, stack);
         insert_node(z);
 
-        free(old_hash.data,, zone_hash.allocator);
+        if zone_hash.allocator.proc {
+            zone_hash.allocator.proc(.FREE, 0, 0, old_hash.data, zone_hash.allocator.data);
+        } else {
+            free(old_hash.data);
+        }
 
         return z;
     }
@@ -562,10 +566,10 @@ set_smoothing :: (x: s64) {
 }
 
 init_runtime :: () {
-    runtime_allocator      = context.allocator;
+    runtime_allocator      = context.default_allocator;
 
     init(*stack_node_pool_mutex);
-    set_allocators(*stack_node_pool, context.allocator);
+    set_allocators(*stack_node_pool, context.default_allocator);
 
     #if !MANUAL_MODE {
         zones = NewArray(AUTO_INSTRUMENT_ZONE_COUNT, Zone);
@@ -602,7 +606,7 @@ init_runtime :: () {
     expanded_zone = global;
 
     // @Incomplete: Need a whole separate zone array per thread! (Do we?)
-    zone_hash.allocator      = context.allocator;
+    zone_hash.allocator      = context.default_allocator;
 
     init_zone_hash(INIT_HASH_SIZE);
     Prof_init_highlevel();
