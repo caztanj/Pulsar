@@ -1,10 +1,6 @@
 init_vm_promise :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Promise");
-
-    if found {
-        vm.current_realm.globals[index].type        = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = promise_constructor;
-    }
+    object, prototype := add_global_object(vm, "Promise", promise_constructor, length = 1.0);
+    if !object return;
 }
 
 promise_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

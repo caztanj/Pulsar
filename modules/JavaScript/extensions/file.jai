@@ -1,23 +1,17 @@
 init_vm_file :: (vm: *Vm) {
-    found, index := get_global_index(vm, "File");
+    object, prototype := add_global_object(vm, "File");
+    if !object return;
 
-    if found {
-        file_object := allocate_object(vm);
-
-        vm.current_realm.globals[index].type   = .OBJECT;
-        vm.current_realm.globals[index].object = file_object;
-
-        add_static_method(vm, file_object, "read_entire_file", file_read_entire_file);
-        add_static_method(vm, file_object, "write_entire_file", file_write_entire_file);
-        add_static_method(vm, file_object, "append_to_file", file_append_to_file);
-        add_static_method(vm, file_object, "delete", file_delete_file);
-        add_static_method(vm, file_object, "exists", file_exists_func);
-        add_static_method(vm, file_object, "is_directory", file_is_directory);
-        add_static_method(vm, file_object, "list_directory", file_list_directory);
-        add_static_method(vm, file_object, "copy", file_copy);
-        add_static_method(vm, file_object, "move", file_move);
-        add_static_method(vm, file_object, "get_size", file_get_size);
-    }
+    add_static_method(vm, object, "read_entire_file", file_read_entire_file);
+    add_static_method(vm, object, "write_entire_file", file_write_entire_file);
+    add_static_method(vm, object, "append_to_file", file_append_to_file);
+    add_static_method(vm, object, "delete", file_delete_file);
+    add_static_method(vm, object, "exists", file_exists_func);
+    add_static_method(vm, object, "is_directory", file_is_directory);
+    add_static_method(vm, object, "list_directory", file_list_directory);
+    add_static_method(vm, object, "copy", file_copy);
+    add_static_method(vm, object, "move", file_move);
+    add_static_method(vm, object, "get_size", file_get_size);
 }
 
 file_read_entire_file :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {

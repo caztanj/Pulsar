@@ -1,14 +1,6 @@
 init_vm_proxy :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Proxy");
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = proxy_constructor;
-
-        proxy_object := allocate_object(vm);
-        vm.current_realm.globals[index].object = proxy_object;
-        proxy_object.prototype = vm.function_prototype;
-    }
+    object, prototype := add_global_object(vm, "Proxy", proxy_constructor, length = 2.0);
+    if !object return;
 }
 
 proxy_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

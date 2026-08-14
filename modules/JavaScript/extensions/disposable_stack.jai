@@ -1,6 +1,8 @@
 init_vm_disposable_stack :: (vm: *Vm) {
-    add_global_object(vm, "DisposableStack", disposable_stack_constructor, *vm.disposable_stack_prototype, length = 0.0);
-    add_global_object(vm, "AsyncDisposableStack", async_disposable_stack_constructor, *vm.async_disposable_stack_prototype, length = 0.0);
+    object, prototype := add_global_object(vm, "DisposableStack", disposable_stack_constructor, *vm.disposable_stack_prototype, length = 0.0);
+    if !object return;
+
+    async_object, async_prototype := add_global_object(vm, "AsyncDisposableStack", async_disposable_stack_constructor, *vm.async_disposable_stack_prototype, length = 0.0);
 }
 
 get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype: *Gc_Object) -> (success: bool, prototype: *Gc_Object) {

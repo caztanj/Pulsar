@@ -1,45 +1,25 @@
 init_vm_number :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Number");
+    object, prototype := add_global_object(vm, "Number", number_constructor, *vm.number_prototype, length = 1.0);
+    if object {
+        add_instance_method(vm, prototype, "toString", number_to_string);
+        add_instance_method(vm, prototype, "valueOf",  number_value_of);
+        add_instance_method(vm, prototype, "toFixed",  number_to_fixed);
 
-    if !vm.number_prototype {
-        vm.number_prototype = allocate_object(vm);
-        vm.number_prototype.prototype = vm.object_prototype;
+        add_static_property(vm, object, "EPSILON",           .{ type = .NUMBER, number = 2.220446049250313e-16   });
+        add_static_property(vm, object, "MAX_SAFE_INTEGER",  .{ type = .NUMBER, number = 9007199254740991.0      });
+        add_static_property(vm, object, "MAX_VALUE",         .{ type = .NUMBER, number = 1.7976931348623157e+308 });
+        add_static_property(vm, object, "MIN_SAFE_INTEGER",  .{ type = .NUMBER, number = -9007199254740991.0     });
+        add_static_property(vm, object, "MIN_VALUE",         .{ type = .NUMBER, number = 4.9406564584124654e-324 });
+        add_static_property(vm, object, "NaN",               .{ type = .NUMBER, number = not_a_number_value      });
+        add_static_property(vm, object, "NEGATIVE_INFINITY", .{ type = .NUMBER, number = negative_infinity_value });
+        add_static_property(vm, object, "POSITIVE_INFINITY", .{ type = .NUMBER, number = positive_infinity_value });
 
-        add_instance_method(vm, vm.number_prototype, "toString", number_to_string);
-        add_instance_method(vm, vm.number_prototype, "valueOf",  number_value_of);
-        add_instance_method(vm, vm.number_prototype, "toFixed",  number_to_fixed);
-    }
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = number_constructor;
-
-        number_object := allocate_object(vm);
-        vm.current_realm.globals[index].object = number_object;
-
-        add_static_property(vm, number_object, "EPSILON",           .{ type = .NUMBER, number = 2.220446049250313e-16   });
-        add_static_property(vm, number_object, "MAX_SAFE_INTEGER",  .{ type = .NUMBER, number = 9007199254740991.0      });
-        add_static_property(vm, number_object, "MAX_VALUE",         .{ type = .NUMBER, number = 1.7976931348623157e+308 });
-        add_static_property(vm, number_object, "MIN_SAFE_INTEGER",  .{ type = .NUMBER, number = -9007199254740991.0     });
-        add_static_property(vm, number_object, "MIN_VALUE",         .{ type = .NUMBER, number = 4.9406564584124654e-324 });
-        add_static_property(vm, number_object, "NaN",               .{ type = .NUMBER, number = not_a_number_value      });
-        add_static_property(vm, number_object, "NEGATIVE_INFINITY", .{ type = .NUMBER, number = negative_infinity_value });
-        add_static_property(vm, number_object, "POSITIVE_INFINITY", .{ type = .NUMBER, number = positive_infinity_value });
-
-        add_static_method(vm, number_object, "isFinite",      number_is_finite);
-        add_static_method(vm, number_object, "isInteger",     number_is_integer);
-        add_static_method(vm, number_object, "isNaN",         number_is_nan_static);
-        add_static_method(vm, number_object, "isSafeInteger", number_is_safe_integer);
-        add_static_method(vm, number_object, "parseFloat",    number_parse_float);
-        add_static_method(vm, number_object, "parseInt",      number_parse_int);
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.number_prototype,
-        };
-
-        add_static_property(vm, number_object, "prototype", prototype_value);
-        add_static_property(vm, vm.number_prototype, "constructor", vm.current_realm.globals[index]);
+        add_static_method(vm, object, "isFinite",      number_is_finite);
+        add_static_method(vm, object, "isInteger",     number_is_integer);
+        add_static_method(vm, object, "isNaN",         number_is_nan_static);
+        add_static_method(vm, object, "isSafeInteger", number_is_safe_integer);
+        add_static_method(vm, object, "parseFloat",    number_parse_float);
+        add_static_method(vm, object, "parseInt",      number_parse_int);
     }
 
     found_infinity, infinity_index := get_global_index(vm, "Infinity");
@@ -54,26 +34,10 @@ init_vm_number :: (vm: *Vm) {
         vm.current_realm.globals[nan_index].number = not_a_number_value;
     }
 
-    found_parse_int, parse_int_idx := get_global_index(vm, "parseInt");
-    if found_parse_int {
-        obj := allocate_object(vm); obj.prototype = vm.function_prototype;
-        vm.current_realm.globals[parse_int_idx] = .{ type = .NATIVE_FUNCTION, native_function = number_parse_int, object = obj };
-    }
-    found_parse_float, parse_float_idx := get_global_index(vm, "parseFloat");
-    if found_parse_float {
-        obj := allocate_object(vm); obj.prototype = vm.function_prototype;
-        vm.current_realm.globals[parse_float_idx] = .{ type = .NATIVE_FUNCTION, native_function = number_parse_float, object = obj };
-    }
-    found_is_nan, is_nan_idx := get_global_index(vm, "isNaN");
-    if found_is_nan {
-        obj := allocate_object(vm); obj.prototype = vm.function_prototype;
-        vm.current_realm.globals[is_nan_idx] = .{ type = .NATIVE_FUNCTION, native_function = number_is_nan_static, object = obj };
-    }
-    found_is_finite, is_finite_idx := get_global_index(vm, "isFinite");
-    if found_is_finite {
-        obj := allocate_object(vm); obj.prototype = vm.function_prototype;
-        vm.current_realm.globals[is_finite_idx] = .{ type = .NATIVE_FUNCTION, native_function = number_is_finite, object = obj };
-    }
+    add_global_object(vm, "parseInt",   number_parse_int,   length = 2.0);
+    add_global_object(vm, "parseFloat", number_parse_float, length = 1.0);
+    add_global_object(vm, "isNaN",      number_is_nan_static, length = 1.0);
+    add_global_object(vm, "isFinite",   number_is_finite,   length = 1.0);
 }
 
 number_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

@@ -11,57 +11,35 @@ init_vm_typed_arrays :: (vm: *Vm) {
 }
 
 init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_ptr: **Gc_Object, constructor: Native_Function) {
-    found, index := get_global_index(vm, name);
+    object, prototype := add_global_object(vm, name, constructor, prototype_ptr, length = 3.0);
+    if !object return;
 
-    if !prototype_ptr.* {
-        proto := allocate_object(vm);
-        prototype_ptr.* = proto;
-        proto.prototype = vm.object_prototype;
+    add_instance_method(vm, prototype, "set",      typed_array_set);
+    add_instance_method(vm, prototype, "subarray", typed_array_subarray);
+    add_instance_method(vm, prototype, "slice",    typed_array_slice);
+    add_instance_method(vm, prototype, "fill",     typed_array_fill);
+    add_instance_method(vm, prototype, "join",     typed_array_join);
+    add_instance_method(vm, prototype, "indexOf",  typed_array_index_of);
+    add_instance_method(vm, prototype, "includes", typed_array_includes);
+    add_instance_method(vm, prototype, "reverse",  typed_array_reverse);
+    add_instance_method(vm, prototype, "map",      typed_array_map);
+    add_instance_method(vm, prototype, "filter",   typed_array_filter);
+    add_instance_method(vm, prototype, "reduce",   typed_array_reduce);
+    add_instance_method(vm, prototype, "forEach",  typed_array_for_each);
 
-        add_instance_method(vm, proto, "set",      typed_array_set);
-        add_instance_method(vm, proto, "subarray", typed_array_subarray);
-        add_instance_method(vm, proto, "slice",    typed_array_slice);
-        add_instance_method(vm, proto, "fill",     typed_array_fill);
-        add_instance_method(vm, proto, "join",     typed_array_join);
-        add_instance_method(vm, proto, "indexOf",  typed_array_index_of);
-        add_instance_method(vm, proto, "includes", typed_array_includes);
-        add_instance_method(vm, proto, "reverse",  typed_array_reverse);
-        add_instance_method(vm, proto, "map",      typed_array_map);
-        add_instance_method(vm, proto, "filter",   typed_array_filter);
-        add_instance_method(vm, proto, "reduce",   typed_array_reduce);
-        add_instance_method(vm, proto, "forEach",  typed_array_for_each);
+    bytes_per_element := 1;
+    if kind == {
+        case .UINT16_ARRAY; bytes_per_element = 2;
+        case .INT16_ARRAY;  bytes_per_element = 2;
+        case .UINT32_ARRAY; bytes_per_element = 4;
+        case .INT32_ARRAY;  bytes_per_element = 4;
+        case .FLOAT32_ARRAY; bytes_per_element = 4;
+        case .FLOAT64_ARRAY; bytes_per_element = 8;
     }
 
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = constructor;
-
-        array_object := allocate_object(vm);
-        vm.current_realm.globals[index].object = array_object;
-        array_object.prototype = prototype_ptr.*;
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = prototype_ptr.*,
-        };
-
-        add_static_property(vm, array_object,    "prototype",   prototype_value);
-        add_static_property(vm, prototype_ptr.*, "constructor", vm.current_realm.globals[index]);
-
-        bytes_per_element := 1;
-        if kind == {
-            case .UINT16_ARRAY; bytes_per_element = 2;
-            case .INT16_ARRAY;  bytes_per_element = 2;
-            case .UINT32_ARRAY; bytes_per_element = 4;
-            case .INT32_ARRAY;  bytes_per_element = 4;
-            case .FLOAT32_ARRAY; bytes_per_element = 4;
-            case .FLOAT64_ARRAY; bytes_per_element = 8;
-        }
-
-        bpe_val := Value.{ type = .NUMBER, number = cast(float64) bytes_per_element };
-        add_static_property(vm, array_object, "BYTES_PER_ELEMENT", bpe_val);
-        add_static_property(vm, prototype_ptr.*, "BYTES_PER_ELEMENT", bpe_val);
-    }
+    bpe_val := Value.{ type = .NUMBER, number = cast(float64) bytes_per_element };
+    add_static_property(vm, object, "BYTES_PER_ELEMENT", bpe_val);
+    add_static_property(vm, prototype, "BYTES_PER_ELEMENT", bpe_val);
 }
 
 typed_array_constructor_uint8         :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .UINT8_ARRAY, 1); }

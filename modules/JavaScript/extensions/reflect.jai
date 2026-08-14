@@ -1,12 +1,8 @@
 init_vm_reflect :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Reflect");
-    if found {
-        reflect_object := allocate_object(vm);
+    object, prototype := add_global_object(vm, "Reflect");
+    if !object return;
 
-        add_static_method(vm, reflect_object, "construct", reflect_construct);
-
-        vm.current_realm.globals[index] = .{ type = .OBJECT, object = reflect_object };
-    }
+    add_static_method(vm, object, "construct", reflect_construct);
 }
 
 reflect_construct :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

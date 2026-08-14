@@ -1,39 +1,33 @@
 init_vm_intl :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Intl");
+    object, prototype := add_global_object(vm, "Intl");
+    if !object return;
 
-    if found {
-        intl_object := allocate_object(vm);
+    collator_object := allocate_object(vm);
+    collator_value := Value.{
+        type = .NATIVE_FUNCTION,
+        native_function = intl_collator,
+        object = collator_object,
+    };
+    add_static_method(vm, collator_object, "supportedLocalesOf", intl_supported_locales_of);
+    set_object_property(vm, object, "Collator", collator_value);
 
-        vm.current_realm.globals[index].type   = .OBJECT;
-        vm.current_realm.globals[index].object = intl_object;
+    number_format_object := allocate_object(vm);
+    number_format_value := Value.{
+        type = .NATIVE_FUNCTION,
+        native_function = intl_collator,
+        object = number_format_object,
+    };
+    add_static_method(vm, number_format_object, "supportedLocalesOf", intl_supported_locales_of);
+    set_object_property(vm, object, "NumberFormat", number_format_value);
 
-        collator_object := allocate_object(vm);
-        collator_value := Value.{
-            type = .NATIVE_FUNCTION,
-            native_function = intl_collator,
-            object = collator_object,
-        };
-        add_static_method(vm, collator_object, "supportedLocalesOf", intl_supported_locales_of);
-        set_object_property(vm, intl_object, "Collator", collator_value);
-
-        number_format_object := allocate_object(vm);
-        number_format_value := Value.{
-            type = .NATIVE_FUNCTION,
-            native_function = intl_collator,
-            object = number_format_object,
-        };
-        add_static_method(vm, number_format_object, "supportedLocalesOf", intl_supported_locales_of);
-        set_object_property(vm, intl_object, "NumberFormat", number_format_value);
-
-        date_time_format_object := allocate_object(vm);
-        date_time_format_value := Value.{
-            type = .NATIVE_FUNCTION,
-            native_function = intl_collator,
-            object = date_time_format_object,
-        };
-        add_static_method(vm, date_time_format_object, "supportedLocalesOf", intl_supported_locales_of);
-        set_object_property(vm, intl_object, "DateTimeFormat", date_time_format_value);
-    }
+    date_time_format_object := allocate_object(vm);
+    date_time_format_value := Value.{
+        type = .NATIVE_FUNCTION,
+        native_function = intl_collator,
+        object = date_time_format_object,
+    };
+    add_static_method(vm, date_time_format_object, "supportedLocalesOf", intl_supported_locales_of);
+    set_object_property(vm, object, "DateTimeFormat", date_time_format_value);
 }
 
 intl_supported_locales_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

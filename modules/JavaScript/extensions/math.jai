@@ -1,40 +1,34 @@
 init_vm_math :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Math");
+    object, prototype := add_global_object(vm, "Math");
+    if !object return;
 
-    if found {
-        math_object := allocate_object(vm);
+    add_static_method(vm, object, "min",    math_min);
+    add_static_method(vm, object, "max",    math_max);
+    add_static_method(vm, object, "sqrt",   math_sqrt);
+    add_static_method(vm, object, "abs",    math_abs);
+    add_static_method(vm, object, "floor",  math_floor);
+    add_static_method(vm, object, "ceil",   math_ceil);
+    add_static_method(vm, object, "round",  math_round);
+    add_static_method(vm, object, "random", math_random);
+    add_static_method(vm, object, "trunc",  math_trunc);
+    add_static_method(vm, object, "sign",   math_sign);
+    add_static_method(vm, object, "cbrt",   math_cbrt);
+    add_static_method(vm, object, "pow",    math_pow);
+    add_static_method(vm, object, "exp",    math_exp);
+    add_static_method(vm, object, "log",    math_log);
+    add_static_method(vm, object, "sin",    math_sin);
+    add_static_method(vm, object, "cos",    math_cos);
+    add_static_method(vm, object, "tan",    math_tan);
+    add_static_method(vm, object, "hypot",  math_hypot);
+    add_static_method(vm, object, "log10",  math_log10);
+    add_static_method(vm, object, "asin",   math_asin);
+    add_static_method(vm, object, "acos",   math_acos);
+    add_static_method(vm, object, "atan",   math_atan);
+    add_static_method(vm, object, "atan2",  math_atan2);
+    add_static_method(vm, object, "log2",   math_log2);
 
-        vm.current_realm.globals[index].type   = .OBJECT;
-        vm.current_realm.globals[index].object = math_object;
-
-        add_static_method(vm, math_object, "min",    math_min);
-        add_static_method(vm, math_object, "max",    math_max);
-        add_static_method(vm, math_object, "sqrt",   math_sqrt);
-        add_static_method(vm, math_object, "abs",    math_abs);
-        add_static_method(vm, math_object, "floor",  math_floor);
-        add_static_method(vm, math_object, "ceil",   math_ceil);
-        add_static_method(vm, math_object, "round",  math_round);
-        add_static_method(vm, math_object, "random", math_random);
-        add_static_method(vm, math_object, "trunc",  math_trunc);
-        add_static_method(vm, math_object, "sign",   math_sign);
-        add_static_method(vm, math_object, "cbrt",   math_cbrt);
-        add_static_method(vm, math_object, "pow",    math_pow);
-        add_static_method(vm, math_object, "exp",    math_exp);
-        add_static_method(vm, math_object, "log",    math_log);
-        add_static_method(vm, math_object, "sin",    math_sin);
-        add_static_method(vm, math_object, "cos",    math_cos);
-        add_static_method(vm, math_object, "tan",    math_tan);
-        add_static_method(vm, math_object, "hypot",  math_hypot);
-        add_static_method(vm, math_object, "log10",  math_log10);
-        add_static_method(vm, math_object, "asin",   math_asin);
-        add_static_method(vm, math_object, "acos",   math_acos);
-        add_static_method(vm, math_object, "atan",   math_atan);
-        add_static_method(vm, math_object, "atan2",  math_atan2);
-        add_static_method(vm, math_object, "log2",   math_log2);
-
-        add_static_property(vm, math_object, "PI", .{ type = .NUMBER, number = 3.141592653589793 });
-        add_static_property(vm, math_object, "E",  .{ type = .NUMBER, number = 2.718281828459045 });
-    }
+    add_static_property(vm, object, "PI", .{ type = .NUMBER, number = 3.141592653589793 });
+    add_static_property(vm, object, "E",  .{ type = .NUMBER, number = 2.718281828459045 });
 }
 
 math_min :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

@@ -1,36 +1,14 @@
 init_vm_map :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Map");
+    object, prototype := add_global_object(vm, "Map", map_constructor, length = 0.0);
+    if !object return;
 
-    if found {
-        map_constructor_value := Value.{
-            type            = .NATIVE_FUNCTION,
-            native_function = map_constructor,
-        };
-
-        vm.current_realm.globals[index] = map_constructor_value;
-
-        map_prototype := allocate_object(vm);
-        map_prototype.prototype = vm.object_prototype;
-
-        add_instance_method(vm, map_prototype, "set",     map_set);
-        add_instance_method(vm, map_prototype, "get",     map_get);
-        add_instance_method(vm, map_prototype, "has",     map_has);
-        add_instance_method(vm, map_prototype, "delete",  map_delete);
-        add_instance_method(vm, map_prototype, "clear",   map_clear);
-        add_instance_method(vm, map_prototype, "size",    map_size);
-        add_instance_method(vm, map_prototype, "forEach", map_for_each);
-
-        map_constructor_object := allocate_object(vm);
-
-        vm.current_realm.globals[index].object = map_constructor_object;
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = map_prototype,
-        };
-
-        add_static_property(vm, map_constructor_object, "prototype", prototype_value);
-    }
+    add_instance_method(vm, prototype, "set",     map_set);
+    add_instance_method(vm, prototype, "get",     map_get);
+    add_instance_method(vm, prototype, "has",     map_has);
+    add_instance_method(vm, prototype, "delete",  map_delete);
+    add_instance_method(vm, prototype, "clear",   map_clear);
+    add_instance_method(vm, prototype, "size",    map_size);
+    add_instance_method(vm, prototype, "forEach", map_for_each);
 }
 
 map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

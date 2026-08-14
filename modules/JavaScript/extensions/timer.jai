@@ -1,28 +1,8 @@
 init_vm_timer :: (vm: *Vm) {
-    found_set_timeout, set_timeout_index       := get_global_index(vm, "setTimeout");
-    found_clear_timeout, clear_timeout_index   := get_global_index(vm, "clearTimeout");
-    found_set_interval, set_interval_index     := get_global_index(vm, "setInterval");
-    found_clear_interval, clear_interval_index := get_global_index(vm, "clearInterval");
-
-    if found_set_timeout {
-        vm.current_realm.globals[set_timeout_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[set_timeout_index].native_function = timer_set_timeout;
-    }
-    
-    if found_clear_timeout {
-        vm.current_realm.globals[clear_timeout_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[clear_timeout_index].native_function = timer_clear_timeout;
-    }
-    
-    if found_set_interval {
-        vm.current_realm.globals[set_interval_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[set_interval_index].native_function = timer_set_interval;
-    }
-    
-    if found_clear_interval {
-        vm.current_realm.globals[clear_interval_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[clear_interval_index].native_function = timer_clear_timeout;
-    }
+    add_global_object(vm, "setTimeout",    timer_set_timeout,   length = 1.0);
+    add_global_object(vm, "clearTimeout",  timer_clear_timeout, length = 1.0);
+    add_global_object(vm, "setInterval",  timer_set_interval,  length = 1.0);
+    add_global_object(vm, "clearInterval", timer_clear_timeout, length = 1.0);
 }
 
 add_timer :: (vm: *Vm, arguments: [] Value, is_interval: bool) -> Value {

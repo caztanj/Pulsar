@@ -6,20 +6,9 @@ init_vm_uri :: (vm: *Vm) {
 }
 
 init_global_uri_fn :: (vm: *Vm, name: string, fn: Native_Function) {
-    found, index := get_global_index(vm, name);
-    if found {
-        obj := allocate_object(vm);
-        obj.prototype = vm.function_prototype;
-        obj.is_not_constructor = true;
-        set_object_property(vm, obj, "name", Value.{ type = .STRING, s = name });
-        set_object_property(vm, obj, "length", Value.{ type = .NUMBER, number = 1.0 });
-
-        vm.current_realm.globals[index] = Value.{
-            type = .NATIVE_FUNCTION,
-            native_function = fn,
-            object = obj,
-        };
-    }
+    object, prototype := add_global_object(vm, name, fn, length = 1.0);
+    if !object return;
+    object.is_not_constructor = true;
 }
 
 uri_decode_uri :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

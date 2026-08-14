@@ -1,55 +1,32 @@
 init_vm_string :: (vm: *Vm) {
-    found, index := get_global_index(vm, "String");
+    object, prototype := add_global_object(vm, "String", string_constructor, *vm.string_prototype, length = 1.0);
+    if !object return;
 
-    if !vm.string_prototype {
-        vm.string_prototype = allocate_object(vm);
-        vm.string_prototype.prototype = vm.object_prototype;
+    add_instance_method(vm, prototype, "indexOf",     string_index_of);
+    add_instance_method(vm, prototype, "substring",   string_substring);
+    add_instance_method(vm, prototype, "toLowerCase", string_to_lower_case);
+    add_instance_method(vm, prototype, "toUpperCase", string_to_upper_case);
+    add_instance_method(vm, prototype, "charAt",      string_char_at);
+    add_instance_method(vm, prototype, "includes",    string_includes);
+    add_instance_method(vm, prototype, "repeat",      string_repeat);
+    add_instance_method(vm, prototype, "trim",        string_trim);
+    add_instance_method(vm, prototype, "split",       string_split);
+    add_instance_method(vm, prototype, "startsWith",  string_starts_with);
+    add_instance_method(vm, prototype, "endsWith",    string_ends_with);
+    add_instance_method(vm, prototype, "slice",       string_slice);
+    add_instance_method(vm, prototype, "replace",     string_replace);
+    add_instance_method(vm, prototype, "padStart",    string_pad_start);
+    add_instance_method(vm, prototype, "padEnd",      string_pad_end);
+    add_instance_method(vm, prototype, "trimStart",   string_trim_start);
+    add_instance_method(vm, prototype, "trimEnd",     string_trim_end);
+    add_instance_method(vm, prototype, "charCodeAt",   string_char_code_at);
+    add_instance_method(vm, prototype, "at",          string_at);
+    add_instance_method(vm, prototype, "concat",      string_concat);
+    add_instance_method(vm, prototype, "toString",    string_to_string);
+    add_instance_method(vm, prototype, "valueOf",     string_value_of);
 
-        add_instance_method(vm, vm.string_prototype, "indexOf",     string_index_of);
-        add_instance_method(vm, vm.string_prototype, "substring",   string_substring);
-        add_instance_method(vm, vm.string_prototype, "toLowerCase", string_to_lower_case);
-        add_instance_method(vm, vm.string_prototype, "toUpperCase", string_to_upper_case);
-        add_instance_method(vm, vm.string_prototype, "charAt",      string_char_at);
-        add_instance_method(vm, vm.string_prototype, "includes",    string_includes);
-        add_instance_method(vm, vm.string_prototype, "repeat",      string_repeat);
-        add_instance_method(vm, vm.string_prototype, "trim",        string_trim);
-        add_instance_method(vm, vm.string_prototype, "split",       string_split);
-        add_instance_method(vm, vm.string_prototype, "startsWith",  string_starts_with);
-        add_instance_method(vm, vm.string_prototype, "endsWith",    string_ends_with);
-        add_instance_method(vm, vm.string_prototype, "slice",       string_slice);
-        add_instance_method(vm, vm.string_prototype, "replace",     string_replace);
-        add_instance_method(vm, vm.string_prototype, "padStart",    string_pad_start);
-        add_instance_method(vm, vm.string_prototype, "padEnd",      string_pad_end);
-        add_instance_method(vm, vm.string_prototype, "trimStart",   string_trim_start);
-        add_instance_method(vm, vm.string_prototype, "trimEnd",     string_trim_end);
-        add_instance_method(vm, vm.string_prototype, "charCodeAt",   string_char_code_at);
-        add_instance_method(vm, vm.string_prototype, "at",          string_at);
-        add_instance_method(vm, vm.string_prototype, "concat",      string_concat);
-        add_instance_method(vm, vm.string_prototype, "toString",    string_to_string);
-        add_instance_method(vm, vm.string_prototype, "valueOf",     string_value_of);
-    }
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = string_constructor;
-
-        string_object := allocate_object(vm);
-
-        vm.current_realm.globals[index].object = string_object;
-
-        string_object.prototype = vm.string_prototype;
-
-        add_static_method(vm, string_object, "fromCharCode",  string_from_char_code);
-        add_static_method(vm, string_object, "fromCodePoint", string_from_code_point);
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.string_prototype,
-        };
-
-        add_static_property(vm, string_object,       "prototype",   prototype_value);
-        add_static_property(vm, vm.string_prototype, "constructor", vm.current_realm.globals[index]);
-    }
+    add_static_method(vm, object, "fromCharCode",  string_from_char_code);
+    add_static_method(vm, object, "fromCodePoint", string_from_code_point);
 }
 
 string_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

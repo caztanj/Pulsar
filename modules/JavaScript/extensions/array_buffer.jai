@@ -7,11 +7,7 @@ init_vm_array_buffer :: (vm: *Vm) {
         add_instance_method(vm, prototype, "resize",                  array_buffer_resize);
     }
 
-    detach_found, detach_index := get_global_index(vm, "__detachArrayBuffer__");
-    if detach_found {
-        vm.current_realm.globals[detach_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[detach_index].native_function = array_buffer_detach;
-    }
+    add_global_object(vm, "__detachArrayBuffer__", array_buffer_detach, length = 1.0);
 
     sab_object, sab_prototype := add_global_object(vm, "SharedArrayBuffer", shared_array_buffer_constructor, *vm.shared_array_buffer_prototype, length = 1.0);
     if sab_object {

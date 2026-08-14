@@ -1,32 +1,9 @@
 init_vm_regexp :: (vm: *Vm) {
-    found, index := get_global_index(vm, "RegExp");
+    object, prototype := add_global_object(vm, "RegExp", regexp_constructor, *vm.regexp_prototype, length = 2.0);
+    if !object return;
 
-    if !vm.regexp_prototype {
-        vm.regexp_prototype = allocate_object(vm);
-        vm.regexp_prototype.prototype = vm.object_prototype;
-
-        add_instance_method(vm, vm.regexp_prototype, "test", regexp_test);
-        add_instance_method(vm, vm.regexp_prototype, "exec", regexp_exec);
-    }
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = regexp_constructor;
-
-        regexp_object := allocate_object(vm);
-
-        vm.current_realm.globals[index].object = regexp_object;
-
-        regexp_object.prototype = vm.regexp_prototype;
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.regexp_prototype,
-        };
-
-        add_static_property(vm, regexp_object,       "prototype",   prototype_value);
-        add_static_property(vm, vm.regexp_prototype, "constructor", vm.current_realm.globals[index]);
-    }
+    add_instance_method(vm, prototype, "test", regexp_test);
+    add_instance_method(vm, prototype, "exec", regexp_exec);
 }
 
 regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

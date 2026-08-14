@@ -1,46 +1,29 @@
 init_vm_object :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Object");
+    object, prototype := add_global_object(vm, "Object", object_constructor, *vm.object_prototype, length = 1.0);
+    if !object return;
 
-    if !vm.object_prototype {
-        vm.object_prototype = allocate_object(vm);
-        vm.object_prototype.prototype = null;
+    prototype.prototype = null;
 
-        add_instance_method(vm, vm.object_prototype, "toString",             object_to_string);
-        add_instance_method(vm, vm.object_prototype, "hasOwnProperty",       object_has_own_property);
-        add_instance_method(vm, vm.object_prototype, "propertyIsEnumerable", object_property_is_enumerable);
-        add_instance_method(vm, vm.object_prototype, "isPrototypeOf",        object_is_prototype_of);
-    }
+    add_instance_method(vm, prototype, "toString",             object_to_string);
+    add_instance_method(vm, prototype, "hasOwnProperty",       object_has_own_property);
+    add_instance_method(vm, prototype, "propertyIsEnumerable", object_property_is_enumerable);
+    add_instance_method(vm, prototype, "isPrototypeOf",        object_is_prototype_of);
 
-    if found {
-        vm.current_realm.globals[index].type = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = object_constructor;
-
-        object_obj := allocate_object(vm);
-        object_obj.prototype = vm.function_prototype;
-        vm.current_realm.globals[index].object = object_obj;
-
-        set_object_property(vm, object_obj, "name",   Value.{ type = .STRING, s = "Object" });
-        set_object_property(vm, object_obj, "length", Value.{ type = .NUMBER, number = 1 });
-
-        add_static_method(vm, object_obj, "setPrototypeOf",           object_set_prototype);
-        add_static_method(vm, object_obj, "getPrototypeOf",           object_get_prototype_of);
-        add_static_method(vm, object_obj, "defineProperty",           object_define_property);
-        add_static_method(vm, object_obj, "getOwnPropertyDescriptor", object_get_own_property_descriptor);
-        add_static_method(vm, object_obj, "create",                   object_create);
-        add_static_method(vm, object_obj, "freeze",                   object_freeze);
-        add_static_method(vm, object_obj, "seal",                     object_seal);
-        add_static_method(vm, object_obj, "keys",                     object_keys);
-        add_static_method(vm, object_obj, "values",                   object_values);
-        add_static_method(vm, object_obj, "entries",                  object_entries);
-        add_static_method(vm, object_obj, "assign",                   object_assign);
-        add_static_method(vm, object_obj, "getOwnPropertyNames",      object_get_own_property_names);
-        add_static_method(vm, object_obj, "getOwnPropertySymbols",    object_get_own_property_symbols);
-        add_static_method(vm, object_obj, "isExtensible",             object_is_extensible);
-        add_static_method(vm, object_obj, "is",                       object_is);
-
-        add_static_property(vm, object_obj, "prototype", Value.{ type = .OBJECT, object = vm.object_prototype });
-        add_static_property(vm, vm.object_prototype, "constructor", vm.current_realm.globals[index]);
-    }
+    add_static_method(vm, object, "setPrototypeOf",           object_set_prototype);
+    add_static_method(vm, object, "getPrototypeOf",           object_get_prototype_of);
+    add_static_method(vm, object, "defineProperty",           object_define_property);
+    add_static_method(vm, object, "getOwnPropertyDescriptor", object_get_own_property_descriptor);
+    add_static_method(vm, object, "create",                   object_create);
+    add_static_method(vm, object, "freeze",                   object_freeze);
+    add_static_method(vm, object, "seal",                     object_seal);
+    add_static_method(vm, object, "keys",                     object_keys);
+    add_static_method(vm, object, "values",                   object_values);
+    add_static_method(vm, object, "entries",                  object_entries);
+    add_static_method(vm, object, "assign",                   object_assign);
+    add_static_method(vm, object, "getOwnPropertyNames",      object_get_own_property_names);
+    add_static_method(vm, object, "getOwnPropertySymbols",    object_get_own_property_symbols);
+    add_static_method(vm, object, "isExtensible",             object_is_extensible);
+    add_static_method(vm, object, "is",                       object_is);
 }
 
 object_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

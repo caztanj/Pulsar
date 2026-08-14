@@ -1,15 +1,9 @@
 init_vm_json :: (vm: *Vm) {
-    found, json_global_index := get_global_index(vm, "JSON");
+    object, prototype := add_global_object(vm, "JSON");
+    if !object return;
 
-    if found {
-        json_obj := allocate_object(vm);
-
-        vm.current_realm.globals[json_global_index].type   = .OBJECT;
-        vm.current_realm.globals[json_global_index].object = json_obj;
-
-        add_static_method(vm, json_obj, "stringify", json_stringify);
-        add_static_method(vm, json_obj, "parse",     json_parse);
-    }
+    add_static_method(vm, object, "stringify", json_stringify);
+    add_static_method(vm, object, "parse",     json_parse);
 }
 
 json_stringify :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

@@ -1,10 +1,6 @@
 init_vm_print :: (vm: *Vm) {
-    found, index := get_global_index(vm, "print");
-
-    if found {
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = print;
-    }
+    object, prototype := add_global_object(vm, "print", print, length = 1.0);
+    if !object return;
 }
 
 print :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {

@@ -1,50 +1,27 @@
 init_vm_symbol :: (vm: *Vm) {
-    found, symbol_index := get_global_index(vm, "Symbol");
+    object, prototype := add_global_object(vm, "Symbol", symbol_constructor, *vm.symbol_prototype, length = 0.0);
+    if !object return;
 
-    if !vm.symbol_prototype {
-        vm.symbol_prototype           = allocate_object(vm);
-        vm.symbol_prototype.prototype = vm.object_prototype;
+    add_instance_method(vm, prototype, "toString", symbol_to_string);
+    add_instance_method(vm, prototype, "valueOf",  symbol_value_of);
 
-        add_instance_method(vm, vm.symbol_prototype, "toString", symbol_to_string);
-        add_instance_method(vm, vm.symbol_prototype, "valueOf",  symbol_value_of);
-    }
+    iterator_symbol := allocate_object(vm);
+    iterator_symbol.kind = .SYMBOL;
+    iterator_symbol.primitive_value = .{ type = .STRING, s = "Symbol.iterator" };
+    iterator_symbol_value := Value.{ type = .SYMBOL, object = iterator_symbol, symbol_object = iterator_symbol };
+    add_static_property(vm, object, "iterator", iterator_symbol_value);
 
-    if found {
-        vm.current_realm.globals[symbol_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[symbol_index].native_function = symbol_constructor;
+    to_primitive_symbol := allocate_object(vm);
+    to_primitive_symbol.kind = .SYMBOL;
+    to_primitive_symbol.primitive_value = .{ type = .STRING, s = "Symbol.toPrimitive" };
+    to_primitive_symbol_value := Value.{ type = .SYMBOL, object = to_primitive_symbol, symbol_object = to_primitive_symbol };
+    add_static_property(vm, object, "toPrimitive", to_primitive_symbol_value);
 
-        symbol_object := allocate_object(vm);
-
-        vm.current_realm.globals[symbol_index].object = symbol_object;
-
-        symbol_object.prototype = vm.symbol_prototype;
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = vm.symbol_prototype,
-        };
-
-        add_static_property(vm, symbol_object,       "prototype",   prototype_value);
-        add_static_property(vm, vm.symbol_prototype, "constructor", vm.current_realm.globals[symbol_index]);
-
-        iterator_symbol := allocate_object(vm);
-        iterator_symbol.kind = .SYMBOL;
-        iterator_symbol.primitive_value = .{ type = .STRING, s = "Symbol.iterator" };
-        iterator_symbol_value := Value.{ type = .SYMBOL, object = iterator_symbol, symbol_object = iterator_symbol };
-        add_static_property(vm, symbol_object, "iterator", iterator_symbol_value);
-
-        to_primitive_symbol := allocate_object(vm);
-        to_primitive_symbol.kind = .SYMBOL;
-        to_primitive_symbol.primitive_value = .{ type = .STRING, s = "Symbol.toPrimitive" };
-        to_primitive_symbol_value := Value.{ type = .SYMBOL, object = to_primitive_symbol, symbol_object = to_primitive_symbol };
-        add_static_property(vm, symbol_object, "toPrimitive", to_primitive_symbol_value);
-
-        to_string_tag_symbol := allocate_object(vm);
-        to_string_tag_symbol.kind = .SYMBOL;
-        to_string_tag_symbol.primitive_value = .{ type = .STRING, s = "Symbol.toStringTag" };
-        to_string_tag_symbol_value := Value.{ type = .SYMBOL, object = to_string_tag_symbol, symbol_object = to_string_tag_symbol };
-        add_static_property(vm, symbol_object, "toStringTag", to_string_tag_symbol_value);
-    }
+    to_string_tag_symbol := allocate_object(vm);
+    to_string_tag_symbol.kind = .SYMBOL;
+    to_string_tag_symbol.primitive_value = .{ type = .STRING, s = "Symbol.toStringTag" };
+    to_string_tag_symbol_value := Value.{ type = .SYMBOL, object = to_string_tag_symbol, symbol_object = to_string_tag_symbol };
+    add_static_property(vm, object, "toStringTag", to_string_tag_symbol_value);
 }
 
 symbol_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

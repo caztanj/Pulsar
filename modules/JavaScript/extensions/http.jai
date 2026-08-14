@@ -1,27 +1,10 @@
 init_vm_http :: (vm: *Vm) {
-    found, http_index := get_global_index(vm, "HttpServer");
+    object, prototype := add_global_object(vm, "HttpServer", http_server_constructor_js, length = 1.0);
+    if !object return;
 
-    if found {
-        http_server_prototype           := allocate_object(vm);
-        http_server_prototype.prototype  = vm.object_prototype;
-
-        add_instance_method(vm, http_server_prototype, "on",           http_server_on_js);
-        add_instance_method(vm, http_server_prototype, "sendResponse", http_server_send_response_js);
-        add_instance_method(vm, http_server_prototype, "shutdown",     http_server_shutdown_js);
-
-        http_server_constructor_value := Value.{
-            type             = .NATIVE_FUNCTION,
-            native_function  = http_server_constructor_js,
-            object           = allocate_object(vm),
-        };
-
-        http_server_constructor_value.object.prototype = null;
-
-        set_object_property(vm, http_server_constructor_value.object, "prototype",   .{ type = .OBJECT, object = http_server_prototype });
-        set_object_property(vm, http_server_prototype,                "constructor", http_server_constructor_value);
-
-        vm.current_realm.globals[http_index] = http_server_constructor_value;
-    }
+    add_instance_method(vm, prototype, "on",           http_server_on_js);
+    add_instance_method(vm, prototype, "sendResponse", http_server_send_response_js);
+    add_instance_method(vm, prototype, "shutdown",     http_server_shutdown_js);
 }
 
 http_server_constructor_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

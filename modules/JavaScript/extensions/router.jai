@@ -1,34 +1,17 @@
 init_vm_router :: (vm: *Vm) {
-    found, index := get_global_index(vm, "HttpRouter");
+    object, prototype := add_global_object(vm, "HttpRouter", router_constructor_js, length = 0.0);
+    if !object return;
 
-    if found {
-        router_prototype := allocate_object(vm);
-        router_prototype.prototype = vm.object_prototype;
-
-        add_instance_method(vm, router_prototype, "get",     router_get_js);
-        add_instance_method(vm, router_prototype, "post",    router_post_js);
-        add_instance_method(vm, router_prototype, "put",     router_put_js);
-        add_instance_method(vm, router_prototype, "delete",  router_delete_js);
-        add_instance_method(vm, router_prototype, "patch",   router_patch_js);
-        add_instance_method(vm, router_prototype, "head",    router_head_js);
-        add_instance_method(vm, router_prototype, "options", router_options_js);
-        add_instance_method(vm, router_prototype, "connect", router_connect_js);
-        add_instance_method(vm, router_prototype, "trace",   router_trace_js);
-        add_instance_method(vm, router_prototype, "handle",  router_handle_js);
-
-        router_constructor_value := Value.{
-            type            = .NATIVE_FUNCTION,
-            native_function = router_constructor_js,
-            object          = allocate_object(vm),
-        };
-
-        router_constructor_value.object.prototype = null;
-
-        set_object_property(vm, router_constructor_value.object, "prototype",   .{ type = .OBJECT, object = router_prototype });
-        set_object_property(vm, router_prototype,                "constructor", router_constructor_value);
-
-        vm.current_realm.globals[index] = router_constructor_value;
-    }
+    add_instance_method(vm, prototype, "get",     router_get_js);
+    add_instance_method(vm, prototype, "post",    router_post_js);
+    add_instance_method(vm, prototype, "put",     router_put_js);
+    add_instance_method(vm, prototype, "delete",  router_delete_js);
+    add_instance_method(vm, prototype, "patch",   router_patch_js);
+    add_instance_method(vm, prototype, "head",    router_head_js);
+    add_instance_method(vm, prototype, "options", router_options_js);
+    add_instance_method(vm, prototype, "connect", router_connect_js);
+    add_instance_method(vm, prototype, "trace",   router_trace_js);
+    add_instance_method(vm, prototype, "handle",  router_handle_js);
 }
 
 router_constructor_js :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

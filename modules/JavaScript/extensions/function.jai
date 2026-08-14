@@ -58,23 +58,9 @@ init_vm_function :: (vm: *Vm) {
     vm.current_realm.generator_function_prototype = vm.generator_function_prototype;
     vm.current_realm.async_generator_function_prototype = vm.async_generator_function_prototype;
 
-    function_constructor_object := allocate_object(vm);
-    function_constructor_object.prototype = vm.function_prototype;
+    function_constructor_object, _ := add_global_object(vm, "Function", function_constructor, *vm.function_prototype, length = 1.0);
+    if !function_constructor_object return;
     vm.function_constructor_object = function_constructor_object;
-
-    set_object_property(vm, function_constructor_object, "length", Value.{ type = .NUMBER, number = 1.0 });
-    set_object_property(vm, function_constructor_object, "name", Value.{ type = .STRING, s = "Function" });
-    set_object_property(vm, function_constructor_object, "prototype", Value.{ type = .OBJECT, object = vm.function_prototype });
-
-    found, index := get_global_index(vm, "Function");
-    if found {
-        vm.current_realm.globals[index] = Value.{
-            type = .NATIVE_FUNCTION,
-            native_function = function_constructor,
-            object = function_constructor_object,
-        };
-        set_object_property(vm, vm.function_prototype, "constructor", vm.current_realm.globals[index]);
-    }
 
     async_function_constructor_object := allocate_object(vm);
     async_function_constructor_object.prototype = function_constructor_object;

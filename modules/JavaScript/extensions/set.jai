@@ -1,36 +1,14 @@
 init_vm_set :: (vm: *Vm) {
-    found, index := get_global_index(vm, "Set");
+    object, prototype := add_global_object(vm, "Set", set_constructor, length = 0.0);
+    if !object return;
 
-    if found {
-        set_constructor_value := Value.{
-            type            = .NATIVE_FUNCTION,
-            native_function = set_constructor,
-        };
-
-        vm.current_realm.globals[index] = set_constructor_value;
-
-        set_prototype := allocate_object(vm);
-        set_prototype.prototype = vm.object_prototype;
-
-        add_instance_method(vm, set_prototype, "add",     set_add);
-        add_instance_method(vm, set_prototype, "has",     set_has);
-        add_instance_method(vm, set_prototype, "delete",  set_delete);
-        add_instance_method(vm, set_prototype, "clear",   set_clear);
-        add_instance_method(vm, set_prototype, "size",    set_size);
-        add_instance_method(vm, set_prototype, "forEach", set_for_each);
-        add_instance_method(vm, set_prototype, "isSubsetOf", set_is_subset_of);
-
-        set_constructor_object := allocate_object(vm);
-
-        vm.current_realm.globals[index].object = set_constructor_object;
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = set_prototype,
-        };
-
-        add_static_property(vm, set_constructor_object, "prototype", prototype_value);
-    }
+    add_instance_method(vm, prototype, "add",        set_add);
+    add_instance_method(vm, prototype, "has",        set_has);
+    add_instance_method(vm, prototype, "delete",     set_delete);
+    add_instance_method(vm, prototype, "clear",      set_clear);
+    add_instance_method(vm, prototype, "size",       set_size);
+    add_instance_method(vm, prototype, "forEach",    set_for_each);
+    add_instance_method(vm, prototype, "isSubsetOf", set_is_subset_of);
 }
 
 set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
