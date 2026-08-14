@@ -2704,6 +2704,7 @@ to_primitive :: (vm: *Vm, value: Value, hint: ToPrimitive_Hint = .DEFAULT) -> Va
 }
 
 abstract_to_number :: (vm: *Vm, value: Value) -> float64 {
+    if value.type == .NUMBER return value.number;
     prim := to_primitive(vm, value, .NUMBER);
     if vm.has_exception return not_a_number_value;
 
@@ -2959,7 +2960,12 @@ values_modulo :: (vm: *Vm, a: Value, b: Value) -> Value {
     return .{ type = .NUMBER, number = fmod_cycling(abstract_to_number(vm, pa), abstract_to_number(vm, pb)) };
 }
 
+
+
 values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) & (cast(s32) b.number)) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -2977,6 +2983,9 @@ values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) | (cast(s32) b.number)) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -2994,6 +3003,9 @@ values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) ^ (cast(s32) b.number)) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -3011,6 +3023,9 @@ values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) << ((cast(u32) b.number) & 0x1F)) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -3028,6 +3043,9 @@ values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) >> ((cast(u32) b.number) & 0x1F)) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -3045,6 +3063,9 @@ values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_unsigned_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) ((cast(u32) (cast(s32) a.number)) >> ((cast(u32) b.number) & 0x1F)) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
