@@ -477,11 +477,44 @@ string_char_code_at :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
 }
 
 string_from_char_code :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count == 0 return .{ type = .STRING, s = "" };
+
+    if arguments.count <= 4 {
+        stack_buf: [16] u8;
+        buf_len: s64 = 0;
+        for arg: arguments {
+            num: float64 = ---;
+            if arg.type == .NUMBER num = arg.number;
+            else num = value_to_number(arg);
+
+            if isnan(num) || isinf(num) then num = 0;
+            code_unit := cast(u16) ((cast(s64) num) & 0xFFFF);
+            if code_unit < 0x80 {
+                stack_buf[buf_len] = cast(u8) code_unit;
+                buf_len += 1;
+            } else if code_unit < 0x800 {
+                stack_buf[buf_len]     = cast(u8) (0xC0 | (code_unit >> 6));
+                stack_buf[buf_len + 1] = cast(u8) (0x80 | (code_unit & 0x3F));
+                buf_len += 2;
+            } else {
+                stack_buf[buf_len]     = cast(u8) (0xE0 | (code_unit >> 12));
+                stack_buf[buf_len + 1] = cast(u8) (0x80 | ((code_unit >> 6) & 0x3F));
+                stack_buf[buf_len + 2] = cast(u8) (0x80 | (code_unit & 0x3F));
+                buf_len += 3;
+            }
+        }
+        res := allocate_string(vm, string.{buf_len, stack_buf.data});
+        return .{ type = .STRING, s = res };
+    }
+
     builder: String_Builder;
     for arg: arguments {
-        num := value_to_number(arg);
+        num: float64 = ---;
+        if arg.type == .NUMBER num = arg.number;
+        else num = value_to_number(arg);
+
         if isnan(num) || isinf(num) then num = 0;
-        code_unit := cast(u16) ((cast(int) num) & 0xFFFF);
+        code_unit := cast(u16) ((cast(s64) num) & 0xFFFF);
         if code_unit < 0x80 {
             append(*builder, cast(u8) code_unit);
         } else if code_unit < 0x800 {

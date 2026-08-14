@@ -86,6 +86,15 @@ decode_uri_common :: (vm: *Vm, arguments: [] Value, is_component: bool) -> Value
     uri_str := abstract_to_string(vm, arguments[0]);
     if vm.has_exception return .{};
 
+    has_percent := false;
+    for 0..uri_str.count-1 {
+        if uri_str[it] == #char "%" {
+            has_percent = true;
+            break;
+        }
+    }
+    if !has_percent return .{ type = .STRING, s = uri_str };
+
     builder: String_Builder;
     i := 0;
     n := uri_str.count;

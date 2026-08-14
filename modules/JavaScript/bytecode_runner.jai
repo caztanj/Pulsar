@@ -2815,6 +2815,9 @@ allocate_string_from_builder :: (vm: *Vm, builder: *String_Builder) -> string {
 }
 
 values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number + b.number };
+    }
     prim_a := to_primitive(vm, a, .DEFAULT);
     if vm.has_exception return .{};
     prim_b := to_primitive(vm, b, .DEFAULT);
@@ -2865,6 +2868,9 @@ values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_subtraction :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number - b.number };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -2879,6 +2885,9 @@ values_subtraction :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_multiply :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number * b.number };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -2893,6 +2902,9 @@ values_multiply :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_exponentiation :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = pow(a.number, b.number) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -2921,6 +2933,9 @@ values_exponentiation :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_divide :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number / b.number };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -2941,6 +2956,9 @@ values_divide :: (vm: *Vm, a: Value, b: Value) -> Value {
 }
 
 values_modulo :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = fmod_cycling(a.number, b.number) };
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
     pb := to_primitive(vm, b, .NUMBER);
@@ -3090,6 +3108,10 @@ compare_strings :: (s1: string, s2: string) -> int {
 }
 
 values_less_than :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number < b.number;
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return false;
     pb := to_primitive(vm, b, .NUMBER);
@@ -3104,6 +3126,10 @@ values_less_than :: (vm: *Vm, a: Value, b: Value) -> bool {
 }
 
 values_greater_than :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number > b.number;
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return false;
     pb := to_primitive(vm, b, .NUMBER);
@@ -3118,6 +3144,10 @@ values_greater_than :: (vm: *Vm, a: Value, b: Value) -> bool {
 }
 
 values_less_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number <= b.number;
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return false;
     pb := to_primitive(vm, b, .NUMBER);
@@ -3132,6 +3162,10 @@ values_less_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
 }
 
 values_greater_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number >= b.number;
+    }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return false;
     pb := to_primitive(vm, b, .NUMBER);
@@ -3201,7 +3235,10 @@ values_strict_equal :: (a: Value, b: Value) -> bool {
         case .NULL;            return true;
         case .NUMBER;          return a.number               == b.number;
         case .BOOLEAN;         return a.boolean              == b.boolean;
-        case .STRING;          return compare_strings(a.s, b.s) == 0;
+        case .STRING;
+            if a.s.data == b.s.data return true;
+            if a.s.count != b.s.count return false;
+            return compare_strings(a.s, b.s) == 0;
         case .EMPTY;           return true;
 
         case .OBJECT;          return false;
