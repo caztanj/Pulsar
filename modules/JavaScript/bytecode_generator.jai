@@ -27,6 +27,7 @@ deinit :: (program: *Bytecode_Program) {
     array_free(program.globals);
     array_free(program.declared_globals);
     array_free(program.property_names);
+    array_free(program.deferred_functions);
 
     deinit(*program.property_names_hash);
 
