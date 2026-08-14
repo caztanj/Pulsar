@@ -2723,9 +2723,12 @@ abstract_to_number :: (vm: *Vm, value: Value) -> float64 {
 
 abstract_to_string :: (vm: *Vm, value: Value) -> string {
     if value.type == .STRING return value.s;
-    prim := to_primitive(vm, value, .STRING);
+
+    primitive := to_primitive(vm, value, .STRING);
+
     if vm.has_exception return "";
-    return value_to_string(vm, prim);
+
+    return value_to_string(vm, primitive);
 }
 
 value_to_property_key :: (vm: *Vm, value: Value) -> string {

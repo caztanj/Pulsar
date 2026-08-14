@@ -26,6 +26,7 @@ init_vm_array :: (vm: *Vm) {
     add_instance_method(vm, prototype, "sort",      array_sort);
     add_instance_method(vm, prototype, "splice",    array_splice);
     add_instance_method(vm, prototype, "unshift",   array_unshift);
+    add_instance_method(vm, prototype, "toString",  array_to_string);
 
     add_static_method(vm, object, "from",    array_from);
     add_static_method(vm, object, "isArray", array_is_array);
@@ -746,4 +747,19 @@ array_flat_map :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     }
 
     return .{ type = .ARRAY, object = object };
+}
+
+array_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    b: String_Builder;
+    b.allocator = temp;
+
+    for this.object.elements {
+        append(*b, value_to_string(vm, it));
+        if it_index != this.object.elements.count - 1 append(*b, ",");
+    }
+
+    s := builder_to_string(*b);
+    table_set(*vm.allocated_strings, s.data, .{ s = s, marked = false });
+
+    return .{ type = .STRING, s = s };
 }
