@@ -360,57 +360,57 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
             continue;
         }
 
-        error_msg := report_tokenization_error(code, t, line, column);
+        error_message := report_tokenization_error(code, t, line, column);
 
-        return true, error_msg, .[];
+        return true, error_message, .[];
     }
 
     return false, "", tokens;
 }
 
-report_tokenization_error :: (code: string, t: *u8, line: int, column: int) -> string {
+report_tokenization_error :: (code: string, pointer: *u8, line: int, column: int) -> string {
     builder: String_Builder;
     builder.allocator = temp;
-    print_to_builder(*builder, "Unknown JavaScript: Tokenization Error at line %, column %: Unknown character '%'\n\n", line, column, t.*);
+    print_to_builder(*builder, "Unknown JavaScript: Tokenization Error at line %, column %: Unknown character '%'\n\n", line, column, pointer.*);
 
-    line_start_t := t;
-    while line_start_t > code.data && (line_start_t - 1).* != "\n" {
-        line_start_t -= 1;
+    line_start_pointer := pointer;
+    while line_start_pointer > code.data && (line_start_pointer - 1).* != "\n" {
+        line_start_pointer -= 1;
     }
 
-    line_end_t := t;
-    while line_end_t < code.data + code.count && line_end_t.* != "\n" {
-        line_end_t += 1;
+    line_end_pointer := pointer;
+    while line_end_pointer < code.data + code.count && line_end_pointer.* != "\n" {
+        line_end_pointer += 1;
     }
 
-    previous_line_start_t: *u8;
-    previous_line_end_t:   *u8;
+    previous_line_start_pointer: *u8;
+    previous_line_end_pointer:   *u8;
 
-    if line_start_t > code.data {
-        previous_line_end_t = line_start_t - 1;
-        previous_line_start_t = previous_line_end_t;
+    if line_start_pointer > code.data {
+        previous_line_end_pointer = line_start_pointer - 1;
+        previous_line_start_pointer = previous_line_end_pointer;
 
-        while previous_line_start_t > code.data && (previous_line_start_t - 1).* != "\n" {
-            previous_line_start_t -= 1;
+        while previous_line_start_pointer > code.data && (previous_line_start_pointer - 1).* != "\n" {
+            previous_line_start_pointer -= 1;
         }
     }
 
-    next_line_start_t: *u8;
-    next_line_end_t:   *u8;
+    next_line_start_pointer: *u8;
+    next_line_end_pointer:   *u8;
 
-    if line_end_t < code.data + code.count {
-        next_line_start_t = line_end_t + 1;
-        next_line_end_t   = next_line_start_t;
+    if line_end_pointer < code.data + code.count {
+        next_line_start_pointer = line_end_pointer + 1;
+        next_line_end_pointer   = next_line_start_pointer;
 
-        while next_line_end_t < code.data + code.count && next_line_end_t.* != "\n" {
-            next_line_end_t += 1;
+        while next_line_end_pointer < code.data + code.count && next_line_end_pointer.* != "\n" {
+            next_line_end_pointer += 1;
         }
     }
 
-    if previous_line_start_t {
+    if previous_line_start_pointer {
         text := string.{
-            data  = previous_line_start_t,
-            count = previous_line_end_t - previous_line_start_t,
+            data  = previous_line_start_pointer,
+            count = previous_line_end_pointer - previous_line_start_pointer,
         };
 
         print_to_builder(*builder, "%: %\n", line - 1, text);
@@ -418,8 +418,8 @@ report_tokenization_error :: (code: string, t: *u8, line: int, column: int) -> s
 
     {
         text := string.{
-            data  = line_start_t,
-            count = line_end_t - line_start_t,
+            data  = line_start_pointer,
+            count = line_end_pointer - line_start_pointer,
         };
 
         print_to_builder(*builder, "%: %\n", line, text);
@@ -435,10 +435,10 @@ report_tokenization_error :: (code: string, t: *u8, line: int, column: int) -> s
 
     for 1..prefix_length + column - 1 print_to_builder(*builder, " ");
 
-    if next_line_start_t {
+    if next_line_start_pointer {
         text := string.{
-            data  = next_line_start_t,
-            count = next_line_end_t - next_line_start_t,
+            data  = next_line_start_pointer,
+            count = next_line_end_pointer - next_line_start_pointer,
         };
 
         print_to_builder(*builder, "%: %\n", line + 1, text);

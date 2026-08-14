@@ -71,56 +71,56 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
                 if current.shape {
                     offset, found := shape_lookup_property(current.shape, getter_name, -1);
                     if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
-                        getter_val := current.fields[offset];
-                        if getter_val.type == .FUNCTION || getter_val.type == .NATIVE_FUNCTION {
-                            this_val := Value.{ type = .OBJECT, object = object };
-                            return true, call_value(vm, this_val, getter_val, .[]);
+                        getter_value := current.fields[offset];
+                        if getter_value.type == .FUNCTION || getter_value.type == .NATIVE_FUNCTION {
+                            this_value := Value.{ type = .OBJECT, object = object };
+                            return true, call_value(vm, this_value, getter_value, .[]);
                         }
                     }
                 }
             }
 
             if current.kind == .GLOBAL_PROXY {
-                found_global, global_idx := get_global_index(vm, name);
+                found_global, global_index := get_global_index(vm, name);
                 target_realm := ifx current.realm then current.realm else vm.current_realm;
-                if found_global && target_realm.globals[global_idx].type != .EMPTY return true, target_realm.globals[global_idx];
+                if found_global && target_realm.globals[global_index].type != .EMPTY return true, target_realm.globals[global_index];
             }
 
             if name == "constructor" {
                 target_realm := ifx object.realm then object.realm else (ifx current.realm then current.realm else vm.current_realm);
                 if current == vm.object_prototype {
-                    found, idx := get_global_index(vm, "Object");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Object");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.number_prototype {
-                    found, idx := get_global_index(vm, "Number");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Number");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.boolean_prototype {
-                    found, idx := get_global_index(vm, "Boolean");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Boolean");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.string_prototype {
-                    found, idx := get_global_index(vm, "String");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "String");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.array_prototype {
-                    found, idx := get_global_index(vm, "Array");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Array");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.function_prototype {
-                    found, idx := get_global_index(vm, "Function");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Function");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.symbol_prototype {
-                    found, idx := get_global_index(vm, "Symbol");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Symbol");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.bigint_prototype {
-                    found, idx := get_global_index(vm, "BigInt");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "BigInt");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.regexp_prototype {
-                    found, idx := get_global_index(vm, "RegExp");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "RegExp");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.date_prototype {
-                    found, idx := get_global_index(vm, "Date");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "Date");
+                    if found return true, target_realm.globals[index];
                 } else if current == vm.array_buffer_prototype {
-                    found, idx := get_global_index(vm, "ArrayBuffer");
-                    if found return true, target_realm.globals[idx];
+                    found, index := get_global_index(vm, "ArrayBuffer");
+                    if found return true, target_realm.globals[index];
                 }
             }
 
@@ -138,13 +138,13 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
                 target  := current.fields[offset_t];
 
                 if handler.type == .OBJECT {
-                    found_get, get_val := lookup_property(vm, handler.object, "get");
-                    if found_get && (get_val.type == .FUNCTION || get_val.type == .NATIVE_FUNCTION) {
-                        target_arg   := target;
-                        prop_arg     := Value.{ type = .STRING, s = name };
-                        receiver_arg := Value.{ type = .OBJECT, object = object };
-                        res := call_value(vm, handler, get_val, .[target_arg, prop_arg, receiver_arg]);
-                        return true, res;
+                    found_get, get_value := lookup_property(vm, handler.object, "get");
+                    if found_get && (get_value.type == .FUNCTION || get_value.type == .NATIVE_FUNCTION) {
+                        target_argument   := target;
+                        property_argument := Value.{ type = .STRING, s = name };
+                        receiver_argument := Value.{ type = .OBJECT, object = object };
+                        result := call_value(vm, handler, get_value, .[target_argument, property_argument, receiver_argument]);
+                        return true, result;
                     }
                 }
 
@@ -172,16 +172,16 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
             target  := object.fields[offset_t];
 
             if handler.type == .OBJECT || handler.type == .ARRAY || handler.type == .FUNCTION || handler.type == .NATIVE_FUNCTION {
-                found_trap, trap_val := lookup_property(vm, handler.object, "has");
+                found_trap, trap_value := lookup_property(vm, handler.object, "has");
                 if vm.has_exception return false;
 
-                if found_trap && (trap_val.type == .FUNCTION || trap_val.type == .NATIVE_FUNCTION) {
-                    target_arg   := target;
-                    prop_arg     := Value.{ type = .STRING, s = name };
-                    res := call_value(vm, handler, trap_val, .[target_arg, prop_arg]);
+                if found_trap && (trap_value.type == .FUNCTION || trap_value.type == .NATIVE_FUNCTION) {
+                    target_argument   := target;
+                    property_argument := Value.{ type = .STRING, s = name };
+                    result := call_value(vm, handler, trap_value, .[target_argument, property_argument]);
                     if vm.has_exception return false;
-                    return is_truthy(res);
-                } else if found_trap && trap_val.type != .UNDEFINED && trap_val.type != .NULL {
+                    return is_truthy(result);
+                } else if found_trap && trap_value.type != .UNDEFINED && trap_value.type != .NULL {
                     throw_exception(vm, "TypeError: Proxy has trap is not callable");
                     return false;
                 }
@@ -194,9 +194,9 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     }
 
     if object.kind == .GLOBAL_PROXY {
-        found_global, global_idx := get_global_index(vm, name);
+        found_global, global_index := get_global_index(vm, name);
         target_realm := ifx object.realm then object.realm else vm.current_realm;
-        if found_global && target_realm.globals[global_idx].type != .EMPTY return true;
+        if found_global && target_realm.globals[global_index].type != .EMPTY return true;
     }
 
     is_all_digits := name.count > 0 && name[0] >= "0" && name[0] <= "9";
@@ -306,22 +306,22 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     }
 
     if name == "length" && object.kind == .ARRAY {
-        len_val := value_to_number(value);
-        len := cast(int) len_val;
-        if len >= 0 && len <= 4294967295 && cast(float64) len == len_val {
+        length_value := value_to_number(value);
+        length := cast(int) length_value;
+        if length >= 0 && length <= 4294967295 && cast(float64) length == length_value {
             old_len_f := cast(float64) object.elements.count;
             if cast(float64) object.array_length > old_len_f {
                 old_len_f = cast(float64) object.array_length;
             }
             old_len := cast(int) old_len_f;
 
-            if len < old_len {
-                object.array_length = cast(u32) len;
-                if len < object.elements.count {
-                    object.elements.count = len;
+            if length < old_len {
+                object.array_length = cast(u32) length;
+                if length < object.elements.count {
+                    object.elements.count = length;
                 }
-            } else if len > old_len {
-                object.array_length = cast(u32) len;
+            } else if length > old_len {
+                object.array_length = cast(u32) length;
             }
             return;
         } else {
@@ -383,11 +383,11 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
             if current.shape {
                 offset, found := shape_lookup_property(current.shape, setter_name, -1);
                 if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
-                    setter_val := current.fields[offset];
-                    if setter_val.type == .FUNCTION || setter_val.type == .NATIVE_FUNCTION {
-                        this_val := Value.{ type = .OBJECT, object = object };
-                        call_args: [1] Value = .[ value ];
-                        call_value(vm, this_val, setter_val, call_args);
+                    setter_value := current.fields[offset];
+                    if setter_value.type == .FUNCTION || setter_value.type == .NATIVE_FUNCTION {
+                        this_value := Value.{ type = .OBJECT, object = object };
+                        call_arguments: [1] Value = .[ value ];
+                        call_value(vm, this_value, setter_value, call_arguments);
                         return;
                     }
                 }
@@ -413,26 +413,26 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     write_barrier(vm, object, value);
 }
 
-add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, func: Native_Function) {
+add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: Native_Function) {
     value := Value.{
         type            = .NATIVE_FUNCTION,
-        native_function = func,
+        native_function = function,
     };
 
     set_object_property(vm, prototype, name, value);
 }
 
-add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, func: Native_Function) {
+add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function) {
     value := Value.{
         type            = .NATIVE_FUNCTION,
-        native_function = func,
+        native_function = function,
     };
 
     set_object_property(vm, object, name, value);
 }
 
-add_static_property :: (vm: *Vm, object: *Gc_Object, name: string, val: Value) {
-    set_object_property(vm, object, name, val);
+add_static_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value) {
+    set_object_property(vm, object, name, value);
 }
 
 transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *Shape, int {
@@ -505,27 +505,27 @@ shape_lookup_property :: inline (shape: *Shape, property_name: string, imm: int 
     return -1, false;
 }
 
-get_symbol_string_key :: (symbol_val: *Value) -> string {
+get_symbol_string_key :: (symbol_value: *Value) -> string {
     desc := "";
-    if symbol_val.symbol_object && symbol_val.symbol_object.primitive_value.type == .STRING {
-        desc = symbol_val.symbol_object.primitive_value.s;
+    if symbol_value.symbol_object && symbol_value.symbol_object.primitive_value.type == .STRING {
+        desc = symbol_value.symbol_object.primitive_value.s;
     }
     return tprint("@@%", desc);
 }
 
-is_constructor :: (vm: *Vm, val: Value) -> bool {
-    if val.type == .FUNCTION {
-        if !val.function.function return false;
-        flags := val.function.function.flags;
+is_constructor :: (vm: *Vm, value: Value) -> bool {
+    if value.type == .FUNCTION {
+        if !value.function.function return false;
+        flags := value.function.function.flags;
         if (flags & .ASYNC) || (flags & .ARROW) || (flags & .GENERATOR) return false;
         return true;
     }
-    if val.type == .NATIVE_FUNCTION {
-        if val.object && val.object.is_not_constructor return false;
+    if value.type == .NATIVE_FUNCTION {
+        if value.object && value.object.is_not_constructor return false;
         return true;
     }
-    if val.type == .OBJECT && val.object {
-        if val.object.kind == .PROXY return true;
+    if value.type == .OBJECT && value.object {
+        if value.object.kind == .PROXY return true;
     }
     return false;
 }

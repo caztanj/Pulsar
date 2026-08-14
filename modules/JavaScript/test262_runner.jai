@@ -1,12 +1,12 @@
 main :: () {
     print("\n--- Pulsar Test262 Runner ---\n\n");
 
-    assert_js, assert_success := read_entire_file("modules/JavaScript/test262/harness/assert.js", log_errors = false);
-    defer free(assert_js);
-    sta_js, sta_success       := read_entire_file("modules/JavaScript/test262/harness/sta.js", log_errors = false);
-    defer free(sta_js);
-    done_js, done_success     := read_entire_file("modules/JavaScript/test262/harness/doneprintHandle.js", log_errors = false);
-    defer free(done_js);
+    assert_javascript, assert_success := read_entire_file("modules/JavaScript/test262/harness/assert.js", log_errors = false);
+    defer free(assert_javascript);
+    sta_javascript, sta_success       := read_entire_file("modules/JavaScript/test262/harness/sta.js", log_errors = false);
+    defer free(sta_javascript);
+    done_javascript, done_success     := read_entire_file("modules/JavaScript/test262/harness/doneprintHandle.js", log_errors = false);
+    defer free(done_javascript);
 
     if !assert_success || !sta_success || !done_success {
         print("Error: The test262 submodule is not checked out.\n");
@@ -14,17 +14,17 @@ main :: () {
         exit(1);
     }
 
-    harness_code_global = tprint("%\n%\n%\nvar $262 = { createRealm: function() { var r = new Realm(); return { global: r.import('globalThis') }; }, detachArrayBuffer: __detachArrayBuffer__ };\n", assert_js, sta_js, done_js);
+    harness_code_global = tprint("%\n%\n%\nvar $262 = { createRealm: function() { var r = new Realm(); return { global: r.import('globalThis') }; }, detachArrayBuffer: __detachArrayBuffer__ };\n", assert_javascript, sta_javascript, done_javascript);
 
     print("Starting test execution...\n");
 
-    args := get_command_line_arguments();
-    defer array_free(args);
-    for i: 1..args.count-1 {
-        if args[i] == "--full" {
+    arguments := get_command_line_arguments();
+    defer array_free(arguments);
+    for i: 1..arguments.count-1 {
+        if arguments[i] == "--full" {
             full_run = true;
         } else {
-            filter_global = args[i];
+            filter_global = arguments[i];
             print("Using filter: %\n", filter_global);
         }
     }
@@ -133,8 +133,8 @@ run_test :: (full_name: string, short_name: string) {
             start := includes_index + 11;
             end := find_index_from_left(header, "]", start);
             if end > start {
-                includes_str := slice(header, start, end - start);
-                includes := split(includes_str, ",");
+                includes_string_raw := slice(header, start, end - start);
+                includes := split(includes_string_raw, ",");
                 defer array_free(includes);
                 for includes {
                     include_file := trim(it);
@@ -178,16 +178,16 @@ run_test :: (full_name: string, short_name: string) {
             if !full_run write_entire_file("debug_test262.js", full_code);
 
             name := "Error";
-            msg := "";
+            message := "";
             if vm.exception.type == .OBJECT && vm.exception.object {
-                found_name, name_val := lookup_property(vm, vm.exception.object, "name");
-                found_msg, msg_val := lookup_property(vm, vm.exception.object, "message");
-                if found_name && name_val.type == .STRING then name = name_val.s;
-                if found_msg && msg_val.type == .STRING then msg = msg_val.s;
+                found_name, name_value := lookup_property(vm, vm.exception.object, "name");
+                found_msg, message_value := lookup_property(vm, vm.exception.object, "message");
+                if found_name && name_value.type == .STRING then name = name_value.s;
+                if found_msg && message_value.type == .STRING then message = message_value.s;
             } else if vm.exception.type == .STRING {
-                msg = vm.exception.s;
+                message = vm.exception.s;
             }
-            print("Uncaught exception: %: %\n", name, msg);
+            print("Uncaught exception: %: %\n", name, message);
             print("\n");
 
             if vm.has_stack_trace {

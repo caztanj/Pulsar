@@ -375,23 +375,23 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     if !(loaded_function.flags & .ARROW) {
                         if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
-                            proto_obj := allocate_object(vm);
-                            found_proto, proto_val := lookup_property(vm, vm.async_generator_function_prototype, "prototype");
-                            if found_proto && proto_val.type == .OBJECT {
-                                proto_obj.prototype = proto_val.object;
+                            prototype_object := allocate_object(vm);
+                            found_prototype, prototype_value := lookup_property(vm, vm.async_generator_function_prototype, "prototype");
+                            if found_prototype && prototype_value.type == .OBJECT {
+                                prototype_object.prototype = prototype_value.object;
                             } else {
-                                proto_obj.prototype = vm.object_prototype;
+                                prototype_object.prototype = vm.object_prototype;
                             }
-                            set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = proto_obj });
+                            set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
                         } else if loaded_function.flags & .GENERATOR {
-                            proto_obj := allocate_object(vm);
-                            found_proto, proto_val := lookup_property(vm, vm.generator_function_prototype, "prototype");
-                            if found_proto && proto_val.type == .OBJECT {
-                                proto_obj.prototype = proto_val.object;
+                            prototype_object := allocate_object(vm);
+                            found_prototype, prototype_value := lookup_property(vm, vm.generator_function_prototype, "prototype");
+                            if found_prototype && prototype_value.type == .OBJECT {
+                                prototype_object.prototype = prototype_value.object;
                             } else {
-                                proto_obj.prototype = vm.object_prototype;
+                                prototype_object.prototype = vm.object_prototype;
                             }
-                            set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = proto_obj });
+                            set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
                         } else if !(loaded_function.flags & .ASYNC) {
                             prototype_object           := allocate_object(vm);
                             prototype_object.prototype  = vm.object_prototype;
@@ -478,7 +478,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                 case .CALL;
                     callee          := *registers_data[instruction.arg1];
-                    this_val        := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
+                    call_this_value := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
                     arguments_count := instruction.imm & 0xFFFF;
 
                     first_argument_register := instruction.imm >> 16;
@@ -509,7 +509,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                         function             = callee.function.function;
                         call_final_arguments = final_arguments;
-                        this_value           = this_val;
+                        this_value           = call_this_value;
                         parent_env           = callee.function.environment;
                         generator            = null;
 
@@ -519,7 +519,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     else {
                         vm.current_function = function;
                         vm.current_pc       = pc_pointer;
-                        registers_data[instruction.dest] = call_value(vm, this_val, callee.*, final_arguments, false);
+                        registers_data[instruction.dest] = call_value(vm, call_this_value, callee.*, final_arguments, false);
                         constants_data                   = vm.program.constants.data;
                         globals_data                     = vm.current_realm.globals.data;
                     }
@@ -530,7 +530,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                 case .NEW_CALL;
                     callee          := registers_data[instruction.arg1];
-                    this_val        := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
+                    call_this_value := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
                     arguments_count := instruction.imm & 0xFFFF;
 
                     first_argument_register := instruction.imm >> 16;
@@ -541,7 +541,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     vm.current_function = function;
                     vm.current_pc       = pc_pointer;
-                    registers_data[instruction.dest] = call_value(vm, this_val, callee, final_arguments, true);
+                    registers_data[instruction.dest] = call_value(vm, call_this_value, callee, final_arguments, true);
                     constants_data                   = vm.program.constants.data;
                     globals_data                     = vm.current_realm.globals.data;
 

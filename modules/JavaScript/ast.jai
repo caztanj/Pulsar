@@ -60,7 +60,7 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
     }
 
     if token.type == .IDENTIFIER {
-        old_idx := parser.current;
+        old_index := parser.current;
         advance(parser);
         skip_whitespace_and_comments(parser);
         if peek(parser).text == ":" {
@@ -73,7 +73,7 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             node.body = parse_statement(parser);
             return xx node;
         }
-        parser.current = old_idx;
+        parser.current = old_index;
 
         if token.text == "let" || token.text == "const" || token.text == "var" {
             return parse_variable_declaration(parser);
@@ -2493,11 +2493,11 @@ unescape_string :: (s: string) -> string {
                 case #char "/";  append(*builder, "/");
                 case #char "x";
                     if i + 2 < s.count {
-                        h1 := hex_val(s[i+1]);
-                        h2 := hex_val(s[i+2]);
-                        if h1 >= 0 && h2 >= 0 {
-                            byte_val := cast(u8) ((h1 << 4) | h2);
-                            append(*builder, byte_val);
+                        hex_digit_1 := hex_value(s[i+1]);
+                        hex_digit_2 := hex_value(s[i+2]);
+                        if hex_digit_1 >= 0 && hex_digit_2 >= 0 {
+                            byte_value := cast(u8) ((hex_digit_1 << 4) | hex_digit_2);
+                            append(*builder, byte_value);
                             i += 2;
                         } else {
                             append(*builder, c);
@@ -2507,29 +2507,29 @@ unescape_string :: (s: string) -> string {
                     }
                 case #char "u";
                     if i + 5 < s.count && s[i+1] == #char "{" {
-                        end_idx := i + 2;
-                        cp_val: u32 = 0;
+                        end_index := i + 2;
+                        code_point_value: u32 = 0;
                         valid := true;
-                        while end_idx < s.count && s[end_idx] != #char "}" {
-                            hv := hex_val(s[end_idx]);
-                            if hv < 0 { valid = false; break; }
-                            cp_val = (cp_val << 4) | cast(u32) hv;
-                            end_idx += 1;
+                        while end_index < s.count && s[end_index] != #char "}" {
+                            hex_char_value := hex_value(s[end_index]);
+                            if hex_char_value < 0 { valid = false; break; }
+                            code_point_value = (code_point_value << 4) | cast(u32) hex_char_value;
+                            end_index += 1;
                         }
-                        if valid && end_idx < s.count && s[end_idx] == #char "}" {
-                            append_utf8_cp_builder(*builder, cp_val);
-                            i = end_idx;
+                        if valid && end_index < s.count && s[end_index] == #char "}" {
+                            append_utf8_cp_builder(*builder, code_point_value);
+                            i = end_index;
                         } else {
                             append(*builder, c);
                         }
                     } else if i + 4 < s.count {
-                        h1 := hex_val(s[i+1]);
-                        h2 := hex_val(s[i+2]);
-                        h3 := hex_val(s[i+3]);
-                        h4 := hex_val(s[i+4]);
-                        if h1 >= 0 && h2 >= 0 && h3 >= 0 && h4 >= 0 {
-                            cp_val := cast(u32) ((h1 << 12) | (h2 << 8) | (h3 << 4) | h4);
-                            append_utf8_cp_builder(*builder, cp_val);
+                        hex_digit_1 := hex_value(s[i+1]);
+                        hex_digit_2 := hex_value(s[i+2]);
+                        hex_digit_3 := hex_value(s[i+3]);
+                        hex_digit_4 := hex_value(s[i+4]);
+                        if hex_digit_1 >= 0 && hex_digit_2 >= 0 && hex_digit_3 >= 0 && hex_digit_4 >= 0 {
+                            code_point_value := cast(u32) ((hex_digit_1 << 12) | (hex_digit_2 << 8) | (hex_digit_3 << 4) | hex_digit_4);
+                            append_utf8_cp_builder(*builder, code_point_value);
                             i += 4;
                         } else {
                             append(*builder, c);
@@ -2551,7 +2551,7 @@ unescape_string :: (s: string) -> string {
 
 #scope_file
 
-hex_val :: (c: u8) -> int {
+hex_value :: (c: u8) -> int {
     if c >= #char "0" && c <= #char "9" return c - #char "0";
     if c >= #char "a" && c <= #char "f" return c - #char "a" + 10;
     if c >= #char "A" && c <= #char "F" return c - #char "A" + 10;

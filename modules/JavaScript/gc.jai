@@ -10,23 +10,23 @@ init_gc :: (gc: *Gc) {
 }
 
 allocate_environment :: inline (vm: *Vm) -> *Environment {
-    env: *Environment;
+    environment: *Environment;
 
     if vm.gc.environment_pool {
-        env                    = vm.gc.environment_pool;
-        vm.gc.environment_pool = env.next;
-        env.values.count       = 0;
+        environment            = vm.gc.environment_pool;
+        vm.gc.environment_pool = environment.next;
+        environment.values.count = 0;
     } else {
-        env = New(Environment);
+        environment = New(Environment);
     }
 
-    env.marked      = false;
-    env.is_captured = false;
-    env.parent      = null;
-    env.next        = null;
-    env.previous    = null;
+    environment.marked      = false;
+    environment.is_captured = false;
+    environment.parent      = null;
+    environment.next        = null;
+    environment.previous    = null;
 
-    return env;
+    return environment;
 }
 
 
@@ -157,15 +157,15 @@ mark_object :: (vm: *Vm, object: *Gc_Object, visited_environments: *Table(*Envir
     }
 }
 
-mark_environment :: (vm: *Vm, env: *Environment, visited_environments: *Table(*Environment, bool)) {
-    if !env       return;
-    if env.marked return;
+mark_environment :: (vm: *Vm, environment: *Environment, visited_environments: *Table(*Environment, bool)) {
+    if !environment       return;
+    if environment.marked return;
 
-    env.marked = true;
+    environment.marked = true;
 
-    for env.values mark_value(vm, it, visited_environments);
+    for environment.values mark_value(vm, it, visited_environments);
 
-    mark_environment(vm, env.parent, visited_environments);
+    mark_environment(vm, environment.parent, visited_environments);
 }
 
 mark_value :: (vm: *Vm, value: Value, visited_environments: *Table(*Environment, bool), $is_minor: bool = false) {

@@ -51,11 +51,11 @@ get_global :: (vm: *Vm, name: string) -> Value {
     return vm.current_realm.globals[index];
 }
 
-set_global :: (vm: *Vm, name: string, val: Value) {
+set_global :: (vm: *Vm, name: string, value: Value) {
     found, index := get_global_index(vm, name);
     if !found return;
 
-    vm.current_realm.globals[index] = val;
+    vm.current_realm.globals[index] = value;
 }
 
 create_realm :: (vm: *Vm) -> *Realm {
@@ -72,9 +72,9 @@ create_realm :: (vm: *Vm) -> *Realm {
 }
 
 switch_realm :: (vm: *Vm, realm: *Realm) -> *Realm {
-    old := vm.current_realm;
+    old_realm := vm.current_realm;
     vm.current_realm = realm;
-    return old;
+    return old_realm;
 }
 
 Permission :: enum_flags {
