@@ -115,7 +115,7 @@ message :: (p: *Metaprogram_Plugin, message: *Message) {
         h := body.header;
         assert(h != null);
 
-        if h.procedure_flags & (h.procedure_flags.POLYMORPHIC | .COMPILER_GENERATED | .COMPILE_TIME_ONLY | .QUICK | .TYPE_ONLY | .MACRO) continue;  // @Incomplete: Need maybe we want a user-generated compile_time flag; that would be different than this, which is to detect #compiler.
+        if h.procedure_flags & (h.procedure_flags.POLYMORPHIC | .COMPILER_GENERATED | .COMPILE_TIME_ONLY | .QUICK | .TYPE_ONLY | .MACRO | .C_CALL | .SYNTACTICALLY_MARKED_AS_NO_CONTEXT | .ELSEWHERE | .NO_CALL) continue;
 
         is_entry_point := (h.procedure_flags & .ENTRY_POINT) != 0;
 
@@ -123,11 +123,7 @@ message :: (p: *Metaprogram_Plugin, message: *Message) {
         use_guarded_macro := false;
 
         type := cast(*Type_Info_Procedure) h.type;
-        if type.procedure_flags & .HAS_NO_CONTEXT {
-            // We could use the unguarded version of Automatic_Zone here.
-            // But that is currently just an alias for Automatic_Zone_Guarded, which uses the context.
-            // So we can’t profile #c_call or #no_context functions atm.
-            // :AutomaticZoneAlwaysGuarded
+        if type && (type.procedure_flags & .HAS_NO_CONTEXT) {
             continue;
         }
 
@@ -147,19 +143,18 @@ message :: (p: *Metaprogram_Plugin, message: *Message) {
             if import.module_type == .PRELOAD continue;
             if import.module_type == .RUNTIME_SUPPORT continue;
 
+            if file && (contains(file.fully_pathed_filename, "Uniform") || contains(file.fully_pathed_filename, "Http_Server")) continue;
+
             if import.module_type != .MAIN_PROGRAM {
                 if !my.instrument_modules continue;
 
-                if import.module_name == "Pool" {
-                    continue; // Do not instrument this stuff, as runtime.jai needs to call it before we are initialized. We have our own version instead.
-                }
+                use_guarded_macro = true;
 
-                if import.module_name == "Thread" {
-                    use_guarded_macro = true;
+                if import.module_name == "Pool" || import.module_name == "Flat_Pool" || import.module_name == "Uniform" {
+                    continue; // Do not instrument this stuff
                 }
 
                 if import.module_name == "Basic" {
-                    use_guarded_macro = true;
                     if contains(file.fully_pathed_filename, "Memory_Debugger") continue;
                     if contains(file.fully_pathed_filename, "Temporary_Storage") continue;
                     if h.name == "temporary_allocator_proc" continue; // This causes a circular dependency if we instrument it, as we need this for our Pool stuff. Or not??
