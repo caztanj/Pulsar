@@ -2353,6 +2353,7 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_uri(vm);
     init_vm_finalization_registry(vm);
     init_vm_weak_ref(vm);
+    init_vm_temporal(vm);
 }
 
 init_vm_core :: (vm: *Vm) {
