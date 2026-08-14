@@ -2235,7 +2235,7 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
     return .{};
 }
 
-add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = null, prototype_slot: **Gc_Object = null, length: float64 = 1.0, prototype_parent: *Gc_Object = null) -> object: *Gc_Object, prototype_object: *Gc_Object {
+add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = null, prototype_slot: **Gc_Object = null, length: float64 = 1.0, prototype_parent: *Gc_Object = null, has_prototype: bool = true) -> object: *Gc_Object, prototype_object: *Gc_Object {
     found, index := get_global_index(vm, name);
     if !found return null, null;
 
@@ -2257,21 +2257,23 @@ add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = 
     }
 
     prototype: *Gc_Object;
-    if prototype_slot && prototype_slot.* {
-        prototype = prototype_slot.*;
-    } else {
-        prototype           = allocate_object(vm);
-        prototype.prototype = parent_prototype;
-        if prototype_slot prototype_slot.* = prototype;
+    if has_prototype {
+        if prototype_slot && prototype_slot.* {
+            prototype = prototype_slot.*;
+        } else {
+            prototype           = allocate_object(vm);
+            prototype.prototype = parent_prototype;
+            if prototype_slot prototype_slot.* = prototype;
+        }
+
+        prototype_value := Value.{
+            type   = .OBJECT,
+            object = prototype,
+        };
+
+        add_static_property(vm, object,    "prototype",   prototype_value);
+        add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
     }
-
-    prototype_value := Value.{
-        type   = .OBJECT,
-        object = prototype,
-    };
-
-    add_static_property(vm, object,    "prototype",   prototype_value);
-    add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
 
     set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
     set_object_property(vm, object, "name",   .{ type = .STRING, s      = name });

@@ -6,7 +6,7 @@ init_vm_uri :: (vm: *Vm) {
 }
 
 init_global_uri_function :: (vm: *Vm, name: string, function: Native_Function) {
-    object, prototype := add_global_object(vm, name, function, length = 1.0);
+    object, prototype := add_global_object(vm, name, function, length = 1.0, has_prototype = false);
     if !object return;
     object.is_not_constructor = true;
 }

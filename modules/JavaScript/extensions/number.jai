@@ -34,10 +34,10 @@ init_vm_number :: (vm: *Vm) {
         vm.current_realm.globals[nan_index].number = not_a_number_value;
     }
 
-    add_global_object(vm, "parseInt",   number_parse_int,   length = 2.0);
-    add_global_object(vm, "parseFloat", number_parse_float, length = 1.0);
-    add_global_object(vm, "isNaN",      number_is_nan_static, length = 1.0);
-    add_global_object(vm, "isFinite",   number_is_finite,   length = 1.0);
+    add_global_object(vm, "parseInt",   number_parse_int,   length = 2.0, has_prototype = false);
+    add_global_object(vm, "parseFloat", number_parse_float, length = 1.0, has_prototype = false);
+    add_global_object(vm, "isNaN",      number_is_nan_static, length = 1.0, has_prototype = false);
+    add_global_object(vm, "isFinite",   number_is_finite,   length = 1.0, has_prototype = false);
 }
 
 number_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
