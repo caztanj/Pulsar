@@ -37,7 +37,21 @@ main :: () {
     }
 
     test_dir := "modules/JavaScript/test262/test";
-    visit_files(test_dir, true, null, visitor, visit_files=true, visit_directories=true);
+    if filter_global.count > 0 {
+        candidate := tprint("%/%", test_dir, filter_global);
+        if file_exists(candidate) || is_directory(candidate) {
+            test_dir = candidate;
+        } else if file_exists(filter_global) || is_directory(filter_global) {
+            test_dir = filter_global;
+        }
+    }
+
+    if is_directory(test_dir) {
+        visit_files(test_dir, true, null, visitor, visit_files=true, visit_directories=true);
+    } else if file_exists(test_dir) {
+        test_file := Test_File.{ copy_string(test_dir), copy_string(path_filename(test_dir)) };
+        array_add(*test_files, test_file);
+    }
 
     for file: test_files {
         test_success := run_test(file.full_name, file.short_name);

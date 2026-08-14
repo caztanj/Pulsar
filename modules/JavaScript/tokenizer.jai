@@ -449,10 +449,10 @@ report_tokenization_error :: (code: string, pointer: *u8, line: int, column: int
     return builder_to_string(*builder);
 }
 
-is_punctuation :: (c: u8) -> bool {
-    return c == "(" || c == ")" || c == "{" || c == "}" ||
-           c == "[" || c == "]" || c == ";" || c == "," ||
-           c == "." || c == ":" || c == "?";
+is_punctuation :: (c: u8) -> bool #expand {
+    return c == #char "(" || c == #char ")" || c == #char "{" || c == #char "}" ||
+           c == #char "[" || c == #char "]" || c == #char ";" || c == #char "," ||
+           c == #char "." || c == #char ":" || c == #char "?";
 }
 
 Brace_Type :: enum {

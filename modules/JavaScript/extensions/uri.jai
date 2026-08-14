@@ -11,13 +11,16 @@ init_global_uri_function :: (vm: *Vm, name: string, function: Native_Function) {
     object.is_not_constructor = true;
 }
 
+is_reserved_uri_char :: (c: u8) -> bool #expand {
+    return c == #char ";" || c == #char "/" || c == #char "?" || c == #char ":" || c == #char "@" || c == #char "&" || c == #char "=" || c == #char "+" || c == #char "$" || c == #char "," || c == #char "#";
+}
+
 uri_decode_uri :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if is_new {
         throw_exception(vm, "TypeError: decodeURI is not a constructor");
         return .{};
     }
-    reserved_set := ";/?:@&=+$,#";
-    return decode_uri_common(vm, arguments, reserved_set, false);
+    return decode_uri_common(vm, arguments, false);
 }
 
 uri_decode_uri_component :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -25,7 +28,7 @@ uri_decode_uri_component :: (vm: *Vm, this: Value, arguments: [] Value, is_new: 
         throw_exception(vm, "TypeError: decodeURIComponent is not a constructor");
         return .{};
     }
-    return decode_uri_common(vm, arguments, "", true);
+    return decode_uri_common(vm, arguments, true);
 }
 
 uri_encode_uri :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -64,20 +67,20 @@ append_utf8_cp :: (builder: *String_Builder, cp: u32) {
 
 #scope_file
 
-hex_digit_val :: (c: u8) -> int {
+hex_digit_val :: (c: u8) -> int #expand {
     if c >= #char "0" && c <= #char "9" return c - #char "0";
     if c >= #char "A" && c <= #char "F" return c - #char "A" + 10;
     if c >= #char "a" && c <= #char "f" return c - #char "a" + 10;
     return -1;
 }
 
-to_hex_digit :: (v: int) -> u8 {
+to_hex_digit :: (v: int) -> u8 #expand {
     if v >= 0 && v <= 9 return cast(u8) (#char "0" + v);
     if v >= 10 && v <= 15 return cast(u8) (#char "A" + (v - 10));
     return #char "0";
 }
 
-decode_uri_common :: (vm: *Vm, arguments: [] Value, reserved_set: string, is_component: bool) -> Value {
+decode_uri_common :: (vm: *Vm, arguments: [] Value, is_component: bool) -> Value {
     if arguments.count == 0 return .{ type = .STRING, s = "undefined" };
 
     uri_str := abstract_to_string(vm, arguments[0]);
@@ -114,7 +117,7 @@ decode_uri_common :: (vm: *Vm, arguments: [] Value, reserved_set: string, is_com
 
         if (b1 & 0x80) == 0 {
             ch := cast(u8) b1;
-            if !is_component && find_index_from_left(reserved_set, ch) >= 0 {
+            if !is_component && is_reserved_uri_char(ch) {
                 append(*builder, uri_str[i-3]);
                 append(*builder, uri_str[i-2]);
                 append(*builder, uri_str[i-1]);
