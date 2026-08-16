@@ -714,12 +714,64 @@ node_contains_await :: (node: *Ast_Node) -> bool {
     return false;
 }
 
+node_contains_yield :: (node: *Ast_Node) -> bool {
+    if !node return false;
+    if node.kind == .YIELD_EXPRESSION return true;
+
+    if node.kind == .ASSIGNMENT_EXPRESSION {
+        assign := cast(*Ast_Assignment_Expression) node;
+        return node_contains_yield(assign.left) || node_contains_yield(assign.right);
+    }
+    if node.kind == .BINARY_EXPRESSION {
+        bin := cast(*Ast_Binary_Expression) node;
+        return node_contains_yield(bin.left) || node_contains_yield(bin.right);
+    }
+    if node.kind == .UNARY_EXPRESSION {
+        un := cast(*Ast_Unary_Expression) node;
+        return node_contains_yield(un.right);
+    }
+    if node.kind == .AWAIT_EXPRESSION {
+        yield_expr := cast(*Ast_Yield_Expression) node;
+        return node_contains_yield(yield_expr.argument);
+    }
+    if node.kind == .CALL_EXPRESSION {
+        call_expr := cast(*Ast_Call_Expression) node;
+        if node_contains_yield(call_expr.callee) return true;
+        for call_expr.arguments if node_contains_yield(it) return true;
+    }
+    if node.kind == .SPREAD_ELEMENT {
+        spread := cast(*Ast_Spread_Element) node;
+        return node_contains_yield(spread.argument);
+    }
+    if node.kind == .ARRAY_LITERAL {
+        arr := cast(*Ast_Array_Literal) node;
+        for arr.elements if node_contains_yield(it) return true;
+    }
+    if node.kind == .OBJECT_LITERAL {
+        obj := cast(*Ast_Object_Literal) node;
+        for obj.properties {
+            if node_contains_yield(it.key_expr) || node_contains_yield(it.value) return true;
+        }
+    }
+    return false;
+}
+
 validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node, is_async: bool = false, is_generator: bool = false) {
     if is_async {
         for p: parameters {
             if node_contains_await(p) {
                 tok := Token.{ line = p.line, column = p.column, text = "await" };
                 report_parse_error(parser, tok, "SyntaxError: await expression not allowed in function parameters");
+                return;
+            }
+        }
+    }
+
+    if is_generator {
+        for p: parameters {
+            if node_contains_yield(p) {
+                tok := Token.{ line = p.line, column = p.column, text = "yield" };
+                report_parse_error(parser, tok, "SyntaxError: yield expression not allowed in function parameters");
                 return;
             }
         }
