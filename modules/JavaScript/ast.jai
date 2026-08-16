@@ -88,8 +88,7 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             next := peek(parser);
 
             if next.type == .IDENTIFIER && next.text == "function" {
-                func := parse_function_declaration(parser);
-                func.is_async = true;
+                func := parse_function_declaration(parser, is_async = true);
 
                 return xx func;
             }
@@ -588,9 +587,10 @@ parse_variable_declaration :: (parser: *Parser) -> *Ast_Node {
     return xx variable_declaration;
 }
 
-parse_function_declaration :: (parser: *Parser) -> *Ast_Function_Declaration {
+parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Declaration {
     function_declaration := new_node(parser, Ast_Function_Declaration);
     function_declaration.kind = .FUNCTION_DECLARATION;
+    function_declaration.is_async = is_async;
 
     consume(parser, .IDENTIFIER);
 
@@ -637,7 +637,19 @@ parse_function_declaration :: (parser: *Parser) -> *Ast_Function_Declaration {
                 parameter_token := consume(parser, .IDENTIFIER);
                 parameter := create_identifier(parameter_token);
 
-                array_add(*function_declaration.parameters, xx parameter);
+                skip_whitespace_and_comments(parser);
+                if match(parser, "=") {
+                    skip_whitespace_and_comments(parser);
+                    initializer := parse_assignment(parser);
+                    assign := new_node(parser, Ast_Assignment_Expression);
+                    assign.kind = .ASSIGNMENT_EXPRESSION;
+                    assign.left = xx parameter;
+                    assign.right = initializer;
+                    assign.op = "=";
+                    array_add(*function_declaration.parameters, xx assign);
+                } else {
+                    array_add(*function_declaration.parameters, xx parameter);
+                }
             }
 
             skip_whitespace_and_comments(parser);
@@ -655,12 +667,64 @@ parse_function_declaration :: (parser: *Parser) -> *Ast_Function_Declaration {
     skip_whitespace_and_comments(parser);
 
     function_declaration.body = parse_block_statement(parser);
-    validate_function_parameters(parser, function_declaration.parameters, xx function_declaration.body);
+    validate_function_parameters(parser, function_declaration.parameters, xx function_declaration.body, function_declaration.is_async, function_declaration.is_generator);
 
     return function_declaration;
 }
 
-validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node) {
+node_contains_await :: (node: *Ast_Node) -> bool {
+    if !node return false;
+    if node.kind == .AWAIT_EXPRESSION return true;
+
+    if node.kind == .ASSIGNMENT_EXPRESSION {
+        assign := cast(*Ast_Assignment_Expression) node;
+        return node_contains_await(assign.left) || node_contains_await(assign.right);
+    }
+    if node.kind == .BINARY_EXPRESSION {
+        bin := cast(*Ast_Binary_Expression) node;
+        return node_contains_await(bin.left) || node_contains_await(bin.right);
+    }
+    if node.kind == .UNARY_EXPRESSION {
+        un := cast(*Ast_Unary_Expression) node;
+        return node_contains_await(un.right);
+    }
+    if node.kind == .YIELD_EXPRESSION {
+        yield_expr := cast(*Ast_Yield_Expression) node;
+        return node_contains_await(yield_expr.argument);
+    }
+    if node.kind == .CALL_EXPRESSION {
+        call_expr := cast(*Ast_Call_Expression) node;
+        if node_contains_await(call_expr.callee) return true;
+        for call_expr.arguments if node_contains_await(it) return true;
+    }
+    if node.kind == .SPREAD_ELEMENT {
+        spread := cast(*Ast_Spread_Element) node;
+        return node_contains_await(spread.argument);
+    }
+    if node.kind == .ARRAY_LITERAL {
+        arr := cast(*Ast_Array_Literal) node;
+        for arr.elements if node_contains_await(it) return true;
+    }
+    if node.kind == .OBJECT_LITERAL {
+        obj := cast(*Ast_Object_Literal) node;
+        for obj.properties {
+            if node_contains_await(it.key_expr) || node_contains_await(it.value) return true;
+        }
+    }
+    return false;
+}
+
+validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node, is_async: bool = false, is_generator: bool = false) {
+    if is_async {
+        for p: parameters {
+            if node_contains_await(p) {
+                tok := Token.{ line = p.line, column = p.column, text = "await" };
+                report_parse_error(parser, tok, "SyntaxError: await expression not allowed in function parameters");
+                return;
+            }
+        }
+    }
+
     if !body return;
 
     is_strict := false;
@@ -1166,8 +1230,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
             next := peek(parser);
 
             if next.type == .IDENTIFIER && next.text == "function" {
-                func := parse_function_expression(parser);
-                func.is_async = true;
+                func := parse_function_expression(parser, is_async = true);
 
                 return xx func;
             } else if next.type == .IDENTIFIER || (next.type == .PUNCTUATION && next.text == "(") {
@@ -1756,9 +1819,10 @@ parse_template_literal :: (parser: *Parser) -> *Ast_Template_Literal {
     return node;
 }
 
-parse_function_expression :: (parser: *Parser) -> *Ast_Function_Expression {
+parse_function_expression :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Expression {
     node := new_node(parser, Ast_Function_Expression);
     node.kind = .FUNCTION_EXPRESSION;
+    node.is_async = is_async;
 
     consume(parser, .IDENTIFIER);
 
@@ -1802,7 +1866,19 @@ parse_function_expression :: (parser: *Parser) -> *Ast_Function_Expression {
                 parameter_token := consume(parser, .IDENTIFIER);
                 parameter := create_identifier(parameter_token);
 
-                array_add(*node.parameters, xx parameter);
+                skip_whitespace_and_comments(parser);
+                if match(parser, "=") {
+                    skip_whitespace_and_comments(parser);
+                    initializer := parse_assignment(parser);
+                    assign := new_node(parser, Ast_Assignment_Expression);
+                    assign.kind = .ASSIGNMENT_EXPRESSION;
+                    assign.left = xx parameter;
+                    assign.right = initializer;
+                    assign.op = "=";
+                    array_add(*node.parameters, xx assign);
+                } else {
+                    array_add(*node.parameters, xx parameter);
+                }
             }
 
             skip_whitespace_and_comments(parser);
@@ -1819,7 +1895,7 @@ parse_function_expression :: (parser: *Parser) -> *Ast_Function_Expression {
     skip_whitespace_and_comments(parser);
 
     node.body = parse_block_statement(parser);
-    validate_function_parameters(parser, node.parameters, xx node.body);
+    validate_function_parameters(parser, node.parameters, xx node.body, node.is_async, node.is_generator);
 
     return node;
 }

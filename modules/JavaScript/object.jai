@@ -444,6 +444,8 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
         return current_shape, 0;
     }
 
+    push_allocator(context.default_allocator);
+
     new_shape := New(Shape);
 
     array_add(*vm.shapes, new_shape);

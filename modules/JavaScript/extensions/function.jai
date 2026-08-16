@@ -141,6 +141,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
             }
         }
         params_str = builder_to_string(*builder);
+        defer free(params_str);
     }
 
     if arguments.count > 0 {

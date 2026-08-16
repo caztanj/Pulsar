@@ -2799,7 +2799,11 @@ allocate_string :: (vm: *Vm, s: string) -> string {
         collect_garbage_major(vm);
     }
 
-    result := copy_string(s);
+    result: string;
+    {
+        push_allocator(context.default_allocator);
+        result = copy_string(s);
+    }
     table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
 
     return result;
@@ -2810,7 +2814,11 @@ allocate_string_from_builder :: (vm: *Vm, builder: *String_Builder) -> string {
         collect_garbage_major(vm);
     }
 
-    result := builder_to_string(builder);
+    result: string;
+    {
+        push_allocator(context.default_allocator);
+        result = builder_to_string(builder);
+    }
     if !result return "";
 
     table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
@@ -3310,6 +3318,17 @@ promise_reject_inner :: (vm: *Vm, promise_value: Value, reason: Value) {
             promise_object.promise_result = reason;
 
             write_barrier(vm, promise_object, reason);
+
+            for promise_object.promise_then_callbacks {
+                task := Microtask.{
+                    callback = it,
+                    arg      = reason,
+                };
+
+                array_add(*vm.microtask_queue, task);
+            }
+
+            array_reset(*promise_object.promise_then_callbacks);
         }
     }
 }

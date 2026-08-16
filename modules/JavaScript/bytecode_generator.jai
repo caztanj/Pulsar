@@ -1037,6 +1037,15 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                     array_add(*nested_generator.function_scope.is_const, false);
 
                     bytecode_function.flags |= .REST_PARAMETER;
+                } else if it.kind == .ASSIGNMENT_EXPRESSION {
+                    assign_expr := cast(*Ast_Assignment_Expression) it;
+                    if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
+                        identifier := cast(*Ast_Identifier) assign_expr.left;
+                        array_add(*nested_generator.locals, identifier.name);
+                        array_add(*nested_generator.function_scope.variables, identifier.name);
+                        array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
+                        array_add(*nested_generator.function_scope.is_const, false);
+                    }
                 } else {
                     identifier := cast(*Ast_Identifier) it;
                     array_add(*nested_generator.locals, identifier.name);
@@ -1050,6 +1059,11 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             for function_declaration.parameters {
                 if it.kind == .IDENTIFIER {
                     if (cast(*Ast_Identifier) it).name == "arguments" has_arguments_param = true;
+                } else if it.kind == .ASSIGNMENT_EXPRESSION {
+                    assign_expr := cast(*Ast_Assignment_Expression) it;
+                    if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
+                        if (cast(*Ast_Identifier) assign_expr.left).name == "arguments" has_arguments_param = true;
+                    }
                 } else if it.kind == .SPREAD_ELEMENT {
                     if (cast(*Ast_Identifier) (cast(*Ast_Spread_Element) it).argument).name == "arguments" has_arguments_param = true;
                 }
@@ -3309,6 +3323,15 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
             array_add(*nested_generator.function_scope.is_const, false);
 
             bytecode_function.flags |= .REST_PARAMETER;
+        } else if it.kind == .ASSIGNMENT_EXPRESSION {
+            assign_expr := cast(*Ast_Assignment_Expression) it;
+            if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
+                identifier := cast(*Ast_Identifier) assign_expr.left;
+                array_add(*nested_generator.locals, identifier.name);
+                array_add(*nested_generator.function_scope.variables, identifier.name);
+                array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
+                array_add(*nested_generator.function_scope.is_const, false);
+            }
         } else {
             identifier := cast(*Ast_Identifier) it;
             array_add(*nested_generator.locals, identifier.name);
@@ -3321,6 +3344,11 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
     for function_expression.parameters {
         if it.kind == .IDENTIFIER {
             if (cast(*Ast_Identifier) it).name == "arguments" has_arguments_param = true;
+        } else if it.kind == .ASSIGNMENT_EXPRESSION {
+            assign_expr := cast(*Ast_Assignment_Expression) it;
+            if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
+                if (cast(*Ast_Identifier) assign_expr.left).name == "arguments" has_arguments_param = true;
+            }
         } else if it.kind == .SPREAD_ELEMENT {
             if (cast(*Ast_Identifier) (cast(*Ast_Spread_Element) it).argument).name == "arguments" has_arguments_param = true;
         }
@@ -3400,6 +3428,15 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
             array_add(*nested_generator.function_scope.is_const, false);
 
             bytecode_function.flags |= .REST_PARAMETER;
+        } else if it.kind == .ASSIGNMENT_EXPRESSION {
+            assign_expr := cast(*Ast_Assignment_Expression) it;
+            if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
+                identifier := cast(*Ast_Identifier) assign_expr.left;
+                array_add(*nested_generator.locals, identifier.name);
+                array_add(*nested_generator.function_scope.variables, identifier.name);
+                array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
+                array_add(*nested_generator.function_scope.is_const, false);
+            }
         } else {
             identifier := cast(*Ast_Identifier) it;
             array_add(*nested_generator.locals, identifier.name);

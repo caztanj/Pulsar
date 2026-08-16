@@ -64,34 +64,75 @@ promise_resolve :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     return .{};
 }
 
-promise_then :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .OBJECT && this.object.kind == .PROMISE {
-        promise_object := this.object;
+promise_reaction_job :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 4 {
+        result_promise := this.object.fields[0];
+        on_fulfilled   := this.object.fields[1];
+        on_rejected    := this.object.fields[2];
+        parent_promise := this.object.fields[3];
 
-        if promise_object.promise_status == .FULFILLED {
-            if arguments.count > 0 && (arguments[0].type == .FUNCTION || arguments[0].type == .NATIVE_FUNCTION) {
-                task := Microtask.{
-                    callback = arguments[0],
-                    arg      = promise_object.promise_result,
-                };
+        arg := ifx arguments.count > 0 arguments[0] else Value.{};
 
-                array_add(*vm.microtask_queue, task);
-            }
-        } else if promise_object.promise_status == .REJECTED {
-            if arguments.count > 1 && (arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION) {
-                task := Microtask.{
-                    callback = arguments[1],
-                    arg      = promise_object.promise_result,
-                };
+        is_rejected := false;
+        if parent_promise.type == .OBJECT && parent_promise.object.kind == .PROMISE {
+            is_rejected = (parent_promise.object.promise_status == .REJECTED);
+        }
 
-                array_add(*vm.microtask_queue, task);
+        handler := ifx is_rejected on_rejected else on_fulfilled;
+
+        if handler.type == .FUNCTION || handler.type == .NATIVE_FUNCTION {
+            res := call_value(vm, .{}, handler, .[arg]);
+            if vm.has_exception {
+                exc := vm.exception;
+                vm.has_exception = false;
+                promise_reject_inner(vm, result_promise, exc);
+            } else {
+                promise_resolve_inner(vm, result_promise, res);
             }
         } else {
-            if arguments.count > 0 && (arguments[0].type == .FUNCTION || arguments[0].type == .NATIVE_FUNCTION) {
-                array_add(*promise_object.promise_then_callbacks, arguments[0]);
+            if is_rejected {
+                promise_reject_inner(vm, result_promise, arg);
+            } else {
+                promise_resolve_inner(vm, result_promise, arg);
             }
         }
     }
+    return .{};
+}
 
-    return this;
+promise_then :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .OBJECT || this.object.kind != .PROMISE {
+        return .{};
+    }
+
+    promise_object := this.object;
+
+    result_promise := promise_constructor(vm, .{}, .[], true);
+
+    on_fulfilled := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
+    on_rejected  := ifx arguments.count > 1 arguments[1] else Value.{ type = .UNDEFINED };
+
+    reaction_object := allocate_object(vm);
+    array_add(*reaction_object.fields, result_promise);
+    array_add(*reaction_object.fields, on_fulfilled);
+    array_add(*reaction_object.fields, on_rejected);
+    array_add(*reaction_object.fields, this);
+
+    reaction_val := Value.{
+        type            = .NATIVE_FUNCTION,
+        native_function = promise_reaction_job,
+        object          = reaction_object,
+    };
+
+    if promise_object.promise_status == .FULFILLED || promise_object.promise_status == .REJECTED {
+        task := Microtask.{
+            callback = reaction_val,
+            arg      = promise_object.promise_result,
+        };
+        array_add(*vm.microtask_queue, task);
+    } else {
+        array_add(*promise_object.promise_then_callbacks, reaction_val);
+    }
+
+    return result_promise;
 }

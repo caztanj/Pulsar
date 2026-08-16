@@ -65,6 +65,7 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.shape                        = vm.root_shape;
         object.primitive_value              = .{};
     } else {
+        push_allocator(context.default_allocator);
         object       = New(Gc_Object);
         object.realm = vm.current_realm;
         object.shape = vm.root_shape;
