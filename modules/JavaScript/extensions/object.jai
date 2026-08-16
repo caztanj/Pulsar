@@ -494,6 +494,10 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
         }
         if object.kind == .GLOBAL_PROXY {
             enumerable = false; // Built-ins are non-enumerable on global object
+            if name == "Infinity" || name == "NaN" || name == "undefined" {
+                writable = false;
+                configurable = false;
+            }
         }
 
         if ((object.kind == .ARRAY || is_typed_array(object.kind)) && name == "length") || ((target_value.type == .FUNCTION || target_value.type == .NATIVE_FUNCTION) && name == "prototype") {
