@@ -756,7 +756,75 @@ node_contains_yield :: (node: *Ast_Node) -> bool {
     return false;
 }
 
+is_reserved_word :: (name: string) -> bool {
+    if name == {
+        case "null";       return true;
+        case "true";       return true;
+        case "false";      return true;
+        case "break";      return true;
+        case "case";       return true;
+        case "catch";      return true;
+        case "class";      return true;
+        case "const";      return true;
+        case "continue";   return true;
+        case "debugger";   return true;
+        case "default";    return true;
+        case "delete";     return true;
+        case "do";         return true;
+        case "else";       return true;
+        case "export";     return true;
+        case "extends";    return true;
+        case "finally";    return true;
+        case "for";        return true;
+        case "function";   return true;
+        case "if";         return true;
+        case "import";     return true;
+        case "in";         return true;
+        case "instanceof"; return true;
+        case "new";        return true;
+        case "return";     return true;
+        case "super";      return true;
+        case "switch";     return true;
+        case "this";       return true;
+        case "throw";      return true;
+        case "try";        return true;
+        case "typeof";     return true;
+        case "var";        return true;
+        case "void";       return true;
+        case "while";      return true;
+        case "with";       return true;
+        case "yield";      return true;
+        case "await";      return true;
+    }
+    return false;
+}
+
 validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node, is_async: bool = false, is_generator: bool = false) {
+    for p: parameters {
+        if !p continue;
+        param_name := "";
+
+        if p.kind == .IDENTIFIER {
+            param_name = (cast(*Ast_Identifier) p).name;
+        } else if p.kind == .SPREAD_ELEMENT {
+            spread := cast(*Ast_Spread_Element) p;
+            if spread.argument && spread.argument.kind == .IDENTIFIER {
+                param_name = (cast(*Ast_Identifier) spread.argument).name;
+            }
+        } else if p.kind == .ASSIGNMENT_EXPRESSION {
+            assign_pat := cast(*Ast_Assignment_Expression) p;
+            if assign_pat.left && assign_pat.left.kind == .IDENTIFIER {
+                param_name = (cast(*Ast_Identifier) assign_pat.left).name;
+            }
+        }
+
+        if param_name.count > 0 && is_reserved_word(param_name) {
+            tok := Token.{ line = p.line, column = p.column, text = param_name };
+            report_parse_error(parser, tok, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", param_name));
+            return;
+        }
+    }
+
     if is_async {
         for p: parameters {
             if node_contains_await(p) {
