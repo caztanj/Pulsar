@@ -123,6 +123,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
     body_str := "";
     params_str := "";
+    defer if params_str.count > 0 free(params_str);
 
     param_count := 0;
     if arguments.count > 1 {
@@ -141,7 +142,6 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
             }
         }
         params_str = builder_to_string(*builder);
-        defer free(params_str);
     }
 
     if arguments.count > 0 {
