@@ -4114,6 +4114,36 @@ emit_unary_expression_helper :: (generator: *Bytecode_Generator, unary_expressio
         return register;
     }
 
+    if unary_expression.op == "typeof" {
+        right: u16 = 0;
+        if unary_expression.right.kind == .IDENTIFIER {
+            identifier := cast(*Ast_Identifier) unary_expression.right;
+            location := resolve_variable(generator, identifier.name);
+            if location.type == .GLOBAL || location.type == .NOT_FOUND {
+                global_index := ifx location.type == .GLOBAL then location.index else add_global(generator, identifier.name, is_declared = false);
+                right = allocate_register(generator, -1);
+                load_inst := Instruction.{
+                    op_code = .LOAD_GLOBAL_SAFE,
+                    dest    = right,
+                    imm     = cast(s32) global_index,
+                };
+                emit_instruction(generator, load_inst);
+            } else {
+                right = emit_expression(generator, unary_expression.right);
+            }
+        } else {
+            right = emit_expression(generator, unary_expression.right);
+        }
+
+        instruction := Instruction.{
+            op_code = .TYPEOF,
+            dest    = register,
+            arg1    = right,
+        };
+        emit_instruction(generator, instruction);
+        return register;
+    }
+
     right := emit_expression(generator, unary_expression.right);
 
     instruction := Instruction.{
@@ -4123,25 +4153,6 @@ emit_unary_expression_helper :: (generator: *Bytecode_Generator, unary_expressio
 
     if unary_expression.op == "!" {
         instruction.op_code = .LOGICAL_NOT;
-    } else if unary_expression.op == "typeof" {
-        if unary_expression.right.kind == .IDENTIFIER {
-            identifier := cast(*Ast_Identifier) unary_expression.right;
-            location := resolve_variable(generator, identifier.name);
-            if location.type == .GLOBAL || location.type == .NOT_FOUND {
-                global_index := ifx location.type == .GLOBAL then location.index else add_global(generator, identifier.name, is_declared = false);
-                instruction.op_code = .TYPEOF;
-                load_inst := Instruction.{
-                    op_code = .LOAD_GLOBAL_SAFE,
-                    dest    = right,
-                    imm     = cast(s32) global_index,
-                };
-                emit_instruction(generator, load_inst);
-            } else {
-                instruction.op_code = .TYPEOF;
-            }
-        } else {
-            instruction.op_code = .TYPEOF;
-        }
     } else if unary_expression.op == "-" {
         instruction.op_code = .UNARY_MINUS;
     } else if unary_expression.op == "+" {
