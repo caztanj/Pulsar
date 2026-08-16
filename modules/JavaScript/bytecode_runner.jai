@@ -743,6 +743,21 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     registers_data[instruction.dest].boolean = success;
                     last_value = registers_data[instruction.dest];
 
+                case .DELETE_GLOBAL;
+                    name := vm.program.globals[instruction.imm];
+                    success := true;
+                    if name == "undefined" || name == "NaN" || name == "Infinity" {
+                        success = false;
+                    } else {
+                        found, index := get_global_index(vm, name);
+                        if found {
+                            vm.current_realm.globals[index] = .{ type = .EMPTY };
+                        }
+                    }
+                    registers_data[instruction.dest].type = .BOOLEAN;
+                    registers_data[instruction.dest].boolean = success;
+                    last_value = registers_data[instruction.dest];
+
                 case .NEW_ARRAY;
                     object           := allocate_object(vm);
                     object.kind       = .ARRAY;

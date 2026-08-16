@@ -141,6 +141,7 @@ print :: (program: *Bytecode_Program) {
                 case .SUB_LOCAL_LOCAL;    print(" SUB_LOCAL_LOCAL    dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .JUMP_IF_LOCAL_LESS_THAN_CONST; print(" JUMP_IF_LOCAL_LESS_THAN_CONST r%, imm: %, %", instruction.arg1, instruction.imm, instruction.dest);
                 case .DELETE_PROPERTY;    print(" DELETE_PROPERTY r%[r%] -> r%", instruction.arg1, instruction.arg2, instruction.dest);
+                case .DELETE_GLOBAL;      print(" DELETE_GLOBAL global[%] -> r%", instruction.imm, instruction.dest);
                 case .ARRAY_SLICE;        print(" ARRAY_SLICE        dest: R%, arg1: R%, imm: % (start)", instruction.dest, instruction.arg1, instruction.imm);
                 case .ARRAY_PUSH;         print(" ARRAY_PUSH         arg1: R%, arg2: R%", instruction.arg1, instruction.arg2);
                 case .OBJECT_SPREAD;      print(" OBJECT_SPREAD      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
@@ -2986,6 +2987,7 @@ Op_Code :: enum u8 {
     DEC_LOCAL;
     JUMP_IF_LOCAL_LESS_THAN_CONST;
     DELETE_PROPERTY;
+    DELETE_GLOBAL;
     UNARY_PLUS;
     TO_STRING;
     COMPUTED_SET_GETTER;
@@ -4081,6 +4083,28 @@ emit_unary_expression_helper :: (generator: *Bytecode_Generator, unary_expressio
                     op_code = .DELETE_PROPERTY,
                     dest    = register,
                     arg1    = object_register,
+                    imm     = cast(s32) index,
+                };
+                emit_instruction(generator, instruction);
+            }
+        } else if unary_expression.right.kind == .IDENTIFIER {
+            identifier := cast(*Ast_Identifier) unary_expression.right;
+            location := resolve_variable(generator, identifier.name);
+            if location.type == .GLOBAL || location.type == .NOT_FOUND {
+                global_index := ifx location.type == .GLOBAL then location.index else add_global(generator, identifier.name, is_declared = false);
+                instruction := Instruction.{
+                    op_code = .DELETE_GLOBAL,
+                    dest    = register,
+                    imm     = cast(s32) global_index,
+                };
+                emit_instruction(generator, instruction);
+            } else {
+                index := generator.program.constants.count;
+                array_add(*generator.program.constants, .{ type = .BOOLEAN, boolean = false });
+
+                instruction := Instruction.{
+                    op_code = .LOAD_CONST,
+                    dest    = register,
                     imm     = cast(s32) index,
                 };
                 emit_instruction(generator, instruction);
