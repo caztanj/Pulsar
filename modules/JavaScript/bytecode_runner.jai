@@ -278,8 +278,16 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     last_value                       = registers_data[instruction.dest];
 
                 case .STORE_GLOBAL;
-                    vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
-                    last_value                                 = vm.current_realm.globals[instruction.imm];
+                    global_name := vm.program.globals[instruction.imm];
+                    if global_name == "NaN" || global_name == "undefined" || global_name == "Infinity" {
+                        is_strict := (function.flags & .IS_STRICT) != 0;
+                        if is_strict {
+                            throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", global_name));
+                        }
+                    } else {
+                        vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
+                        last_value                                 = vm.current_realm.globals[instruction.imm];
+                    }
 
                 case .LOAD_LOCAL;
                     registers_data[instruction.dest] = registers_data[instruction.imm];
