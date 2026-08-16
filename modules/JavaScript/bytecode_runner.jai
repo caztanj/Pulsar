@@ -2296,6 +2296,8 @@ add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = 
 
         add_static_property(vm, object,    "prototype",   prototype_value);
         add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
+    } else {
+        object.is_not_constructor = true;
     }
 
     set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
@@ -2340,6 +2342,15 @@ get_or_add_global_index :: (vm: *Vm, name: string) -> int {
 }
 
 init_common_vm_globals :: (vm: *Vm) {
+    if !vm.object_prototype {
+        vm.object_prototype = allocate_object(vm);
+        vm.object_prototype.prototype = null;
+    }
+    if !vm.function_prototype {
+        vm.function_prototype = allocate_object(vm);
+        vm.function_prototype.prototype = vm.object_prototype;
+    }
+
     init_vm_object(vm);
     init_vm_function(vm);
     init_vm_core(vm);

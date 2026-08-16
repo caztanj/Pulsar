@@ -416,18 +416,30 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
 }
 
 add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: Native_Function) {
+    fn_obj := allocate_object(vm);
+    fn_obj.prototype = vm.function_prototype;
+    fn_obj.is_not_constructor = true;
+    set_object_property(vm, fn_obj, "name", .{ type = .STRING, s = name });
+
     value := Value.{
         type            = .NATIVE_FUNCTION,
         native_function = function,
+        object          = fn_obj,
     };
 
     set_object_property(vm, prototype, name, value);
 }
 
 add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function) {
+    fn_obj := allocate_object(vm);
+    fn_obj.prototype = vm.function_prototype;
+    fn_obj.is_not_constructor = true;
+    set_object_property(vm, fn_obj, "name", .{ type = .STRING, s = name });
+
     value := Value.{
         type            = .NATIVE_FUNCTION,
         native_function = function,
+        object          = fn_obj,
     };
 
     set_object_property(vm, object, name, value);

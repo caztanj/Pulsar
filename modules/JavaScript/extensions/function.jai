@@ -2,7 +2,9 @@ init_vm_function :: (vm: *Vm) {
     if !vm.function_prototype {
         vm.function_prototype = allocate_object(vm);
         vm.function_prototype.prototype = vm.object_prototype;
+    }
 
+    if !vm.async_function_prototype {
         set_object_property(vm, vm.function_prototype, "length", Value.{ type = .NUMBER, number = 0.0 });
         set_object_property(vm, vm.function_prototype, "name", Value.{ type = .STRING, s = "" });
 
