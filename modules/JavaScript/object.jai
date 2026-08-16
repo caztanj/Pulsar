@@ -299,6 +299,8 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     }
 
     if object.kind == .GLOBAL_PROXY {
+        if name == "Infinity" || name == "NaN" || name == "undefined" return;
+
         index := get_or_add_global_index(vm, name);
         target_realm := ifx object.realm then object.realm else vm.current_realm;
         target_realm.globals[index] = value;
