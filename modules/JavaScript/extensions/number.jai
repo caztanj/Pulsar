@@ -36,8 +36,31 @@ init_vm_number :: (vm: *Vm) {
 
     add_global_object(vm, "parseInt",   number_parse_int,   length = 2.0, has_prototype = false);
     add_global_object(vm, "parseFloat", number_parse_float, length = 1.0, has_prototype = false);
-    add_global_object(vm, "isNaN",      number_is_nan_static, length = 1.0, has_prototype = false);
-    add_global_object(vm, "isFinite",   number_is_finite,   length = 1.0, has_prototype = false);
+    add_global_object(vm, "isNaN",      global_is_nan,       length = 1.0, has_prototype = false);
+    add_global_object(vm, "isFinite",   global_is_finite,    length = 1.0, has_prototype = false);
+}
+
+global_is_finite :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
+
+    num := abstract_to_number(vm, arguments[0]);
+    if vm.has_exception return .{};
+
+    is_finite := num != positive_infinity_value && num != negative_infinity_value && num == num;
+
+    return .{ type = .BOOLEAN, boolean = is_finite };
+}
+
+global_is_nan :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count == 0 return .{ type = .BOOLEAN, boolean = true };
+
+    num := abstract_to_number(vm, arguments[0]);
+    if vm.has_exception return .{};
+
+    u := (cast(*u64) *num).*;
+    is_nan_value := (u & 0x7FF0000000000000) == 0x7FF0000000000000 && (u & 0x000FFFFFFFFFFFFF) != 0;
+
+    return .{ type = .BOOLEAN, boolean = is_nan_value };
 }
 
 number_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

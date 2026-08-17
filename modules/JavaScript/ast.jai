@@ -3213,6 +3213,8 @@ Ast_Super_Expression :: struct {
 parse_js_number_literal :: (text: string) -> float64 {
     s := trim(text);
     if !s return 0.0;
+    if s == "Infinity" || s == "+Infinity" return positive_infinity_value;
+    if s == "-Infinity" return negative_infinity_value;
 
     if starts_with(s, "0x") || starts_with(s, "0X") {
         val: u64 = 0;
@@ -3252,5 +3254,7 @@ parse_js_number_literal :: (text: string) -> float64 {
         return cast(float64) val;
     }
 
-    return string_to_float64(s);
+    res, success, rem := string_to_float64(s);
+    if !success || trim(rem).count > 0 return not_a_number_value;
+    return res;
 }
