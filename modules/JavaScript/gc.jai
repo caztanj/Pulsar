@@ -67,6 +67,7 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.viewed_array_buffer          = null;
         object.viewed_byte_offset           = 0;
         object.viewed_fixed_length          = -1;
+        object.array_length                 = 0;
     } else {
         push_allocator(context.default_allocator);
         object       = New(Gc_Object);
@@ -577,6 +578,7 @@ Gc_Object :: struct {
     viewed_array_buffer: *Gc_Object;
     viewed_byte_offset:  int;
     viewed_fixed_length: int = -1;
+    array_length:        u32;
 }
 
 Gc :: struct {

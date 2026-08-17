@@ -54,7 +54,8 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
         } else {
             if name == "length" {
                 if current.kind == .ARRAY {
-                    return true, .{ type = .NUMBER, number = cast(float64) current.elements.count };
+                    len := cast(float64) max(cast(u32) current.elements.count, current.array_length);
+                    return true, .{ type = .NUMBER, number = len };
                 }
                 if is_typed_array(current.kind) return true, .{ type = .NUMBER, number = cast(float64) get_typed_array_length(current) };
             }
@@ -269,6 +270,14 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         parsed, success := parse_int(*name_copy);
 
         if success {
+            if object.kind == .ARRAY {
+                if parsed >= 0 && parsed < 4294967295 {
+                    if cast(u32) (parsed + 1) > object.array_length {
+                        object.array_length = cast(u32) (parsed + 1);
+                    }
+                }
+            }
+
             if is_typed_array(object.kind) {
                 len := get_typed_array_length(object);
                 if parsed >= 0 && parsed < len {
@@ -300,12 +309,11 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
 
     if name == "length" && object.kind == .ARRAY {
         length_value := value_to_number(value);
-        length := cast(int) length_value;
-        if length >= 0 && length <= 1048576 && cast(float64) length == length_value {
+        length := cast(s64) length_value;
+        if length >= 0 && length <= 4294967295 && cast(float64) length == length_value {
+            object.array_length = cast(u32) length;
             if length < object.elements.count {
-                object.elements.count = length;
-            } else if length > object.elements.count {
-                while object.elements.count < length array_add(*object.elements, .{});
+                object.elements.count = cast(int) length;
             }
             return;
         } else {
