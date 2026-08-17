@@ -64,9 +64,13 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.realm                        = vm.current_realm;
         object.shape                        = vm.root_shape;
         object.primitive_value              = .{};
+        object.viewed_array_buffer          = null;
+        object.viewed_byte_offset           = 0;
+        object.viewed_fixed_length          = -1;
     } else {
         push_allocator(context.default_allocator);
         object       = New(Gc_Object);
+        object.viewed_fixed_length = -1;
         object.realm = vm.current_realm;
         object.shape = vm.root_shape;
     }
@@ -548,8 +552,6 @@ Gc_Object :: struct {
     realm: *Realm;
 
     union {
-        array_length: u32;
-
         primitive_value: Value;
 
         map_entries: [..] Value;
@@ -573,6 +575,8 @@ Gc_Object :: struct {
     };
 
     viewed_array_buffer: *Gc_Object;
+    viewed_byte_offset:  int;
+    viewed_fixed_length: int = -1;
 }
 
 Gc :: struct {

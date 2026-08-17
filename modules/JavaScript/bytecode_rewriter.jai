@@ -10,12 +10,20 @@ optimize_function_bytecode :: (function: *Bytecode_Function) {
 }
 
 remove_dead_instructions :: (function: *Bytecode_Function) {
-    i := 0;
+    if function.instructions.count == 0 return;
 
-    removed_indices: [..] int;
-    removed_indices.allocator = temp;
+    old_count := function.instructions.count;
+    old_to_new: [] int;
+    {
+        push_allocator(temp);
+        old_to_new = NewArray(old_count + 1, int);
+    }
 
-    while i < function.instructions.count {
+    new_instructions: [..] Instruction;
+    new_instructions.allocator = function.instructions.allocator;
+    array_reserve(*new_instructions, old_count);
+
+    for i: 0..old_count - 1 {
         instruction := *function.instructions[i];
 
         should_remove :=  instruction.op_code == .MOVE        && instruction.dest == instruction.arg1;
@@ -24,40 +32,34 @@ remove_dead_instructions :: (function: *Bytecode_Function) {
         should_remove ||= instruction.op_code == .JUMP        && instruction.imm == i + 1;
 
         if should_remove {
-            array_add(*removed_indices, i);
-            array_ordered_remove_by_index(*function.instructions, i);
-
-            continue;
+            old_to_new[i] = new_instructions.count;
+        } else {
+            old_to_new[i] = new_instructions.count;
+            array_add(*new_instructions, instruction.*);
         }
-
-        i += 1;
     }
+    old_to_new[old_count] = new_instructions.count;
 
-    if removed_indices.count > 0 {
-        for * function.instructions {
-            is_jump :=  it.op_code == .JUMP;
-            is_jump ||= it.op_code == .JUMP_IF_FALSE;
-            is_jump ||= it.op_code == .JUMP_IF_TRUE;
-            is_jump ||= it.op_code == .JUMP_IF_NOT_NULLISH;
-            is_jump ||= it.op_code == .JUMP_IF_LESS_THAN;
-            is_jump ||= it.op_code == .JUMP_IF_LOCAL_LESS_THAN_CONST;
-            is_jump ||= it.op_code == .ITERATOR_NEXT;
-            is_jump ||= it.op_code == .TRY_CONTEXT;
+    for * new_instructions {
+        is_jump :=  it.op_code == .JUMP;
+        is_jump ||= it.op_code == .JUMP_IF_FALSE;
+        is_jump ||= it.op_code == .JUMP_IF_TRUE;
+        is_jump ||= it.op_code == .JUMP_IF_NOT_NULLISH;
+        is_jump ||= it.op_code == .JUMP_IF_LESS_THAN;
+        is_jump ||= it.op_code == .JUMP_IF_LOCAL_LESS_THAN_CONST;
+        is_jump ||= it.op_code == .ITERATOR_NEXT;
+        is_jump ||= it.op_code == .TRY_CONTEXT;
 
-            if is_jump {
-                old_target := it.imm;
-                new_target := old_target;
-
-                for removed_indices {
-                    if it < old_target {
-                        new_target -= 1;
-                    }
-                }
-
-                it.imm = new_target;
+        if is_jump {
+            old_target := it.imm;
+            if old_target >= 0 && old_target <= old_count {
+                it.imm = cast(s32) old_to_new[old_target];
             }
         }
     }
+
+    array_free(function.instructions);
+    function.instructions = new_instructions;
 }
 
 jump_threading :: (function: *Bytecode_Function) {

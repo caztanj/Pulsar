@@ -21,7 +21,8 @@ main :: () {
         return;
     }
 
-    harness_code_global = tprint("%\n%\n%\nvar $262 = { createRealm: function() { var r = new Realm(); return { global: r.import('globalThis') }; }, detachArrayBuffer: __detachArrayBuffer__ };\n", assert_javascript, sta_javascript, done_javascript);
+    harness_code_global = sprint("%\n%\n%\nvar $262 = { createRealm: function() { var r = new Realm(); return { global: r.import('globalThis') }; }, detachArrayBuffer: __detachArrayBuffer__ };\n", assert_javascript, sta_javascript, done_javascript);
+    defer free(harness_code_global);
 
     print("Starting test execution...\n");
 
@@ -54,6 +55,7 @@ main :: () {
     }
 
     for file: test_files {
+        reset_temporary_storage();
         test_success := run_test(file.full_name, file.short_name);
         if !test_success && !full_run {
             exit_code = 1;
@@ -187,7 +189,6 @@ run_test :: (full_name: string, short_name: string) -> bool {
     defer free(includes_string);
     strict_prefix := ifx is_only_strict then "\"use strict\";\n" else "";
     full_code := tprint("%1%2\n%3\n%4\n", strict_prefix, harness_code_global, includes_string, test_code);
-
     print("RUN: %\n", full_name);
     vm := run(full_code, permissions = 0, silence_console_output = true);
     defer {

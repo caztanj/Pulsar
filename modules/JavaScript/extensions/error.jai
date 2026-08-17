@@ -188,6 +188,7 @@ aggregate_error_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_ne
     }
 
     list, success := iterable_to_list(vm, errors_argument);
+    defer array_free(list);
     if !success return .{};
 
     errors_array := allocate_object(vm);

@@ -30,6 +30,7 @@ run :: (code: string, optimize := true, permissions: Permission = 0, silence_con
     bytecode := generate_bytecode(ast);
     if bytecode.has_error {
         vm := New(Vm);
+        vm.program = bytecode;
         throw_exception(vm, Value.{ type = .STRING, s = allocate_string(vm, bytecode.error_message) });
         return vm;
     }

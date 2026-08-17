@@ -103,7 +103,7 @@ intl_supported_locales_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new:
                     }
 
                     if matcher_string != "lookup" && matcher_string != "best fit" {
-                        throw_exception(vm, sprint("RangeError: Invalid localeMatcher value %", matcher_string));
+                        throw_exception(vm, tprint("RangeError: Invalid localeMatcher value %", matcher_string));
                         return .{ type = .UNDEFINED };
                     }
                 }

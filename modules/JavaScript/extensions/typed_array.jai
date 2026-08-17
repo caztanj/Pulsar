@@ -87,12 +87,28 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
             buffer := cast(*u8) alloc(length * element_size);
             memset(buffer, 0, length * element_size);
             object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
-        } else if arg.type == .OBJECT && arg.object != null && arg.object.kind == .ARRAY_BUFFER {
+        } else if arg.type == .OBJECT && arg.object != null && (arg.object.kind == .ARRAY_BUFFER || arg.object.kind == .SHARED_ARRAY_BUFFER) {
             ab := arg.object;
-            byte_length := ab.primitive_value.s.count;
-            length = byte_length / element_size;
+            byte_offset := 0;
+            if arguments.count > 1 && arguments[1].type == .NUMBER {
+                byte_offset = cast(int) arguments[1].number;
+                if byte_offset < 0 byte_offset = 0;
+            }
+            has_explicit_length := false;
+            explicit_length := 0;
+            if arguments.count > 2 && arguments[2].type != .UNDEFINED {
+                has_explicit_length = true;
+                explicit_length = cast(int) value_to_number(arguments[2]);
+                if explicit_length < 0 explicit_length = 0;
+            }
             object.viewed_array_buffer = ab;
-            object.primitive_value = ab.primitive_value;
+            object.viewed_byte_offset = byte_offset;
+            if has_explicit_length {
+                object.viewed_fixed_length = explicit_length;
+            } else {
+                object.viewed_fixed_length = -1;
+            }
+            object.primitive_value = .{ type = .STRING, s = string.{ 0, null } };
         } else if arg.type == .ARRAY || (arg.type == .OBJECT && (arg.object.kind == .ARRAY || is_typed_array(arg.object.kind))) {
             if is_typed_array(arg.object.kind) {
                 length = get_typed_array_length(arg.object);

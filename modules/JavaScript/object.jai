@@ -44,20 +44,17 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
         if is_all_digits {
             if is_typed_array(current.kind) {
                 len := get_typed_array_length(current);
-                if parsed_index < len {
+                if parsed_index >= 0 && parsed_index < len {
                     return true, .{ type = .NUMBER, number = get_typed_array_element(current, parsed_index) };
                 }
+                return false, .{};
             } else if parsed_index < current.elements.count {
                 if current.elements[parsed_index].type != .EMPTY return true, current.elements[parsed_index];
             }
         } else {
             if name == "length" {
                 if current.kind == .ARRAY {
-                    len := cast(float64) current.elements.count;
-                    if cast(float64) current.array_length > len {
-                        len = cast(float64) current.array_length;
-                    }
-                    return true, .{ type = .NUMBER, number = len };
+                    return true, .{ type = .NUMBER, number = cast(float64) current.elements.count };
                 }
                 if is_typed_array(current.kind) return true, .{ type = .NUMBER, number = cast(float64) get_typed_array_length(current) };
             }
@@ -272,18 +269,12 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         parsed, success := parse_int(*name_copy);
 
         if success {
-            if object.kind == .ARRAY {
-                if parsed >= cast(int) object.array_length && parsed < 4294967295 {
-                    object.array_length = cast(u32) (parsed + 1);
-                }
-            }
-
             if is_typed_array(object.kind) {
                 len := get_typed_array_length(object);
                 if parsed >= 0 && parsed < len {
                     set_typed_array_element(object, parsed, value_to_number(value));
-                    return;
                 }
+                return;
             }
 
             if parsed >= 0 && parsed < 1048576 {
@@ -310,20 +301,11 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     if name == "length" && object.kind == .ARRAY {
         length_value := value_to_number(value);
         length := cast(int) length_value;
-        if length >= 0 && length <= 4294967295 && cast(float64) length == length_value {
-            old_len_f := cast(float64) object.elements.count;
-            if cast(float64) object.array_length > old_len_f {
-                old_len_f = cast(float64) object.array_length;
-            }
-            old_len := cast(int) old_len_f;
-
-            if length < old_len {
-                object.array_length = cast(u32) length;
-                if length < object.elements.count {
-                    object.elements.count = length;
-                }
-            } else if length > old_len {
-                object.array_length = cast(u32) length;
+        if length >= 0 && length <= 1048576 && cast(float64) length == length_value {
+            if length < object.elements.count {
+                object.elements.count = length;
+            } else if length > object.elements.count {
+                while object.elements.count < length array_add(*object.elements, .{});
             }
             return;
         } else {
@@ -415,11 +397,12 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     write_barrier(vm, object, value);
 }
 
-add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: Native_Function) {
+add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: Native_Function, length: float64 = 0.0) {
     fn_obj := allocate_object(vm);
     fn_obj.prototype = vm.function_prototype;
     fn_obj.is_not_constructor = true;
     set_object_property(vm, fn_obj, "name", .{ type = .STRING, s = name });
+    set_object_property(vm, fn_obj, "length", .{ type = .NUMBER, number = length });
 
     value := Value.{
         type            = .NATIVE_FUNCTION,
@@ -430,11 +413,12 @@ add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: 
     set_object_property(vm, prototype, name, value);
 }
 
-add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function) {
+add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function, length: float64 = 0.0) {
     fn_obj := allocate_object(vm);
     fn_obj.prototype = vm.function_prototype;
     fn_obj.is_not_constructor = true;
     set_object_property(vm, fn_obj, "name", .{ type = .STRING, s = name });
+    set_object_property(vm, fn_obj, "length", .{ type = .NUMBER, number = length });
 
     value := Value.{
         type            = .NATIVE_FUNCTION,
@@ -468,20 +452,17 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
 
     for current_shape.property_names {
         array_add(*new_shape.property_names, it);
+    }
+    array_add(*new_shape.property_names, property_name);
 
-        old_offset := table_find_pointer(*current_shape.property_offsets, it).*;
-
-        table_add(*new_shape.property_offsets, it, old_offset);
+    for new_shape.property_names {
+        table_set(*new_shape.property_offsets, it, it_index);
     }
 
     offset := current_shape.next_offset;
-
-    array_add(*new_shape.property_names, property_name);
-    table_add(*new_shape.property_offsets, property_name, offset);
-
     new_shape.next_offset = offset + 1;
 
-    table_add(*current_shape.transitions, property_name, new_shape);
+    table_set(*current_shape.transitions, property_name, new_shape);
 
     return new_shape, offset;
 }
@@ -526,7 +507,10 @@ get_symbol_string_key :: (symbol_value: *Value) -> string {
     if symbol_value.symbol_object && symbol_value.symbol_object.primitive_value.type == .STRING {
         desc = symbol_value.symbol_object.primitive_value.s;
     }
-    return tprint("@@%", desc);
+    if desc.count > 0 && starts_with(desc, "Symbol.") {
+        return tprint("@@%", desc);
+    }
+    return tprint("@@%_%", symbol_value.symbol_object, desc);
 }
 
 is_constructor :: (vm: *Vm, value: Value) -> bool {

@@ -28,7 +28,7 @@ test_promise :: () {
         code := #string JS
             let x = 0;
             let p = new Promise(function(resolve) { resolve(10); });
-            p.then(function(v) { x = x + v; }).then(function(v) { x = x + v; });
+            p.then(function(v) { x = x + v; return v; }).then(function(v) { x = x + v; });
         JS
 
         run_test(code);

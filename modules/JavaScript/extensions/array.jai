@@ -750,16 +750,22 @@ array_flat_map :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 }
 
 array_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    b: String_Builder;
-    b.allocator = temp;
-
-    for this.object.elements {
-        append(*b, value_to_string(vm, it));
-        if it_index != this.object.elements.count - 1 append(*b, ",");
+    if this.type == .UNDEFINED || this.type == .NULL {
+        throw_exception(vm, "TypeError: Cannot convert undefined or null to object");
+        return .{};
     }
 
-    s := builder_to_string(*b);
-    table_set(*vm.allocated_strings, s.data, .{ s = s, marked = false });
+    array_obj := this;
+    if this.type != .OBJECT && this.type != .ARRAY {
+        array_obj = object_constructor(vm, .{}, .[this], false);
+    }
 
-    return .{ type = .STRING, s = s };
+    if (array_obj.type == .OBJECT || array_obj.type == .ARRAY) && array_obj.object {
+        found, join_val := lookup_property(vm, array_obj.object, "join");
+        if found && (join_val.type == .FUNCTION || join_val.type == .NATIVE_FUNCTION) {
+            return call_value(vm, array_obj, join_val, .[]);
+        }
+    }
+
+    return object_to_string(vm, array_obj, .[], false);
 }

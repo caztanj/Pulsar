@@ -267,7 +267,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 case .LOAD_GLOBAL;
                     val := vm.current_realm.globals[instruction.imm];
                     if val.type == .EMPTY {
-                        throw_exception(vm, sprint("ReferenceError: % is not defined", vm.program.globals[instruction.imm]));
+                        throw_exception(vm, tprint("ReferenceError: % is not defined", vm.program.globals[instruction.imm]));
                     } else {
                         registers_data[instruction.dest] = val;
                         last_value                       = val;
@@ -1452,7 +1452,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         content, success := read_entire_file(source_path);
 
                         if !success {
-                            throw_exception(vm, sprint("Could not load module: %", source_path));
+                            throw_exception(vm, tprint("Could not load module: %", source_path));
                         } else {
                             defer free(content);
 
@@ -2168,6 +2168,48 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
                 if found && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) {
                     object.prototype = prototype_value.object;
                     write_barrier_object(vm, object, prototype_value.object);
+                }
+
+                proto_curr := object.prototype;
+                typed_kind := Gc_Object_Kind.PLAIN;
+                elem_size  := 1;
+                while proto_curr {
+                    if proto_curr == vm.uint8_array_prototype         { typed_kind = .UINT8_ARRAY; elem_size = 1; break; }
+                    if proto_curr == vm.int8_array_prototype          { typed_kind = .INT8_ARRAY; elem_size = 1; break; }
+                    if proto_curr == vm.uint8_clamped_array_prototype { typed_kind = .UINT8_CLAMPED_ARRAY; elem_size = 1; break; }
+                    if proto_curr == vm.uint16_array_prototype        { typed_kind = .UINT16_ARRAY; elem_size = 2; break; }
+                    if proto_curr == vm.int16_array_prototype         { typed_kind = .INT16_ARRAY; elem_size = 2; break; }
+                    if proto_curr == vm.uint32_array_prototype        { typed_kind = .UINT32_ARRAY; elem_size = 4; break; }
+                    if proto_curr == vm.int32_array_prototype         { typed_kind = .INT32_ARRAY; elem_size = 4; break; }
+                    if proto_curr == vm.float32_array_prototype       { typed_kind = .FLOAT32_ARRAY; elem_size = 4; break; }
+                    if proto_curr == vm.float64_array_prototype       { typed_kind = .FLOAT64_ARRAY; elem_size = 8; break; }
+                    proto_curr = proto_curr.prototype;
+                }
+
+                if typed_kind != .PLAIN {
+                    object.kind = typed_kind;
+                    if final_arguments.count > 0 {
+                        arg0 := final_arguments[0];
+                        if arg0.type == .OBJECT && arg0.object && (arg0.object.kind == .ARRAY_BUFFER || arg0.object.kind == .SHARED_ARRAY_BUFFER) {
+                            object.viewed_array_buffer = arg0.object;
+                            if final_arguments.count > 1 && final_arguments[1].type == .NUMBER {
+                                object.viewed_byte_offset = cast(int) final_arguments[1].number;
+                                if object.viewed_byte_offset < 0 object.viewed_byte_offset = 0;
+                            }
+                            if final_arguments.count > 2 && final_arguments[2].type != .UNDEFINED {
+                                object.viewed_fixed_length = cast(int) value_to_number(final_arguments[2]);
+                                if object.viewed_fixed_length < 0 object.viewed_fixed_length = 0;
+                            } else {
+                                object.viewed_fixed_length = -1;
+                            }
+                        } else if arg0.type == .NUMBER {
+                            len := cast(int) arg0.number;
+                            if len < 0 len = 0;
+                            buf := cast(*u8) alloc(len * elem_size);
+                            memset(buf, 0, len * elem_size);
+                            object.primitive_value = .{ type = .STRING, s = string.{ len * elem_size, buf } };
+                        }
+                    }
                 }
             }
 
@@ -3638,43 +3680,88 @@ is_typed_array :: inline (kind: Gc_Object_Kind) -> bool {
            kind == .UINT8_CLAMPED_ARRAY;
 }
 
+get_typed_array_buffer_data :: inline (object: *Gc_Object) -> *u8, int {
+    if object.viewed_array_buffer {
+        if object.viewed_array_buffer.is_detached return null, 0;
+
+        buf_data    := object.viewed_array_buffer.primitive_value.s.data;
+        buf_len     := object.viewed_array_buffer.primitive_value.s.count;
+        byte_offset := object.viewed_byte_offset;
+
+        if !buf_data || byte_offset > buf_len return null, 0;
+
+        return buf_data + byte_offset, buf_len - byte_offset;
+    }
+    return object.primitive_value.s.data, object.primitive_value.s.count;
+}
+
 get_typed_array_length :: inline (object: *Gc_Object) -> int {
+    element_size := 1;
+    if object.kind == .UINT16_ARRAY || object.kind == .INT16_ARRAY element_size = 2;
+    else if object.kind == .UINT32_ARRAY || object.kind == .INT32_ARRAY || object.kind == .FLOAT32_ARRAY element_size = 4;
+    else if object.kind == .FLOAT64_ARRAY element_size = 8;
+
+    if object.viewed_array_buffer {
+        if object.viewed_array_buffer.is_detached return 0;
+
+        buf_len     := object.viewed_array_buffer.primitive_value.s.count;
+        byte_offset := object.viewed_byte_offset;
+
+        if byte_offset > buf_len return 0;
+
+        if object.viewed_fixed_length >= 0 {
+            fixed_byte_len := object.viewed_fixed_length * element_size;
+            if byte_offset + fixed_byte_len > buf_len return 0;
+            return object.viewed_fixed_length;
+        }
+
+        avail_bytes := buf_len - byte_offset;
+        return avail_bytes / element_size;
+    }
+
     length := object.primitive_value.s.count;
-
-    if object.kind == .UINT16_ARRAY || object.kind == .INT16_ARRAY return length / 2;
-    if object.kind == .UINT32_ARRAY || object.kind == .INT32_ARRAY || object.kind == .FLOAT32_ARRAY return length / 4;
-    if object.kind == .FLOAT64_ARRAY return length / 8;
-
-    return length;
+    return length / element_size;
 }
 
 get_typed_array_element :: inline (object: *Gc_Object, index: int) -> float64 {
+    data, len := get_typed_array_buffer_data(object);
+    if !data return 0.0;
+
+    total_len := get_typed_array_length(object);
+    if index < 0 || index >= total_len return 0.0;
+
     if object.kind == {
-        case .UINT8_ARRAY;         return cast(float64) object.primitive_value.s[index];
-        case .INT8_ARRAY;          return cast(float64) (cast(*s8) object.primitive_value.s.data)[index];
-        case .UINT8_CLAMPED_ARRAY; return cast(float64) object.primitive_value.s[index];
-        case .UINT16_ARRAY;        return cast(float64) (cast(*u16) object.primitive_value.s.data)[index];
-        case .INT16_ARRAY;         return cast(float64) (cast(*s16) object.primitive_value.s.data)[index];
-        case .UINT32_ARRAY;        return cast(float64) (cast(*u32) object.primitive_value.s.data)[index];
-        case .INT32_ARRAY;         return cast(float64) (cast(*s32) object.primitive_value.s.data)[index];
-        case .FLOAT32_ARRAY;       return cast(float64) (cast(*float32) object.primitive_value.s.data)[index];
-        case .FLOAT64_ARRAY;       return cast(float64) (cast(*float64) object.primitive_value.s.data)[index];
+        case .UINT8_ARRAY;         return cast(float64) data[index];
+        case .INT8_ARRAY;          return cast(float64) (cast(*s8) data)[index];
+        case .UINT8_CLAMPED_ARRAY; return cast(float64) data[index];
+        case .UINT16_ARRAY;        return cast(float64) (cast(*u16) data)[index];
+        case .INT16_ARRAY;         return cast(float64) (cast(*s16) data)[index];
+        case .UINT32_ARRAY;        return cast(float64) (cast(*u32) data)[index];
+        case .INT32_ARRAY;         return cast(float64) (cast(*s32) data)[index];
+        case .FLOAT32_ARRAY;       return cast(float64) (cast(*float32) data)[index];
+        case .FLOAT64_ARRAY;       return cast(float64) (cast(*float64) data)[index];
     }
 
     return 0.0;
 }
 
 set_typed_array_element :: inline (object: *Gc_Object, index: int, val: float64) {
+    data, len := get_typed_array_buffer_data(object);
+    if !data return;
+
+    total_len := get_typed_array_length(object);
+    if index < 0 || index >= total_len return;
+
     if object.kind == {
-        case .UINT8_ARRAY;         object.primitive_value.s[index] = cast(u8) val;
-        case .INT8_ARRAY;          (cast(*s8) object.primitive_value.s.data)[index] = cast(s8) val;
-        case .UINT8_CLAMPED_ARRAY; object.primitive_value.s[index] = cast(u8) max(cast(float64) 0.0, min(cast(float64) 255.0, val));
-        case .UINT16_ARRAY;        (cast(*u16) object.primitive_value.s.data)[index] = cast(u16) val;
-        case .INT16_ARRAY;         (cast(*s16) object.primitive_value.s.data)[index] = cast(s16) val;
-        case .UINT32_ARRAY;        (cast(*u32) object.primitive_value.s.data)[index] = cast(u32) val;
-        case .INT32_ARRAY;         (cast(*s32) object.primitive_value.s.data)[index] = cast(s32) val;
-        case .FLOAT32_ARRAY;       (cast(*float32) object.primitive_value.s.data)[index] = cast(float32) val;
-        case .FLOAT64_ARRAY;       (cast(*float64) object.primitive_value.s.data)[index] = cast(float64) val;
+        case .UINT8_ARRAY;         data[index] = cast(u8) val;
+        case .INT8_ARRAY;          (cast(*s8) data)[index] = cast(s8) val;
+        case .UINT8_CLAMPED_ARRAY; data[index] = cast(u8) max(cast(float64) 0.0, min(cast(float64) 255.0, val));
+        case .UINT16_ARRAY;        (cast(*u16) data)[index] = cast(u16) val;
+        case .INT16_ARRAY;         (cast(*s16) data)[index] = cast(s16) val;
+        case .UINT32_ARRAY;        (cast(*u32) data)[index] = cast(u32) val;
+        case .INT32_ARRAY;         (cast(*s32) data)[index] = cast(s32) val;
+        case .FLOAT32_ARRAY;       (cast(*float32) data)[index] = cast(float32) val;
+        case .FLOAT64_ARRAY;       (cast(*float64) data)[index] = cast(float64) val;
     }
 }
 

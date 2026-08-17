@@ -251,7 +251,7 @@ date_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         month_string := ifx calendar.month_starting_at_0 >= 0 && calendar.month_starting_at_0 < 12 then MONTH_NAMES[calendar.month_starting_at_0] else "Jan";
         day_string   := ifx calendar.day_of_week_starting_at_0 >= 0 && calendar.day_of_week_starting_at_0 < 7 then DAY_NAMES[calendar.day_of_week_starting_at_0] else "Sun";
 
-        formatted_string := sprint("% % % % %:%:% GMT", day_string, month_string, formatInt(calendar.day_of_month_starting_at_0 + 1, minimum_digits = 2), calendar.year, formatInt(calendar.hour, minimum_digits = 2), formatInt(calendar.minute, minimum_digits = 2), formatInt(calendar.second, minimum_digits = 2));
+        formatted_string := tprint("% % % % %:%:% GMT", day_string, month_string, formatInt(calendar.day_of_month_starting_at_0 + 1, minimum_digits = 2), calendar.year, formatInt(calendar.hour, minimum_digits = 2), formatInt(calendar.minute, minimum_digits = 2), formatInt(calendar.second, minimum_digits = 2));
 
         return .{ type = .STRING, s = formatted_string };
     }

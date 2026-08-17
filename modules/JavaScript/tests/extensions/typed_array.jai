@@ -66,6 +66,39 @@ test_typed_array :: () {
             let int8Arr = new Int8Array(1);
             int8Arr[0] = 128; // overflows to -128 in C/C++ but let's see. Wait, in our implementation we just cast(s8) val. 128 as s8 is -128.
             let int8_val = int8Arr[0];
+
+            // Test resizable buffer with for-of iteration
+            let rab = new ArrayBuffer(10, { maxByteLength: 20 });
+            let ta = new Uint8Array(rab);
+            for (let i = 0; i < 10; i++) ta[i] = i;
+            let rab_values = [];
+            let rab_resized = false;
+            for (let value of ta) {
+                rab_values.push(value);
+                if (!rab_resized && rab_values.length == 10) {
+                    rab.resize(20);
+                    rab_resized = true;
+                }
+            }
+            let rab_total_values = rab_values.length;
+            let rab_byte_length = rab.byteLength;
+
+            function subClass(type) {
+                try {
+                    return new Function('return class My' + type + ' extends ' + type + ' {}')();
+                } catch (e) {}
+            }
+            const MyUint8Array = subClass('Uint8Array');
+            let has_subclass = typeof MyUint8Array === 'function';
+
+            let rab2 = new ArrayBuffer(10, { maxByteLength: 20 });
+            let sub_ta = new MyUint8Array(rab2);
+            for (let i = 0; i < 10; i++) sub_ta[i] = i * 2;
+            let sub_values = [];
+            for (let v of sub_ta) sub_values.push(v);
+            let sub_values_count = sub_values.length;
+            let sub_first = sub_values[0];
+            let sub_last = sub_values[9];
         JS
 
         run_test(code);
@@ -91,5 +124,13 @@ test_typed_array :: () {
         expect_global("float_str", .STRING, "3.14159,-2.718");
         expect_global("int32_str", .STRING, "-123456789,987654321");
         expect_global("int8_val", .NUMBER, -128.0);
+
+        expect_global("rab_total_values", .NUMBER, 20.0);
+        expect_global("rab_byte_length", .NUMBER, 20.0);
+        expect_global("rab_resized", .BOOLEAN, true);
+        expect_global("has_subclass", .BOOLEAN, true);
+        expect_global("sub_values_count", .NUMBER, 10.0);
+        expect_global("sub_first", .NUMBER, 0.0);
+        expect_global("sub_last", .NUMBER, 18.0);
     });
 }
