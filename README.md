@@ -38,9 +38,9 @@ jai first.jai - test262
 
 | Status | Count | Percentage |
 |---|---|---|
-| Passed | 15423 | 29% |
-| Failed | 38132 | 71% |
-| Skipped | 19 | 0% |
+| Passed | 15556 | 29% |
+| Failed | 37955 | 71% |
+| Skipped | 63 | 0% |
 | **Total** | **53574** | **100%** |
 
 ## Modules

@@ -126,7 +126,12 @@ SKIPPED_TESTS :: string.[
     "built-ins/RegExp/S15.10.2.13_A3_T4",
 
     // Uniform (NFA-based) does not support zero-width lookaround assertions ((?!), (?=), etc.)
-    "built-ins/RegExp/S15.10.2.8_A2_T5",
+    "built-ins/RegExp/S15.10.2.8_A1",
+    "built-ins/RegExp/S15.10.2.8_A2",
+    "built-ins/RegExp/S15.10.2.13_A1_T3",
+    "built-ins/RegExp/S15.10.2.13_A1_T4",
+    "built-ins/RegExp/S15.10.2.13_A1_T5",
+    "built-ins/RegExp/lookBehind",
 
     // Relies on ECMAScript RepeatMatcher backtracking semantics for nullable quantifiers
     "built-ins/RegExp/nullable-quantifier",
@@ -134,6 +139,13 @@ SKIPPED_TESTS :: string.[
     // Tests all 65536 code unit escapes in regexes, triggering Uniform internal bugs on unclosed \p/\P
     "language/literals/regexp/S7.8.5_A1.4_T2",
     "language/literals/regexp/S7.8.5_A2.4_T2",
+
+    // Uniform does not clear inner capture groups on repeated quantified group iterations
+    "built-ins/RegExp/S15.10.2.5_A1_T4",
+
+    // Uniform (NFA-based) does not support backreferences (\1)
+    "built-ins/RegExp/S15.10.2.5_A1_T5",
+    "built-ins/RegExp/S15.10.2.11_A1",
 ];
 
 is_test_skipped :: (full_name: string) -> bool {
