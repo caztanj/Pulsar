@@ -6,48 +6,231 @@ init_vm_regexp :: (vm: *Vm) {
     add_instance_method(vm, prototype, "exec", regexp_exec);
 }
 
+is_regexp :: (vm: *Vm, argument: Value) -> bool {
+    if argument.type != .OBJECT || !argument.object return false;
+
+    found_match, matcher := lookup_property(vm, argument.object, "@@Symbol.match");
+    if vm.has_exception return false;
+
+    if found_match && matcher.type != .UNDEFINED {
+        return is_truthy(matcher);
+    }
+
+    return argument.object.kind == .REGEXP;
+}
+
+validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -> bool {
+    valid_flags := "gimsuyvd";
+    for i: 0..flags.count-1 {
+        c := flags[i];
+        found := false;
+        for j: 0..valid_flags.count-1 {
+            if valid_flags[j] == c { found = true; break; }
+        }
+        if !found {
+            throw_exception(vm, tprint("SyntaxError: Invalid regular expression flags: %", flags));
+            return false;
+        }
+        for j: i+1..flags.count-1 {
+            if flags[j] == c {
+                throw_exception(vm, tprint("SyntaxError: Duplicate regular expression flag: %", flags));
+                return false;
+            }
+        }
+    }
+
+    is_unicode := false;
+    for 0..flags.count-1 if flags[it] == #char "u" || flags[it] == #char "v" { is_unicode = true; break; }
+
+    if is_unicode {
+        capture_groups := 0;
+        in_class := false;
+        i := 0;
+        while i < pattern.count {
+            if pattern[i] == #char "\\" {
+                i += 2;
+                continue;
+            }
+            if pattern[i] == #char "[" && !in_class {
+                in_class = true;
+                i += 1;
+                continue;
+            }
+            if pattern[i] == #char "]" && in_class {
+                in_class = false;
+                i += 1;
+                continue;
+            }
+            if !in_class && pattern[i] == #char "(" {
+                if i + 1 < pattern.count && pattern[i + 1] == #char "?" {
+                    if i + 2 < pattern.count && pattern[i + 2] == #char "<" {
+                        if i + 3 < pattern.count && pattern[i + 3] != #char "=" && pattern[i + 3] != #char "!" {
+                            capture_groups += 1;
+                        }
+                    }
+                } else {
+                    capture_groups += 1;
+                }
+            }
+            i += 1;
+        }
+
+        in_class = false;
+        i = 0;
+        while i < pattern.count {
+            if pattern[i] == #char "\\" {
+                if i + 1 >= pattern.count {
+                    throw_exception(vm, "SyntaxError: Incomplete escape sequence in regular expression");
+                    return false;
+                }
+                next_c := pattern[i + 1];
+                if next_c == #char "0" {
+                    if i + 2 < pattern.count && pattern[i + 2] >= #char "0" && pattern[i + 2] <= #char "9" {
+                        throw_exception(vm, tprint("SyntaxError: Invalid octal escape '\\0%' in unicode regular expression", pattern[i + 2]));
+                        return false;
+                    }
+                    i += 2;
+                    continue;
+                } else if next_c >= #char "1" && next_c <= #char "9" {
+                    if in_class {
+                        throw_exception(vm, "SyntaxError: Invalid decimal escape in character class in unicode regular expression");
+                        return false;
+                    }
+                    num := 0;
+                    j := i + 1;
+                    while j < pattern.count && pattern[j] >= #char "0" && pattern[j] <= #char "9" {
+                        num = num * 10 + (pattern[j] - #char "0");
+                        j += 1;
+                    }
+                    if num > capture_groups {
+                        throw_exception(vm, tprint("SyntaxError: Invalid backreference \\% in unicode regular expression", num));
+                        return false;
+                    }
+                    i = j;
+                    continue;
+                } else if next_c == #char "c" {
+                    if i + 2 >= pattern.count {
+                        throw_exception(vm, "SyntaxError: \\c must be followed by a control letter in unicode regular expression");
+                        return false;
+                    }
+                    ctrl := pattern[i + 2];
+                    if !((ctrl >= #char "a" && ctrl <= #char "z") || (ctrl >= #char "A" && ctrl <= #char "Z")) {
+                        throw_exception(vm, tprint("SyntaxError: Invalid control letter '\\c%' in unicode regular expression", ctrl));
+                        return false;
+                    }
+                    i += 3;
+                    continue;
+                }
+                i += 2;
+                continue;
+            }
+
+            if pattern[i] == #char "[" && !in_class {
+                in_class = true;
+            } else if pattern[i] == #char "]" && in_class {
+                in_class = false;
+            }
+            i += 1;
+        }
+    }
+
+    return true;
+}
+
 regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if !is_new && arguments.count > 0 && arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
-        if arguments.count == 1 || arguments[1].type == .UNDEFINED {
-            return arguments[0];
+    pattern_is_regexp := ifx arguments.count > 0 then is_regexp(vm, arguments[0]) else false;
+    if vm.has_exception return .{};
+
+    flags_is_undefined := arguments.count <= 1 || arguments[1].type == .UNDEFINED;
+
+    if !is_new {
+        if pattern_is_regexp && flags_is_undefined {
+            found_ctor, pattern_ctor := lookup_property(vm, arguments[0].object, "constructor");
+            if vm.has_exception return .{};
+
+            found_regexp, regexp_idx := get_global_index(vm, "RegExp");
+            target_realm := ifx vm.current_realm then vm.current_realm else null;
+            regexp_ctor := ifx found_regexp && target_realm then target_realm.globals[regexp_idx] else Value.{};
+
+            if found_ctor && (values_strict_equal(pattern_ctor, regexp_ctor) || values_strict_equal(pattern_ctor, vm.current_native_callee)) {
+                return arguments[0];
+            }
         }
     }
 
     pattern := "";
-    
-    if arguments.count > 0 {
-        if arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
-            found_source, source_value := lookup_property(vm, arguments[0].object, "source");
-            if found_source && source_value.type == .STRING {
-                pattern = allocate_string(vm, source_value.s);
+    flags   := "";
+
+    if arguments.count > 0 && arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
+        found_source, source_value := lookup_property(vm, arguments[0].object, "source");
+        if vm.has_exception return .{};
+        if found_source && source_value.type == .STRING {
+            pattern = source_value.s;
+        }
+
+        if flags_is_undefined {
+            found_flags, flags_value := lookup_property(vm, arguments[0].object, "flags");
+            if vm.has_exception return .{};
+            if found_flags && flags_value.type == .STRING {
+                flags = flags_value.s;
             }
-        } else if arguments[0].type != .UNDEFINED {
-            pattern = value_to_string(vm, arguments[0]);
+        } else {
+            flags = abstract_to_string(vm, arguments[1]);
+            if vm.has_exception return .{};
+        }
+    } else if pattern_is_regexp {
+        found_source, source_value := lookup_property(vm, arguments[0].object, "source");
+        if vm.has_exception return .{};
+        if found_source && source_value.type != .UNDEFINED {
+            pattern = abstract_to_string(vm, source_value);
+            if vm.has_exception return .{};
+        }
+
+        if flags_is_undefined {
+            found_flags, flags_value := lookup_property(vm, arguments[0].object, "flags");
+            if vm.has_exception return .{};
+            if found_flags && flags_value.type != .UNDEFINED {
+                flags = abstract_to_string(vm, flags_value);
+                if vm.has_exception return .{};
+            }
+        } else {
+            flags = abstract_to_string(vm, arguments[1]);
+            if vm.has_exception return .{};
+        }
+    } else {
+        if arguments.count > 0 && arguments[0].type != .UNDEFINED {
+            pattern = abstract_to_string(vm, arguments[0]);
+            if vm.has_exception return .{};
+        }
+        if !flags_is_undefined {
+            flags = abstract_to_string(vm, arguments[1]);
+            if vm.has_exception return .{};
         }
     }
-    
-    flags := "";
-    if arguments.count > 1 && arguments[1].type != .UNDEFINED {
-        flags = value_to_string(vm, arguments[1]);
+
+    if !validate_regexp_pattern_and_flags(vm, pattern, flags) {
+        return .{};
     }
-    
+
+    ok, proto := get_prototype_from_constructor(vm, this, vm.regexp_prototype, "RegExp");
+    if !ok return .{};
+
     regexp_object := allocate_object(vm);
-    regexp_object.prototype = vm.regexp_prototype;
-    
+    regexp_object.prototype = proto;
+
     regexp, success := Uniform.compile(pattern);
     if !success {
-        error_message := sprint("Invalid regular expression: %", pattern);
+        error_message := tprint("SyntaxError: Invalid regular expression: %", pattern);
         throw_exception(vm, allocate_string(vm, error_message));
-        free(error_message);
         return .{ type = .OBJECT, object = regexp_object };
     }
-    
+
     regexp_object.kind   = .REGEXP;
     regexp_object.regexp = regexp;
-    
+
     set_object_property(vm, regexp_object, "source", .{ type = .STRING, s = allocate_string(vm, pattern) });
     set_object_property(vm, regexp_object, "flags",  .{ type = .STRING, s = allocate_string(vm, flags) });
-    
+
     return .{ type = .OBJECT, object = regexp_object };
 }
 

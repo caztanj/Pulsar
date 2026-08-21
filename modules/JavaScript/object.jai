@@ -41,6 +41,20 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
 
     current := object;
     while current {
+        if !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
+            getter_name := tprint("%__getter__", name);
+            if current.shape {
+                offset, found := shape_lookup_property(current.shape, getter_name, -1);
+                if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
+                    getter_value := current.fields[offset];
+                    if getter_value.type == .FUNCTION || getter_value.type == .NATIVE_FUNCTION {
+                        this_value := Value.{ type = .OBJECT, object = object };
+                        return true, call_value(vm, this_value, getter_value, .[]);
+                    }
+                }
+            }
+        }
+
         if is_all_digits {
             if is_typed_array(current.kind) {
                 len := get_typed_array_length(current);
@@ -62,20 +76,6 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
             if name == "size" {
                 if current.kind == .SET return true, .{ type = .NUMBER, number = cast(float64) current.map_entries.count };
                 if current.kind == .MAP return true, .{ type = .NUMBER, number = cast(float64) (current.map_entries.count / 2) };
-            }
-
-            if !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
-                getter_name := tprint("%__getter__", name);
-                if current.shape {
-                    offset, found := shape_lookup_property(current.shape, getter_name, -1);
-                    if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
-                        getter_value := current.fields[offset];
-                        if getter_value.type == .FUNCTION || getter_value.type == .NATIVE_FUNCTION {
-                            this_value := Value.{ type = .OBJECT, object = object };
-                            return true, call_value(vm, this_value, getter_value, .[]);
-                        }
-                    }
-                }
             }
 
             if current.kind == .GLOBAL_PROXY {

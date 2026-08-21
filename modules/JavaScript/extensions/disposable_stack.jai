@@ -5,7 +5,7 @@ init_vm_disposable_stack :: (vm: *Vm) {
     async_object, async_prototype := add_global_object(vm, "AsyncDisposableStack", async_disposable_stack_constructor, *vm.async_disposable_stack_prototype, length = 0.0);
 }
 
-get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype: *Gc_Object) -> (success: bool, prototype: *Gc_Object) {
+get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype: *Gc_Object, intrinsic_name: string = "") -> (success: bool, prototype: *Gc_Object) {
     new_target_object: *Gc_Object;
 
     if new_target.type == .OBJECT || new_target.type == .FUNCTION || new_target.type == .NATIVE_FUNCTION {
@@ -19,6 +19,22 @@ get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype
 
         if found && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) && prototype_value.object {
             return true, prototype_value.object;
+        }
+
+        if intrinsic_name.count > 0 {
+            target_realm := ifx new_target_object.realm then new_target_object.realm else vm.current_realm;
+            if target_realm {
+                found_global, global_index := get_global_index(vm, intrinsic_name);
+                if found_global && global_index < target_realm.globals.count && target_realm.globals[global_index].type != .EMPTY {
+                    constructor_value := target_realm.globals[global_index];
+                    if (constructor_value.type == .OBJECT || constructor_value.type == .FUNCTION || constructor_value.type == .NATIVE_FUNCTION) && constructor_value.object {
+                        found_ctor_proto, ctor_proto_val := lookup_property(vm, constructor_value.object, "prototype");
+                        if found_ctor_proto && (ctor_proto_val.type == .OBJECT || ctor_proto_val.type == .ARRAY) && ctor_proto_val.object {
+                            return true, ctor_proto_val.object;
+                        }
+                    }
+                }
+            }
         }
     }
 

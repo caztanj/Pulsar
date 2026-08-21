@@ -2764,6 +2764,7 @@ append_utf8_cp_builder :: (builder: *String_Builder, cp: u32) {
         append(builder, cast(u8) (0xE0 | (cp >> 12)));
         append(builder, cast(u8) (0x80 | ((cp >> 6) & 0x3F)));
         append(builder, cast(u8) (0x80 | (cp & 0x3F)));
+    } else {
         append(builder, cast(u8) (0xF0 | (cp >> 18)));
         append(builder, cast(u8) (0x80 | ((cp >> 12) & 0x3F)));
         append(builder, cast(u8) (0x80 | ((cp >> 6) & 0x3F)));

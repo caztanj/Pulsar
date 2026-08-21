@@ -127,6 +127,7 @@ Permission :: enum_flags {
 #load "extensions/uri.jai";
 #load "extensions/finalization_registry.jai";
 #load "extensions/weak_ref.jai";
+#load "extensions/weak_map.jai";
 #load "extensions/temporal.jai";
 
 #scope_module

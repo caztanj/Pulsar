@@ -2429,6 +2429,7 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_uri(vm);
     init_vm_finalization_registry(vm);
     init_vm_weak_ref(vm);
+    init_vm_weak_map(vm);
     init_vm_temporal(vm);
 }
 
@@ -3088,6 +3089,23 @@ values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
     return .{ type = .NUMBER, number = cast(float64) (value_a & value_b) };
 }
 
+to_int32 :: (n: float64) -> s32 {
+    if isnan(n) || isinf(n) || n == 0.0 return 0;
+    int_val := ifx n < 0 then -floor(abs(n)) else floor(n);
+    d := fmod_cycling(int_val, 4294967296.0);
+    if d < 0 d += 4294967296.0;
+    u := cast(u32) d;
+    return cast(s32) u;
+}
+
+to_uint32 :: (n: float64) -> u32 {
+    if isnan(n) || isinf(n) || n == 0.0 return 0;
+    int_val := ifx n < 0 then -floor(abs(n)) else floor(n);
+    d := fmod_cycling(int_val, 4294967296.0);
+    if d < 0 d += 4294967296.0;
+    return cast(u32) d;
+}
+
 values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
         return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) | (cast(s32) b.number)) };
@@ -3467,7 +3485,7 @@ deinit :: (vm: *Vm) {
             array_free(current_object.fields);
             array_free(current_object.elements);
 
-            if current_object.kind == .MAP || current_object.kind == .SET {
+            if current_object.kind == .MAP || current_object.kind == .SET || current_object.kind == .WEAK_MAP {
                 array_free(current_object.map_entries);
             } else if current_object.kind == .PROMISE {
                 array_free(current_object.promise_then_callbacks);
@@ -3502,7 +3520,7 @@ deinit :: (vm: *Vm) {
         array_free(current_pooled_object.fields);
         array_free(current_pooled_object.elements);
 
-        if current_pooled_object.kind == .MAP || current_pooled_object.kind == .SET {
+        if current_pooled_object.kind == .MAP || current_pooled_object.kind == .SET || current_pooled_object.kind == .WEAK_MAP {
             array_free(current_pooled_object.map_entries);
         } else if current_pooled_object.kind == .PROMISE {
             array_free(current_pooled_object.promise_then_callbacks);
@@ -3560,6 +3578,9 @@ deinit :: (vm: *Vm) {
     deinit(*vm.allocated_strings);
 
     if vm.profiler free(vm.profiler);
+
+    for vm.global_symbol_registry free(it.key.data);
+    array_free(vm.global_symbol_registry);
 
     array_free(vm.try_context_stack);
     array_free(vm.call_stack);
@@ -3815,6 +3836,11 @@ Allocated_String :: struct {
     marked: bool;
 }
 
+Global_Symbol_Entry :: struct {
+    key: string;
+    symbol: Value;
+}
+
 Vm :: struct {
     gc: Gc;
 
@@ -3822,6 +3848,8 @@ Vm :: struct {
 
     current_realm: *Realm;
     realms:        [..] *Realm;
+
+    global_symbol_registry: [..] Global_Symbol_Entry;
 
     shapes:        [..] *Shape;
     root_shape:    *Shape;
@@ -3868,6 +3896,7 @@ Vm :: struct {
     async_disposable_stack_prototype: *Gc_Object;
     finalization_registry_prototype:  *Gc_Object;
     weak_ref_prototype:               *Gc_Object;
+    weak_map_prototype:               *Gc_Object;
 
     program:         *Bytecode_Program;
 

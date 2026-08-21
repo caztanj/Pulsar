@@ -677,6 +677,7 @@ object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         else if kind == .PROMISE         builtin_tag = "Promise";
         else if kind == .MAP             builtin_tag = "Map";
         else if kind == .SET             builtin_tag = "Set";
+        else if kind == .WEAK_MAP        builtin_tag = "WeakMap";
     }
 
     if obj {

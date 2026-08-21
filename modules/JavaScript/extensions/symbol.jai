@@ -5,23 +5,69 @@ init_vm_symbol :: (vm: *Vm) {
     add_instance_method(vm, prototype, "toString", symbol_to_string);
     add_instance_method(vm, prototype, "valueOf",  symbol_value_of);
 
-    iterator_symbol := allocate_object(vm);
-    iterator_symbol.kind = .SYMBOL;
-    iterator_symbol.primitive_value = .{ type = .STRING, s = "Symbol.iterator" };
-    iterator_symbol_value := Value.{ type = .SYMBOL, object = iterator_symbol, symbol_object = iterator_symbol };
-    add_static_property(vm, object, "iterator", iterator_symbol_value);
+    add_well_known_symbol :: (vm: *Vm, symbol_obj: *Gc_Object, name: string) {
+        sym := allocate_object(vm);
+        sym.kind = .SYMBOL;
+        sym.primitive_value = .{ type = .STRING, s = allocate_string(vm, tprint("Symbol.%", name)) };
+        val := Value.{ type = .SYMBOL, object = sym, symbol_object = sym };
+        add_static_property(vm, symbol_obj, name, val);
+    }
 
-    to_primitive_symbol := allocate_object(vm);
-    to_primitive_symbol.kind = .SYMBOL;
-    to_primitive_symbol.primitive_value = .{ type = .STRING, s = "Symbol.toPrimitive" };
-    to_primitive_symbol_value := Value.{ type = .SYMBOL, object = to_primitive_symbol, symbol_object = to_primitive_symbol };
-    add_static_property(vm, object, "toPrimitive", to_primitive_symbol_value);
+    add_well_known_symbol(vm, object, "asyncDispose");
+    add_well_known_symbol(vm, object, "asyncIterator");
+    add_well_known_symbol(vm, object, "dispose");
+    add_well_known_symbol(vm, object, "hasInstance");
+    add_well_known_symbol(vm, object, "isConcatSpreadable");
+    add_well_known_symbol(vm, object, "iterator");
+    add_well_known_symbol(vm, object, "match");
+    add_well_known_symbol(vm, object, "matchAll");
+    add_well_known_symbol(vm, object, "replace");
+    add_well_known_symbol(vm, object, "search");
+    add_well_known_symbol(vm, object, "species");
+    add_well_known_symbol(vm, object, "split");
+    add_well_known_symbol(vm, object, "toPrimitive");
+    add_well_known_symbol(vm, object, "toStringTag");
+    add_static_method(vm, object, "for",    symbol_for,     length = 1.0);
+    add_static_method(vm, object, "keyFor", symbol_key_for, length = 1.0);
+}
 
-    to_string_tag_symbol := allocate_object(vm);
-    to_string_tag_symbol.kind = .SYMBOL;
-    to_string_tag_symbol.primitive_value = .{ type = .STRING, s = "Symbol.toStringTag" };
-    to_string_tag_symbol_value := Value.{ type = .SYMBOL, object = to_string_tag_symbol, symbol_object = to_string_tag_symbol };
-    add_static_property(vm, object, "toStringTag", to_string_tag_symbol_value);
+symbol_for :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    key_str := "undefined";
+    if arguments.count > 0 && arguments[0].type != .UNDEFINED {
+        key_str = abstract_to_string(vm, arguments[0]);
+        if vm.has_exception return .{};
+    }
+
+    for vm.global_symbol_registry {
+        if it.key == key_str return it.symbol;
+    }
+
+    sym := allocate_object(vm);
+    sym.kind = .SYMBOL;
+    sym.primitive_value = .{ type = .STRING, s = allocate_string(vm, key_str) };
+    sym.prototype = vm.symbol_prototype;
+    val := Value.{ type = .SYMBOL, object = sym, symbol_object = sym };
+    array_add(*vm.global_symbol_registry, .{ key = copy_string(key_str), symbol = val });
+    return val;
+}
+
+symbol_key_for :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count < 1 || (arguments[0].type != .SYMBOL && (arguments[0].type != .OBJECT || !arguments[0].object || arguments[0].object.kind != .SYMBOL)) {
+        throw_exception(vm, "TypeError: Symbol.keyFor requires that argument be a Symbol");
+        return .{};
+    }
+
+    sym_val := arguments[0];
+    sym_obj := ifx sym_val.type == .SYMBOL then sym_val.symbol_object else sym_val.object;
+
+    for vm.global_symbol_registry {
+        reg_obj := ifx it.symbol.type == .SYMBOL then it.symbol.symbol_object else it.symbol.object;
+        if reg_obj == sym_obj {
+            return .{ type = .STRING, s = allocate_string(vm, it.key) };
+        }
+    }
+
+    return .{ type = .UNDEFINED };
 }
 
 symbol_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

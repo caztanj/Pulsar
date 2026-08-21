@@ -111,6 +111,10 @@ mark_roots :: (vm: *Vm, visited_environments: *Table(*Environment, bool), $is_mi
         for arg: it.arguments mark_value(vm, arg, visited_environments, is_minor);
     }
 
+    for vm.global_symbol_registry {
+        mark_value(vm, it.symbol, visited_environments, is_minor);
+    }
+
     for vm.builtin_prototypes mark_object(vm, it, visited_environments, is_minor);
 
     if !is_minor {
@@ -146,7 +150,7 @@ mark_object :: (vm: *Vm, object: *Gc_Object, visited_environments: *Table(*Envir
     for object.fields      mark_value(vm, it, visited_environments, is_minor);
     for object.elements    mark_value(vm, it, visited_environments, is_minor);
 
-    if object.kind == .MAP || object.kind == .SET {
+    if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP {
         for object.map_entries mark_value(vm, it, visited_environments, is_minor);
     } else if object.kind == .PROMISE {
         mark_value(vm, object.promise_result, visited_environments, is_minor);
@@ -323,7 +327,7 @@ collect_garbage_minor :: (vm: *Vm) {
         for it.fields      mark_value(vm, it, *visited_environments, true);
         for it.elements    mark_value(vm, it, *visited_environments, true);
 
-        if it.kind == .MAP || it.kind == .SET {
+        if it.kind == .MAP || it.kind == .SET || it.kind == .WEAK_MAP {
             for it.map_entries mark_value(vm, it, *visited_environments, true);
         } else if it.kind == .PROMISE {
             mark_value(vm, it.promise_result, *visited_environments, true);
@@ -354,7 +358,7 @@ collect_garbage_minor :: (vm: *Vm) {
             gc_array_reset(*unreachable.fields);
             gc_array_reset(*unreachable.elements);
 
-            if unreachable.kind == .MAP || unreachable.kind == .SET {
+            if unreachable.kind == .MAP || unreachable.kind == .SET || unreachable.kind == .WEAK_MAP {
                 array_free(unreachable.map_entries);
                 unreachable.map_entries.count = 0;
                 unreachable.map_entries.allocated = 0;
@@ -445,7 +449,7 @@ collect_garbage_major :: (vm: *Vm) {
                 gc_array_reset(*unreachable.fields);
                 gc_array_reset(*unreachable.elements);
 
-                if unreachable.kind == .MAP || unreachable.kind == .SET {
+                if unreachable.kind == .MAP || unreachable.kind == .SET || unreachable.kind == .WEAK_MAP {
                     array_free(unreachable.map_entries);
                     unreachable.map_entries.count = 0;
                     unreachable.map_entries.allocated = 0;
@@ -528,6 +532,7 @@ Gc_Object_Kind :: enum u8 {
     ERROR;
     FINALIZATION_REGISTRY;
     WEAK_REF;
+    WEAK_MAP;
 }
 
 Gc_Object :: struct {
