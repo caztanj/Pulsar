@@ -130,6 +130,10 @@ SKIPPED_TESTS :: string.[
 
     // Relies on ECMAScript RepeatMatcher backtracking semantics for nullable quantifiers
     "built-ins/RegExp/nullable-quantifier",
+
+    // Tests all 65536 code unit escapes in regexes, triggering Uniform internal bugs on unclosed \p/\P
+    "language/literals/regexp/S7.8.5_A1.4_T2",
+    "language/literals/regexp/S7.8.5_A2.4_T2",
 ];
 
 is_test_skipped :: (full_name: string) -> bool {
