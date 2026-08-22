@@ -523,6 +523,8 @@ Gc_Object_Kind :: enum u8 {
     FLOAT32_ARRAY;
     FLOAT64_ARRAY;
     UINT8_CLAMPED_ARRAY;
+    BIGINT64_ARRAY;
+    BIGUINT64_ARRAY;
     ARRAY_BUFFER;
     SHARED_ARRAY_BUFFER;
     REGEXP;
@@ -533,6 +535,7 @@ Gc_Object_Kind :: enum u8 {
     FINALIZATION_REGISTRY;
     WEAK_REF;
     WEAK_MAP;
+    WEAK_SET;
 }
 
 Gc_Object :: struct {

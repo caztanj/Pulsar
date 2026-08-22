@@ -8,6 +8,8 @@ init_vm_typed_arrays :: (vm: *Vm) {
     init_typed_array(vm, "Int32Array",        .INT32_ARRAY,         *vm.int32_array_prototype,         typed_array_constructor_int32);
     init_typed_array(vm, "Float32Array",      .FLOAT32_ARRAY,       *vm.float32_array_prototype,       typed_array_constructor_float32);
     init_typed_array(vm, "Float64Array",      .FLOAT64_ARRAY,       *vm.float64_array_prototype,       typed_array_constructor_float64);
+    init_typed_array(vm, "BigInt64Array",     .BIGINT64_ARRAY,      *vm.bigint64_array_prototype,      typed_array_constructor_bigint64);
+    init_typed_array(vm, "BigUint64Array",    .BIGUINT64_ARRAY,     *vm.biguint64_array_prototype,     typed_array_constructor_biguint64);
 }
 
 init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_pointer: **Gc_Object, constructor: Native_Function) {
@@ -35,6 +37,8 @@ init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_poin
         case .INT32_ARRAY;  bytes_per_element = 4;
         case .FLOAT32_ARRAY; bytes_per_element = 4;
         case .FLOAT64_ARRAY; bytes_per_element = 8;
+        case .BIGINT64_ARRAY; bytes_per_element = 8;
+        case .BIGUINT64_ARRAY; bytes_per_element = 8;
     }
 
     bytes_per_element_value := Value.{ type = .NUMBER, number = cast(float64) bytes_per_element };
@@ -51,6 +55,8 @@ typed_array_constructor_uint32        :: (vm: *Vm, this: Value, arguments: [] Va
 typed_array_constructor_int32         :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .INT32_ARRAY, 4); }
 typed_array_constructor_float32       :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .FLOAT32_ARRAY, 4); }
 typed_array_constructor_float64       :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .FLOAT64_ARRAY, 8); }
+typed_array_constructor_bigint64      :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .BIGINT64_ARRAY, 8); }
+typed_array_constructor_biguint64     :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return typed_array_constructor_impl(vm, this, arguments, is_new, .BIGUINT64_ARRAY, 8); }
 
 typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool, kind: Gc_Object_Kind, element_size: int) -> Value {
     if !is_new return .{};
@@ -68,6 +74,8 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
         case .INT32_ARRAY;         object.prototype = vm.int32_array_prototype;
         case .FLOAT32_ARRAY;       object.prototype = vm.float32_array_prototype;
         case .FLOAT64_ARRAY;       object.prototype = vm.float64_array_prototype;
+        case .BIGINT64_ARRAY;      object.prototype = vm.bigint64_array_prototype;
+        case .BIGUINT64_ARRAY;     object.prototype = vm.biguint64_array_prototype;
     }
 
     length := 0;
@@ -121,8 +129,20 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
                 length = arg.object.elements.count;
                 buffer := cast(*u8) alloc(length * element_size);
                 object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
-                for i: 0..length-1 {
-                    set_typed_array_element(object, i, value_to_number(arg.object.elements[i]));
+                if kind == .BIGINT64_ARRAY {
+                    for i: 0..length-1 {
+                        elem := arg.object.elements[i];
+                        (cast(*s64) buffer)[i] = ifx elem.type == .BIGINT then elem.bigint_val else cast(s64) value_to_number(elem);
+                    }
+                } else if kind == .BIGUINT64_ARRAY {
+                    for i: 0..length-1 {
+                        elem := arg.object.elements[i];
+                        (cast(*u64) buffer)[i] = ifx elem.type == .BIGINT then cast(u64) elem.bigint_val else cast(u64) value_to_number(elem);
+                    }
+                } else {
+                    for i: 0..length-1 {
+                        set_typed_array_element(object, i, value_to_number(arg.object.elements[i]));
+                    }
                 }
             }
         } else {

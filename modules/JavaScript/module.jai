@@ -128,6 +128,7 @@ Permission :: enum_flags {
 #load "extensions/finalization_registry.jai";
 #load "extensions/weak_ref.jai";
 #load "extensions/weak_map.jai";
+#load "extensions/weak_set.jai";
 #load "extensions/temporal.jai";
 #load "extensions/iterator.jai";
 

@@ -2434,6 +2434,7 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_finalization_registry(vm);
     init_vm_weak_ref(vm);
     init_vm_weak_map(vm);
+    init_vm_weak_set(vm);
     init_vm_temporal(vm);
     init_vm_iterator(vm);
 }
@@ -3711,7 +3712,7 @@ throw_exception :: (vm: *Vm, message: string) {
 is_typed_array :: inline (kind: Gc_Object_Kind) -> bool {
     return kind == .UINT8_ARRAY || kind == .INT8_ARRAY || kind == .UINT16_ARRAY || kind == .INT16_ARRAY ||
            kind == .UINT32_ARRAY || kind == .INT32_ARRAY || kind == .FLOAT32_ARRAY || kind == .FLOAT64_ARRAY ||
-           kind == .UINT8_CLAMPED_ARRAY;
+           kind == .UINT8_CLAMPED_ARRAY || kind == .BIGINT64_ARRAY || kind == .BIGUINT64_ARRAY;
 }
 
 get_typed_array_buffer_data :: inline (object: *Gc_Object) -> *u8, int {
@@ -3733,7 +3734,7 @@ get_typed_array_length :: inline (object: *Gc_Object) -> int {
     element_size := 1;
     if object.kind == .UINT16_ARRAY || object.kind == .INT16_ARRAY element_size = 2;
     else if object.kind == .UINT32_ARRAY || object.kind == .INT32_ARRAY || object.kind == .FLOAT32_ARRAY element_size = 4;
-    else if object.kind == .FLOAT64_ARRAY element_size = 8;
+    else if object.kind == .FLOAT64_ARRAY || object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY element_size = 8;
 
     if object.viewed_array_buffer {
         if object.viewed_array_buffer.is_detached return 0;
@@ -3774,6 +3775,8 @@ get_typed_array_element :: inline (object: *Gc_Object, index: int) -> float64 {
         case .INT32_ARRAY;         return cast(float64) (cast(*s32) data)[index];
         case .FLOAT32_ARRAY;       return cast(float64) (cast(*float32) data)[index];
         case .FLOAT64_ARRAY;       return cast(float64) (cast(*float64) data)[index];
+        case .BIGINT64_ARRAY;      return cast(float64) (cast(*s64) data)[index];
+        case .BIGUINT64_ARRAY;     return cast(float64) (cast(*u64) data)[index];
     }
 
     return 0.0;
@@ -3796,6 +3799,8 @@ set_typed_array_element :: inline (object: *Gc_Object, index: int, val: float64)
         case .INT32_ARRAY;         (cast(*s32) data)[index] = cast(s32) val;
         case .FLOAT32_ARRAY;       (cast(*float32) data)[index] = cast(float32) val;
         case .FLOAT64_ARRAY;       (cast(*float64) data)[index] = cast(float64) val;
+        case .BIGINT64_ARRAY;      (cast(*s64) data)[index] = cast(s64) val;
+        case .BIGUINT64_ARRAY;     (cast(*u64) data)[index] = cast(u64) val;
     }
 }
 
@@ -3868,7 +3873,7 @@ Vm :: struct {
     root_shape:    *Shape;
 
     union {
-        builtin_prototypes: [35] *Gc_Object;
+        builtin_prototypes: [37] *Gc_Object;
         struct {
             object_prototype:  *Gc_Object;
             number_prototype:  *Gc_Object;
@@ -3885,6 +3890,8 @@ Vm :: struct {
             float32_array_prototype: *Gc_Object;
             float64_array_prototype: *Gc_Object;
             uint8_clamped_array_prototype: *Gc_Object;
+            bigint64_array_prototype: *Gc_Object;
+            biguint64_array_prototype: *Gc_Object;
             error_prototype:   *Gc_Object;
             regexp_prototype:  *Gc_Object;
             symbol_prototype:  *Gc_Object;
@@ -3913,6 +3920,7 @@ Vm :: struct {
     finalization_registry_prototype:  *Gc_Object;
     weak_ref_prototype:               *Gc_Object;
     weak_map_prototype:               *Gc_Object;
+    weak_set_prototype:               *Gc_Object;
 
     program:         *Bytecode_Program;
 
