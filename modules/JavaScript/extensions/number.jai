@@ -8,14 +8,14 @@ init_vm_number :: (vm: *Vm) {
         add_instance_method(vm, prototype, "valueOf",  number_value_of);
         add_instance_method(vm, prototype, "toFixed",  number_to_fixed);
 
-        add_static_property(vm, object, "EPSILON",           .{ type = .NUMBER, number = 2.220446049250313e-16   });
-        add_static_property(vm, object, "MAX_SAFE_INTEGER",  .{ type = .NUMBER, number = 9007199254740991.0      });
-        add_static_property(vm, object, "MAX_VALUE",         .{ type = .NUMBER, number = 1.7976931348623157e+308 });
-        add_static_property(vm, object, "MIN_SAFE_INTEGER",  .{ type = .NUMBER, number = -9007199254740991.0     });
-        add_static_property(vm, object, "MIN_VALUE",         .{ type = .NUMBER, number = 4.9406564584124654e-324 });
-        add_static_property(vm, object, "NaN",               .{ type = .NUMBER, number = not_a_number_value      });
-        add_static_property(vm, object, "NEGATIVE_INFINITY", .{ type = .NUMBER, number = negative_infinity_value });
-        add_static_property(vm, object, "POSITIVE_INFINITY", .{ type = .NUMBER, number = positive_infinity_value });
+        add_static_property(vm, object, "EPSILON",           .{ type = .NUMBER, number = 2.220446049250313e-16   }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "MAX_SAFE_INTEGER",  .{ type = .NUMBER, number = 9007199254740991.0      }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "MAX_VALUE",         .{ type = .NUMBER, number = 1.7976931348623157e+308 }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "MIN_SAFE_INTEGER",  .{ type = .NUMBER, number = -9007199254740991.0     }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "MIN_VALUE",         .{ type = .NUMBER, number = 4.9406564584124654e-324 }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "NaN",               .{ type = .NUMBER, number = not_a_number_value      }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "NEGATIVE_INFINITY", .{ type = .NUMBER, number = negative_infinity_value }, writable = false, enumerable = false, configurable = false);
+        add_static_property(vm, object, "POSITIVE_INFINITY", .{ type = .NUMBER, number = positive_infinity_value }, writable = false, enumerable = false, configurable = false);
 
         add_static_method(vm, object, "isFinite",      number_is_finite);
         add_static_method(vm, object, "isInteger",     number_is_integer);

@@ -388,6 +388,13 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         }
     }
 
+    if !starts_with(name, "attr_") && object.shape {
+        found_writ, writ_val := lookup_property(vm, object, tprint("attr_writable_%", name));
+        if found_writ && writ_val.type == .BOOLEAN && !writ_val.boolean {
+            return;
+        }
+    }
+
     if !object.shape object.shape = vm.root_shape;
 
     offset, found := shape_lookup_property(object.shape, name, imm);

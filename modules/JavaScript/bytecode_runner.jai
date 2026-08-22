@@ -606,6 +606,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                             for i: 0..pic_count - 1 {
                                 if instruction.inline_cache.shapes[i] == object.shape {
+                                    found_w, w_val := lookup_property(vm, object, tprint("attr_writable_%", property_name));
+                                    if found_w && w_val.type == .BOOLEAN && !w_val.boolean {
+                                        pic_hit = true;
+                                        break;
+                                    }
+
                                     pic_set_field(vm, object, instruction.inline_cache.offsets[i], registers_data[instruction.arg1]);
                                     if instruction.inline_cache.target_shapes[i] object.shape = instruction.inline_cache.target_shapes[i];
                                     pic_hit = true;
@@ -4000,6 +4006,11 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
         if object.prototype == vm.function_prototype || (object.realm && object.realm.globals.count > 0) {
             return false;
         }
+    }
+
+    found_config, config_val := lookup_property(vm, object, tprint("attr_configurable_%", name));
+    if found_config && config_val.type == .BOOLEAN && !config_val.boolean {
+        return false;
     }
 
     if object.kind == .GLOBAL_PROXY {
