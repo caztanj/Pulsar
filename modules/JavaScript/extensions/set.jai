@@ -12,12 +12,102 @@ init_vm_set :: (vm: *Vm) {
 }
 
 set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if !is_new return .{ type = .UNDEFINED };
+    if !is_new {
+        throw_exception(vm, "TypeError: Constructor Set requires 'new'");
+        return .{};
+    }
 
     object := this.object;
+    if !object return this;
     object.kind = .SET;
 
+    if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
+        populate_set_from_iterable(vm, this, arguments[0]);
+    }
+
     return this;
+}
+
+populate_set_from_iterable :: (vm: *Vm, set_val: Value, iterable_val: Value) {
+    if iterable_val.type == .UNDEFINED || iterable_val.type == .NULL return;
+
+    found_adder, adder_val := lookup_property(vm, set_val.object, "add");
+    if vm.has_exception return;
+    if !found_adder || (adder_val.type != .FUNCTION && adder_val.type != .NATIVE_FUNCTION) {
+        throw_exception(vm, "TypeError: Set.prototype.add is not callable");
+        return;
+    }
+
+    if iterable_val.type != .OBJECT && iterable_val.type != .ARRAY && iterable_val.type != .STRING {
+        throw_exception(vm, "TypeError: Value is not iterable");
+        return;
+    }
+
+    if iterable_val.type == .STRING {
+        for 0..iterable_val.s.count - 1 {
+            ch := allocate_string(vm, slice(iterable_val.s, it, 1));
+            call_value(vm, set_val, adder_val, .[.{ type = .STRING, s = ch }]);
+            if vm.has_exception return;
+        }
+        return;
+    }
+
+    iter_obj := iterable_val.object;
+    if !iter_obj return;
+
+    if iterable_val.type == .ARRAY || iter_obj.kind == .ARRAY {
+        for entry_val: iter_obj.elements {
+            if entry_val.type == .EMPTY continue;
+            call_value(vm, set_val, adder_val, .[entry_val]);
+            if vm.has_exception return;
+        }
+        return;
+    }
+
+    if iter_obj.kind == .SET {
+        for entry_val: iter_obj.map_entries {
+            call_value(vm, set_val, adder_val, .[entry_val]);
+            if vm.has_exception return;
+        }
+        return;
+    }
+
+    found_iter, iter_fn := lookup_property(vm, iter_obj, "@@Symbol.iterator");
+    if found_iter && (iter_fn.type == .FUNCTION || iter_fn.type == .NATIVE_FUNCTION) {
+        iterator := call_value(vm, iterable_val, iter_fn, .[]);
+        if vm.has_exception return;
+        if iterator.type != .OBJECT && iterator.type != .ARRAY return;
+
+        found_next, next_fn := lookup_property(vm, iterator.object, "next");
+        if !found_next || (next_fn.type != .FUNCTION && next_fn.type != .NATIVE_FUNCTION) {
+            throw_exception(vm, "TypeError: Iterator next is not callable");
+            return;
+        }
+
+        while true {
+            next_res := call_value(vm, iterator, next_fn, .[]);
+            if vm.has_exception return;
+            if next_res.type != .OBJECT && next_res.type != .ARRAY {
+                throw_exception(vm, "TypeError: Iterator result is not an object");
+                return;
+            }
+
+            found_done, done_val := lookup_property(vm, next_res.object, "done");
+            if found_done && is_truthy(done_val) break;
+
+            found_value, item_val := lookup_property(vm, next_res.object, "value");
+            if found_value {
+                call_value(vm, set_val, adder_val, .[item_val]);
+                if vm.has_exception {
+                    iterator_close(vm, iterator);
+                    return;
+                }
+            }
+        }
+        return;
+    }
+
+    throw_exception(vm, "TypeError: Object is not iterable");
 }
 
 set_add :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -28,7 +118,7 @@ set_add :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
         object := this.object;
 
         for object.map_entries {
-            if values_strict_equal(it, value) {
+            if same_value_zero(it, value) {
                 return this;
             }
         }
@@ -47,7 +137,7 @@ set_has :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
         object := this.object;
 
         for object.map_entries {
-            if values_strict_equal(it, value) {
+            if same_value_zero(it, value) {
                 return .{ type = .BOOLEAN, boolean = true };
             }
         }
@@ -64,7 +154,7 @@ set_delete :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
         object := this.object;
 
         for object.map_entries {
-            if values_strict_equal(it, value) {
+            if same_value_zero(it, value) {
                 array_ordered_remove_by_index(*object.map_entries, it_index);
                 return .{ type = .BOOLEAN, boolean = true };
             }

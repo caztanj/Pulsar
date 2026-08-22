@@ -3364,6 +3364,14 @@ values_strict_equal :: (a: Value, b: Value) -> bool {
     return false;
 }
 
+same_value_zero :: (a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) && isnan(b.number) return true;
+        return a.number == b.number;
+    }
+    return values_strict_equal(a, b);
+}
+
 is_truthy :: (value: Value) -> bool {
     if #complete value.type == {
         case .UNDEFINED;       return false;
