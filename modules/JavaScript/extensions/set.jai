@@ -1,5 +1,5 @@
 init_vm_set :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "Set", set_constructor, length = 0.0);
+    object, prototype := add_global_object(vm, "Set", set_constructor, *vm.set_prototype, length = 0.0);
     if !object return;
 
     add_instance_method(vm, prototype, "add",        set_add);
@@ -17,15 +17,21 @@ set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
         return .{};
     }
 
-    object := this.object;
-    if !object return this;
+    ok, proto := get_prototype_from_constructor(vm, this, vm.set_prototype, "Set");
+    if !ok return .{};
+
+    object := allocate_object(vm);
     object.kind = .SET;
+    object.prototype = proto;
+
+    set_val := Value.{ type = .OBJECT, object = object };
 
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
-        populate_set_from_iterable(vm, this, arguments[0]);
+        populate_set_from_iterable(vm, set_val, arguments[0]);
+        if vm.has_exception return .{};
     }
 
-    return this;
+    return set_val;
 }
 
 populate_set_from_iterable :: (vm: *Vm, set_val: Value, iterable_val: Value) {

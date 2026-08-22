@@ -1,5 +1,5 @@
 init_vm_map :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "Map", map_constructor, length = 0.0);
+    object, prototype := add_global_object(vm, "Map", map_constructor, *vm.map_prototype, length = 0.0);
     if !object return;
 
     add_instance_method(vm, prototype, "set",     map_set);
@@ -17,15 +17,21 @@ map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
         return .{};
     }
 
-    object := this.object;
-    if !object return this;
+    ok, proto := get_prototype_from_constructor(vm, this, vm.map_prototype, "Map");
+    if !ok return .{};
+
+    object := allocate_object(vm);
     object.kind = .MAP;
+    object.prototype = proto;
+
+    map_val := Value.{ type = .OBJECT, object = object };
 
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
-        populate_map_from_iterable(vm, this, arguments[0]);
+        populate_map_from_iterable(vm, map_val, arguments[0]);
+        if vm.has_exception return .{};
     }
 
-    return this;
+    return map_val;
 }
 
 populate_map_from_iterable :: (vm: *Vm, map_val: Value, iterable_val: Value) {
