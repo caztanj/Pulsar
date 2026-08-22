@@ -2,13 +2,31 @@ init_vm_map :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Map", map_constructor, *vm.map_prototype, length = 0.0);
     if !object return;
 
-    add_instance_method(vm, prototype, "set",     map_set);
-    add_instance_method(vm, prototype, "get",     map_get);
-    add_instance_method(vm, prototype, "has",     map_has);
-    add_instance_method(vm, prototype, "delete",  map_delete);
-    add_instance_method(vm, prototype, "clear",   map_clear);
-    add_instance_method(vm, prototype, "size",    map_size);
-    add_instance_method(vm, prototype, "forEach", map_for_each);
+    if !vm.iterator_prototype {
+        vm.iterator_prototype = allocate_object(vm);
+        vm.iterator_prototype.prototype = vm.object_prototype;
+    }
+
+    if !vm.map_iterator_prototype {
+        vm.map_iterator_prototype = allocate_object(vm);
+        vm.map_iterator_prototype.prototype = vm.iterator_prototype;
+        add_instance_method(vm, vm.map_iterator_prototype, "next", map_iterator_next, length = 0.0);
+        add_static_property(vm, vm.map_iterator_prototype, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Map Iterator" }, writable = false, enumerable = false, configurable = true);
+    }
+
+    add_static_property(vm, prototype, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Map" }, writable = false, enumerable = false, configurable = true);
+
+    add_instance_method(vm, prototype, "set",      map_set);
+    add_instance_method(vm, prototype, "get",      map_get);
+    add_instance_method(vm, prototype, "has",      map_has);
+    add_instance_method(vm, prototype, "delete",   map_delete);
+    add_instance_method(vm, prototype, "clear",    map_clear);
+    add_instance_method(vm, prototype, "size",     map_size);
+    add_instance_method(vm, prototype, "forEach",  map_for_each);
+    add_instance_method(vm, prototype, "entries",  map_entries_method, length = 0.0);
+    add_instance_method(vm, prototype, "keys",     map_keys_method, length = 0.0);
+    add_instance_method(vm, prototype, "values",   map_values_method, length = 0.0);
+    add_instance_method(vm, prototype, "@@Symbol.iterator", map_entries_method, length = 0.0);
 }
 
 map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -276,4 +294,82 @@ map_for_each :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
     }
 
     return .{ type = .UNDEFINED };
+}
+
+create_map_iterator :: (vm: *Vm, map_val: Value, iteration_kind: int) -> Value {
+    if map_val.type != .OBJECT || !map_val.object || map_val.object.kind != .MAP {
+        throw_exception(vm, "TypeError: Method called on incompatible receiver");
+        return .{};
+    }
+
+    iter_obj := allocate_object(vm);
+    iter_obj.kind = .MAP_ITERATOR;
+    iter_obj.prototype = vm.map_iterator_prototype;
+    iter_obj.iterated_object = map_val.object;
+    iter_obj.iterator_index = 0;
+    iter_obj.iterator_kind = iteration_kind;
+
+    return Value.{ type = .OBJECT, object = iter_obj };
+}
+
+map_entries_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    return create_map_iterator(vm, this, 0); // 0 = entries (key+value)
+}
+
+map_keys_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    return create_map_iterator(vm, this, 1); // 1 = keys
+}
+
+map_values_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    return create_map_iterator(vm, this, 2); // 2 = values
+}
+
+create_iter_result_object :: (vm: *Vm, value: Value, done: bool) -> Value {
+    res := allocate_object(vm);
+    res.prototype = vm.object_prototype;
+    set_object_property(vm, res, "value", value);
+    set_object_property(vm, res, "done", Value.{ type = .BOOLEAN, boolean = done });
+    return Value.{ type = .OBJECT, object = res };
+}
+
+map_iterator_next :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .OBJECT || !this.object || this.object.kind != .MAP_ITERATOR {
+        throw_exception(vm, "TypeError: Method Map Iterator.prototype.next called on incompatible receiver");
+        return .{};
+    }
+
+    iter_obj := this.object;
+    map_obj := iter_obj.iterated_object;
+
+    if !map_obj {
+        return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
+    }
+
+    num_entries := map_obj.map_entries.count / 2;
+    index := iter_obj.iterator_index;
+
+    while index < num_entries {
+        k := map_obj.map_entries[index * 2];
+        v := map_obj.map_entries[index * 2 + 1];
+        iter_obj.iterator_index = index + 1;
+
+        result_val: Value;
+        if iter_obj.iterator_kind == 0 { // key+value
+            arr := allocate_object(vm);
+            arr.kind = .ARRAY;
+            arr.prototype = vm.array_prototype;
+            array_add(*arr.elements, k);
+            array_add(*arr.elements, v);
+            result_val = Value.{ type = .OBJECT, object = arr };
+        } else if iter_obj.iterator_kind == 1 { // key
+            result_val = k;
+        } else { // value
+            result_val = v;
+        }
+
+        return create_iter_result_object(vm, result_val, false);
+    }
+
+    iter_obj.iterated_object = null;
+    return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
 }

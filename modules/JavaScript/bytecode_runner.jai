@@ -3873,7 +3873,7 @@ Vm :: struct {
     root_shape:    *Shape;
 
     union {
-        builtin_prototypes: [37] *Gc_Object;
+        builtin_prototypes: [39] *Gc_Object;
         struct {
             object_prototype:  *Gc_Object;
             number_prototype:  *Gc_Object;
@@ -3912,6 +3912,8 @@ Vm :: struct {
             iterator_prototype:    *Gc_Object;
             map_prototype:         *Gc_Object;
             set_prototype:         *Gc_Object;
+            map_iterator_prototype:*Gc_Object;
+            set_iterator_prototype:*Gc_Object;
         };
     };
 

@@ -150,8 +150,10 @@ mark_object :: (vm: *Vm, object: *Gc_Object, visited_environments: *Table(*Envir
     for object.fields      mark_value(vm, it, visited_environments, is_minor);
     for object.elements    mark_value(vm, it, visited_environments, is_minor);
 
-    if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP {
+    if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP || object.kind == .WEAK_SET {
         for object.map_entries mark_value(vm, it, visited_environments, is_minor);
+    } else if object.kind == .MAP_ITERATOR || object.kind == .SET_ITERATOR {
+        if object.iterated_object mark_object(vm, object.iterated_object, visited_environments, is_minor);
     } else if object.kind == .PROMISE {
         mark_value(vm, object.promise_result, visited_environments, is_minor);
         for object.promise_then_callbacks mark_value(vm, it, visited_environments, is_minor);
@@ -536,6 +538,8 @@ Gc_Object_Kind :: enum u8 {
     WEAK_REF;
     WEAK_MAP;
     WEAK_SET;
+    MAP_ITERATOR;
+    SET_ITERATOR;
 }
 
 Gc_Object :: struct {
@@ -564,6 +568,12 @@ Gc_Object :: struct {
         primitive_value: Value;
 
         map_entries: [..] Value;
+
+        struct {
+            iterated_object: *Gc_Object;
+            iterator_index:  int;
+            iterator_kind:   int;
+        };
 
         struct {
             promise_status:         Promise_Status;

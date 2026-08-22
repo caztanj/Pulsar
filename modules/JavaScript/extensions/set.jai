@@ -2,6 +2,20 @@ init_vm_set :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Set", set_constructor, *vm.set_prototype, length = 0.0);
     if !object return;
 
+    if !vm.iterator_prototype {
+        vm.iterator_prototype = allocate_object(vm);
+        vm.iterator_prototype.prototype = vm.object_prototype;
+    }
+
+    if !vm.set_iterator_prototype {
+        vm.set_iterator_prototype = allocate_object(vm);
+        vm.set_iterator_prototype.prototype = vm.iterator_prototype;
+        add_instance_method(vm, vm.set_iterator_prototype, "next", set_iterator_next, length = 0.0);
+        add_static_property(vm, vm.set_iterator_prototype, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Set Iterator" }, writable = false, enumerable = false, configurable = true);
+    }
+
+    add_static_property(vm, prototype, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Set" }, writable = false, enumerable = false, configurable = true);
+
     add_instance_method(vm, prototype, "add",        set_add);
     add_instance_method(vm, prototype, "has",        set_has);
     add_instance_method(vm, prototype, "delete",     set_delete);
@@ -9,6 +23,10 @@ init_vm_set :: (vm: *Vm) {
     add_instance_method(vm, prototype, "size",       set_size);
     add_instance_method(vm, prototype, "forEach",    set_for_each);
     add_instance_method(vm, prototype, "isSubsetOf", set_is_subset_of);
+    add_instance_method(vm, prototype, "values",     set_values_method, length = 0.0);
+    add_instance_method(vm, prototype, "keys",       set_values_method, length = 0.0);
+    add_instance_method(vm, prototype, "entries",    set_entries_method, length = 0.0);
+    add_instance_method(vm, prototype, "@@Symbol.iterator", set_values_method, length = 0.0);
 }
 
 set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -282,4 +300,67 @@ set_is_subset_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     }
 
     return .{ type = .BOOLEAN, boolean = true };
+}
+
+create_set_iterator :: (vm: *Vm, set_val: Value, iteration_kind: int) -> Value {
+    if set_val.type != .OBJECT || !set_val.object || set_val.object.kind != .SET {
+        throw_exception(vm, "TypeError: Method called on incompatible receiver");
+        return .{};
+    }
+
+    iter_obj := allocate_object(vm);
+    iter_obj.kind = .SET_ITERATOR;
+    iter_obj.prototype = vm.set_iterator_prototype;
+    iter_obj.iterated_object = set_val.object;
+    iter_obj.iterator_index = 0;
+    iter_obj.iterator_kind = iteration_kind;
+
+    return Value.{ type = .OBJECT, object = iter_obj };
+}
+
+set_values_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    return create_set_iterator(vm, this, 2); // 2 = values
+}
+
+set_entries_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    return create_set_iterator(vm, this, 0); // 0 = entries ([value, value])
+}
+
+set_iterator_next :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .OBJECT || !this.object || this.object.kind != .SET_ITERATOR {
+        throw_exception(vm, "TypeError: Method Set Iterator.prototype.next called on incompatible receiver");
+        return .{};
+    }
+
+    iter_obj := this.object;
+    set_obj := iter_obj.iterated_object;
+
+    if !set_obj {
+        return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
+    }
+
+    num_entries := set_obj.map_entries.count;
+    index := iter_obj.iterator_index;
+
+    while index < num_entries {
+        v := set_obj.map_entries[index];
+        iter_obj.iterator_index = index + 1;
+
+        result_val: Value;
+        if iter_obj.iterator_kind == 0 { // entries: [v, v]
+            arr := allocate_object(vm);
+            arr.kind = .ARRAY;
+            arr.prototype = vm.array_prototype;
+            array_add(*arr.elements, v);
+            array_add(*arr.elements, v);
+            result_val = Value.{ type = .OBJECT, object = arr };
+        } else { // values / keys
+            result_val = v;
+        }
+
+        return create_iter_result_object(vm, result_val, false);
+    }
+
+    iter_obj.iterated_object = null;
+    return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
 }
