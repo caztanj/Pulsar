@@ -21,8 +21,6 @@ init_vm_number :: (vm: *Vm) {
         add_static_method(vm, object, "isInteger",     number_is_integer);
         add_static_method(vm, object, "isNaN",         number_is_nan_static);
         add_static_method(vm, object, "isSafeInteger", number_is_safe_integer);
-        add_static_method(vm, object, "parseFloat",    number_parse_float);
-        add_static_method(vm, object, "parseInt",      number_parse_int);
     }
 
     found_infinity, infinity_index := get_global_index(vm, "Infinity");
@@ -37,10 +35,24 @@ init_vm_number :: (vm: *Vm) {
         vm.current_realm.globals[nan_index].number = not_a_number_value;
     }
 
+    parse_int_val: Value;
+    parse_float_val: Value;
+
     add_global_object(vm, "parseInt",   number_parse_int,   length = 2.0, has_prototype = false);
+    found_pi, pi_idx := get_global_index(vm, "parseInt");
+    if found_pi parse_int_val = vm.current_realm.globals[pi_idx];
+
     add_global_object(vm, "parseFloat", number_parse_float, length = 1.0, has_prototype = false);
+    found_pf, pf_idx := get_global_index(vm, "parseFloat");
+    if found_pf parse_float_val = vm.current_realm.globals[pf_idx];
+
     add_global_object(vm, "isNaN",      global_is_nan,       length = 1.0, has_prototype = false);
     add_global_object(vm, "isFinite",   global_is_finite,    length = 1.0, has_prototype = false);
+
+    if object {
+        add_static_property(vm, object, "parseInt",   parse_int_val,   writable = true, enumerable = false, configurable = true);
+        add_static_property(vm, object, "parseFloat", parse_float_val, writable = true, enumerable = false, configurable = true);
+    }
 }
 
 global_is_finite :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
