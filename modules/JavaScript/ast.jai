@@ -3211,8 +3211,110 @@ Ast_Super_Expression :: struct {
     using base: Ast_Node;
 }
 
+decode_utf8_char :: (s: string, index: int) -> codepoint: u32, len: int {
+    if index >= s.count return 0, 0;
+    b0 := s[index];
+    if b0 < 0x80 {
+        return cast(u32) b0, 1;
+    } else if (b0 & 0xE0) == 0xC0 {
+        if index + 1 >= s.count return 0, 1;
+        b1 := s[index + 1];
+        b0_32: u32 = b0 & 0x1F;
+        b1_32: u32 = b1 & 0x3F;
+        cp := (b0_32 << 6) | b1_32;
+        return cp, 2;
+    } else if (b0 & 0xF0) == 0xE0 {
+        if index + 2 >= s.count return 0, 1;
+        b1 := s[index + 1];
+        b2 := s[index + 2];
+        b0_32: u32 = b0 & 0x0F;
+        b1_32: u32 = b1 & 0x3F;
+        b2_32: u32 = b2 & 0x3F;
+        cp := (b0_32 << 12) | (b1_32 << 6) | b2_32;
+        return cp, 3;
+    } else if (b0 & 0xF8) == 0xF0 {
+        if index + 3 >= s.count return 0, 1;
+        b1 := s[index + 1];
+        b2 := s[index + 2];
+        b3 := s[index + 3];
+        b0_32: u32 = b0 & 0x07;
+        b1_32: u32 = b1 & 0x3F;
+        b2_32: u32 = b2 & 0x3F;
+        b3_32: u32 = b3 & 0x3F;
+        cp := (b0_32 << 18) | (b1_32 << 12) | (b2_32 << 6) | b3_32;
+        return cp, 4;
+    }
+    return 0, 1;
+}
+
+is_ecma_whitespace_or_line_terminator :: (cp: u32) -> bool {
+    if cp == 0x0009 || cp == 0x000A || cp == 0x000B || cp == 0x000C || cp == 0x000D || cp == 0x0020 {
+        return true;
+    }
+    if cp == 0x00A0 || cp == 0x1680 || cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000 || cp == 0xFEFF {
+        return true;
+    }
+    if cp >= 0x2000 && cp <= 0x200A {
+        return true;
+    }
+    return false;
+}
+
+trim_ecma_whitespace :: (s: string) -> string {
+    start := 0;
+    while start < s.count {
+        cp, len := decode_utf8_char(s, start);
+        if is_ecma_whitespace_or_line_terminator(cp) {
+            start += len;
+        } else {
+            break;
+        }
+    }
+
+    last_non_ws := start;
+    idx := start;
+    while idx < s.count {
+        cp, len := decode_utf8_char(s, idx);
+        if !is_ecma_whitespace_or_line_terminator(cp) {
+            last_non_ws = idx + len;
+        }
+        idx += len;
+    }
+
+    if start >= last_non_ws return "";
+    return slice(s, start, last_non_ws - start);
+}
+
+trim_left_ecma_whitespace :: (s: string) -> string {
+    start := 0;
+    while start < s.count {
+        cp, len := decode_utf8_char(s, start);
+        if is_ecma_whitespace_or_line_terminator(cp) {
+            start += len;
+        } else {
+            break;
+        }
+    }
+    if start >= s.count return "";
+    return slice(s, start, s.count - start);
+}
+
+trim_right_ecma_whitespace :: (s: string) -> string {
+    last_non_ws := 0;
+    idx := 0;
+    while idx < s.count {
+        cp, len := decode_utf8_char(s, idx);
+        if !is_ecma_whitespace_or_line_terminator(cp) {
+            last_non_ws = idx + len;
+        }
+        idx += len;
+    }
+    if last_non_ws == 0 return "";
+    return slice(s, 0, last_non_ws);
+}
+
 parse_js_number_literal :: (text: string) -> float64 {
-    s := trim(text);
+    s := trim_ecma_whitespace(text);
     if !s return 0.0;
     if s == "Infinity" || s == "+Infinity" return positive_infinity_value;
     if s == "-Infinity" return negative_infinity_value;
@@ -3227,7 +3329,7 @@ parse_js_number_literal :: (text: string) -> float64 {
             else if c >= #char "a" && c <= #char "f" digit = cast(u64) (c - #char "a" + 10);
             else if c >= #char "A" && c <= #char "F" digit = cast(u64) (c - #char "A" + 10);
             else if c == #char "_" continue;
-            else break;
+            else return not_a_number_value;
             val = (val << 4) | digit;
         }
         return cast(float64) val;
@@ -3239,7 +3341,7 @@ parse_js_number_literal :: (text: string) -> float64 {
             if c == #char "0" || c == #char "1" {
                 val = (val << 1) | cast(u64) (c - #char "0");
             } else if c == #char "_" continue;
-            else break;
+            else return not_a_number_value;
         }
         return cast(float64) val;
     } else if starts_with(s, "0o") || starts_with(s, "0O") {
@@ -3250,12 +3352,12 @@ parse_js_number_literal :: (text: string) -> float64 {
             if c >= #char "0" && c <= #char "7" {
                 val = (val << 3) | cast(u64) (c - #char "0");
             } else if c == #char "_" continue;
-            else break;
+            else return not_a_number_value;
         }
         return cast(float64) val;
     }
 
     res, success, rem := string_to_float64(s);
-    if !success || trim(rem).count > 0 return not_a_number_value;
+    if !success || trim_ecma_whitespace(rem).count > 0 return not_a_number_value;
     return res;
 }

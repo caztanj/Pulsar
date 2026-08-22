@@ -177,55 +177,6 @@ number_parse_float :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     return .{ type = .NUMBER, number = string_to_float64(input_string) };
 }
 
-decode_utf8_char :: (s: string, index: int) -> codepoint: u32, len: int {
-    if index >= s.count return 0, 0;
-    b0 := s[index];
-    if b0 < 0x80 {
-        return cast(u32) b0, 1;
-    } else if (b0 & 0xE0) == 0xC0 {
-        if index + 1 >= s.count return 0, 1;
-        b1 := s[index + 1];
-        b0_32: u32 = b0 & 0x1F;
-        b1_32: u32 = b1 & 0x3F;
-        cp := (b0_32 << 6) | b1_32;
-        return cp, 2;
-    } else if (b0 & 0xF0) == 0xE0 {
-        if index + 2 >= s.count return 0, 1;
-        b1 := s[index + 1];
-        b2 := s[index + 2];
-        b0_32: u32 = b0 & 0x0F;
-        b1_32: u32 = b1 & 0x3F;
-        b2_32: u32 = b2 & 0x3F;
-        cp := (b0_32 << 12) | (b1_32 << 6) | b2_32;
-        return cp, 3;
-    } else if (b0 & 0xF8) == 0xF0 {
-        if index + 3 >= s.count return 0, 1;
-        b1 := s[index + 1];
-        b2 := s[index + 2];
-        b3 := s[index + 3];
-        b0_32: u32 = b0 & 0x07;
-        b1_32: u32 = b1 & 0x3F;
-        b2_32: u32 = b2 & 0x3F;
-        b3_32: u32 = b3 & 0x3F;
-        cp := (b0_32 << 18) | (b1_32 << 12) | (b2_32 << 6) | b3_32;
-        return cp, 4;
-    }
-    return 0, 1;
-}
-
-is_ecma_whitespace_or_line_terminator :: (cp: u32) -> bool {
-    if cp == 0x0009 || cp == 0x000A || cp == 0x000B || cp == 0x000C || cp == 0x000D || cp == 0x0020 {
-        return true;
-    }
-    if cp == 0x00A0 || cp == 0x1680 || cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000 || cp == 0xFEFF {
-        return true;
-    }
-    if cp >= 0x2000 && cp <= 0x200A {
-        return true;
-    }
-    return false;
-}
-
 javascript_parse_int :: (input_string: string, radix: int) -> float64 {
     index := 0;
     while index < input_string.count {

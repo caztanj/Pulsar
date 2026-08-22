@@ -188,7 +188,7 @@ string_repeat :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 string_trim :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .STRING return .{ type = .UNDEFINED };
 
-    result           := trim(this.s);
+    result           := trim_ecma_whitespace(this.s);
     allocated_result := copy_string(result);
 
     table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
@@ -394,7 +394,7 @@ string_pad_end :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 string_trim_start :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .STRING return .{ type = .UNDEFINED };
 
-    result           := trim_left(this.s);
+    result           := trim_left_ecma_whitespace(this.s);
     allocated_result := copy_string(result);
 
     table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
@@ -405,7 +405,7 @@ string_trim_start :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
 string_trim_end :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .STRING return .{ type = .UNDEFINED };
 
-    result           := trim_right(this.s);
+    result           := trim_right_ecma_whitespace(this.s);
     allocated_result := copy_string(result);
 
     table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
