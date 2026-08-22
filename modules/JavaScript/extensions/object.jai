@@ -179,7 +179,7 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 
     if object.shape {
         for object.shape.property_names {
-            if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+            if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", it));
@@ -222,10 +222,16 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 
     if object.shape {
         for object.shape.property_names {
+            if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
+            if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
+
+            found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", it));
+            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+
             offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
 
             if !offset_pointer || offset_pointer.* >= object.fields.count continue;
-            if object.fields[offset_pointer.*].type == .EMPTY         continue;
+            if object.fields[offset_pointer.*].type == .EMPTY || object.fields[offset_pointer.*].type == .UNDEFINED continue;
 
             array_add(*result.elements, object.fields[offset_pointer.*]);
         }
@@ -267,10 +273,16 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 
     if object.shape {
         for object.shape.property_names {
+            if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
+            if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
+
+            found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", it));
+            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+
             offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
 
             if !offset_pointer || offset_pointer.* >= object.fields.count continue;
-            if object.fields[offset_pointer.*].type == .EMPTY         continue;
+            if object.fields[offset_pointer.*].type == .EMPTY || object.fields[offset_pointer.*].type == .UNDEFINED continue;
 
             entry := allocate_object(vm);
             entry.kind      = .ARRAY;

@@ -2,6 +2,8 @@ init_vm_json :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "JSON");
     if !object return;
 
+    set_object_property(vm, object, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "JSON" });
+
     add_static_method(vm, object, "stringify", json_stringify);
     add_static_method(vm, object, "parse",     json_parse);
 }

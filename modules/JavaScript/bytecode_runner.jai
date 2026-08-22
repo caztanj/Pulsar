@@ -1705,11 +1705,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 for curr_obj.shape.property_names {
                                     offset_pointer := table_find_pointer(*curr_obj.shape.property_offsets, it);
 
+                                    if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
                                     if !offset_pointer || offset_pointer.* >= curr_obj.fields.count continue;
-                                    if curr_obj.fields[offset_pointer.*].type == .UNDEFINED         continue;
+                                    if curr_obj.fields[offset_pointer.*].type == .UNDEFINED || curr_obj.fields[offset_pointer.*].type == .EMPTY continue;
 
                                     is_enum := true;
-                                    if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" || starts_with(it, "@@") || curr_obj.kind == .GLOBAL_PROXY {
+                                    if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
                                         is_enum = false;
                                     }
                                     found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, tprint("attr_enumerable_%", it));
@@ -2314,38 +2315,41 @@ add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = 
         vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
         vm.current_realm.globals[index].native_function = native_function;
         vm.current_realm.globals[index].object          = object;
+
+        prototype: *Gc_Object;
+        if has_prototype {
+            if prototype_slot && prototype_slot.* {
+                prototype = prototype_slot.*;
+            } else {
+                prototype           = allocate_object(vm);
+                prototype.prototype = parent_prototype;
+                if prototype_slot prototype_slot.* = prototype;
+            }
+
+            prototype_value := Value.{
+                type   = .OBJECT,
+                object = prototype,
+            };
+
+            add_static_property(vm, object,    "prototype",   prototype_value);
+            add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
+        } else {
+            object.is_not_constructor = true;
+        }
+
+        set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
+        set_object_property(vm, object, "name",   .{ type = .STRING, s      = name });
+
+        return object, prototype;
     } else {
         object.prototype = parent_prototype;
+        object.is_not_constructor = true;
 
         vm.current_realm.globals[index].type   = .OBJECT;
         vm.current_realm.globals[index].object = object;
+
+        return object, null;
     }
-
-    prototype: *Gc_Object;
-    if has_prototype {
-        if prototype_slot && prototype_slot.* {
-            prototype = prototype_slot.*;
-        } else {
-            prototype           = allocate_object(vm);
-            prototype.prototype = parent_prototype;
-            if prototype_slot prototype_slot.* = prototype;
-        }
-
-        prototype_value := Value.{
-            type   = .OBJECT,
-            object = prototype,
-        };
-
-        add_static_property(vm, object,    "prototype",   prototype_value);
-        add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
-    } else {
-        object.is_not_constructor = true;
-    }
-
-    set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
-    set_object_property(vm, object, "name",   .{ type = .STRING, s      = name });
-
-    return object, prototype;
 }
 
 get_global_index :: (vm: *Vm, name: string) -> found: bool, index: int {

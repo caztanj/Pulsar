@@ -419,6 +419,7 @@ add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: 
     };
 
     set_object_property(vm, prototype, name, value);
+    set_object_property(vm, prototype, tprint("attr_enumerable_%", name), .{ type = .BOOLEAN, boolean = false });
 }
 
 add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function, length: float64 = 0.0) {
@@ -435,10 +436,20 @@ add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Nativ
     };
 
     set_object_property(vm, object, name, value);
+    set_object_property(vm, object, tprint("attr_enumerable_%", name), .{ type = .BOOLEAN, boolean = false });
 }
 
-add_static_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value) {
+add_static_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value, writable: bool = true, enumerable: bool = false, configurable: bool = true) {
     set_object_property(vm, object, name, value);
+    if !enumerable {
+        set_object_property(vm, object, tprint("attr_enumerable_%", name), .{ type = .BOOLEAN, boolean = false });
+    }
+    if !writable {
+        set_object_property(vm, object, tprint("attr_writable_%", name), .{ type = .BOOLEAN, boolean = false });
+    }
+    if !configurable {
+        set_object_property(vm, object, tprint("attr_configurable_%", name), .{ type = .BOOLEAN, boolean = false });
+    }
 }
 
 transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *Shape, int {
