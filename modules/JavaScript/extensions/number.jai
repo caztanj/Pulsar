@@ -70,16 +70,27 @@ number_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     number_value: float64 = 0.0;
 
     if arguments.count > 0 {
-        number_value = abstract_to_number(vm, arguments[0]);
+        arg := arguments[0];
+        prim := to_primitive(vm, arg, .NUMBER);
         if vm.has_exception return .{};
+
+        if prim.type == .BIGINT {
+            number_value = cast(float64) prim.bigint_val;
+        } else {
+            number_value = abstract_to_number(vm, prim);
+            if vm.has_exception return .{};
+        }
     }
 
     if is_new {
+        ok, proto := get_prototype_from_constructor(vm, this, vm.number_prototype, "Number");
+        if !ok return .{};
+
         number_object := allocate_object(vm);
 
         number_object.kind            = .NUMBER_WRAPPER;
         number_object.primitive_value = .{ type = .NUMBER, number = number_value };
-        number_object.prototype       = vm.number_prototype;
+        number_object.prototype       = proto;
 
         return .{ type = .OBJECT, object = number_object };
     }
