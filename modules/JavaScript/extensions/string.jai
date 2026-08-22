@@ -2,6 +2,9 @@ init_vm_string :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "String", string_constructor, *vm.string_prototype, length = 1.0);
     if !object return;
 
+    prototype.kind = .STRING_WRAPPER;
+    prototype.primitive_value = .{ type = .STRING, s = "" };
+
     add_instance_method(vm, prototype, "indexOf",     string_index_of);
     add_instance_method(vm, prototype, "substring",   string_substring);
     add_instance_method(vm, prototype, "toLowerCase", string_to_lower_case);

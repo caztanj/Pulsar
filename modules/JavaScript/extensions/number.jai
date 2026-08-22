@@ -1,6 +1,9 @@
 init_vm_number :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Number", number_constructor, *vm.number_prototype, length = 1.0);
     if object {
+        prototype.kind = .NUMBER_WRAPPER;
+        prototype.primitive_value = .{ type = .NUMBER, number = 0.0 };
+
         add_instance_method(vm, prototype, "toString", number_to_string);
         add_instance_method(vm, prototype, "valueOf",  number_value_of);
         add_instance_method(vm, prototype, "toFixed",  number_to_fixed);

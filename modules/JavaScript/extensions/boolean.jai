@@ -2,6 +2,9 @@ init_vm_boolean :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Boolean", boolean_constructor, *vm.boolean_prototype, length = 1.0);
     if !object return;
 
+    prototype.kind = .BOOLEAN_WRAPPER;
+    prototype.primitive_value = .{ type = .BOOLEAN, boolean = false };
+
     add_instance_method(vm, prototype, "toString", boolean_to_string);
     add_instance_method(vm, prototype, "valueOf",  boolean_value_of);
 }

@@ -678,18 +678,21 @@ object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     } else if this.type == .OBJECT && this.object {
         obj = this.object;
         kind := obj.kind;
-        if kind == .ARRAY                builtin_tag = "Array";
-        else if kind == .DATE            builtin_tag = "Date";
-        else if kind == .REGEXP          builtin_tag = "RegExp";
-        else if kind == .BOOLEAN_WRAPPER builtin_tag = "Boolean";
-        else if kind == .NUMBER_WRAPPER  builtin_tag = "Number";
-        else if kind == .STRING_WRAPPER  builtin_tag = "String";
-        else if kind == .BIGINT_WRAPPER  builtin_tag = "BigInt";
-        else if is_error_object(vm, obj) builtin_tag = "Error";
-        else if kind == .PROMISE         builtin_tag = "Promise";
-        else if kind == .MAP             builtin_tag = "Map";
-        else if kind == .SET             builtin_tag = "Set";
-        else if kind == .WEAK_MAP        builtin_tag = "WeakMap";
+        if kind == .ARRAY || obj == vm.array_prototype                                  builtin_tag = "Array";
+        else if kind == .DATE || obj == vm.date_prototype                               builtin_tag = "Date";
+        else if kind == .REGEXP || obj == vm.regexp_prototype                           builtin_tag = "RegExp";
+        else if kind == .BOOLEAN_WRAPPER || obj == vm.boolean_prototype                 builtin_tag = "Boolean";
+        else if kind == .NUMBER_WRAPPER || obj == vm.number_prototype                   builtin_tag = "Number";
+        else if kind == .STRING_WRAPPER || obj == vm.string_prototype                   builtin_tag = "String";
+        else if kind == .BIGINT_WRAPPER || obj == vm.bigint_prototype                   builtin_tag = "BigInt";
+        else if is_error_object(vm, obj) || obj == vm.error_prototype                   builtin_tag = "Error";
+        else if kind == .PROMISE                                                        builtin_tag = "Promise";
+        else if kind == .MAP || obj == vm.map_prototype                                 builtin_tag = "Map";
+        else if kind == .SET || obj == vm.set_prototype                                 builtin_tag = "Set";
+        else if kind == .WEAK_MAP || obj == vm.weak_map_prototype                       builtin_tag = "WeakMap";
+        else if kind == .WEAK_SET || obj == vm.weak_set_prototype                       builtin_tag = "WeakSet";
+        else if kind == .MAP_ITERATOR                                                   builtin_tag = "Map Iterator";
+        else if kind == .SET_ITERATOR                                                   builtin_tag = "Set Iterator";
     }
 
     if obj {
