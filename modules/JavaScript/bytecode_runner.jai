@@ -2431,6 +2431,7 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_weak_ref(vm);
     init_vm_weak_map(vm);
     init_vm_temporal(vm);
+    init_vm_iterator(vm);
 }
 
 init_vm_core :: (vm: *Vm) {
@@ -3855,7 +3856,7 @@ Vm :: struct {
     root_shape:    *Shape;
 
     union {
-        builtin_prototypes: [31] *Gc_Object;
+        builtin_prototypes: [33] *Gc_Object;
         struct {
             object_prototype:  *Gc_Object;
             number_prototype:  *Gc_Object;
@@ -3889,6 +3890,7 @@ Vm :: struct {
             shared_array_buffer_prototype:*Gc_Object;
             data_view_prototype:   *Gc_Object;
             bigint_prototype:      *Gc_Object;
+            iterator_prototype:    *Gc_Object;
         };
     };
 

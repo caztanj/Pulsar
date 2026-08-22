@@ -129,6 +129,7 @@ Permission :: enum_flags {
 #load "extensions/weak_ref.jai";
 #load "extensions/weak_map.jai";
 #load "extensions/temporal.jai";
+#load "extensions/iterator.jai";
 
 #scope_module
 
