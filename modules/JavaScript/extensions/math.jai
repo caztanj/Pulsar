@@ -29,6 +29,8 @@ init_vm_math :: (vm: *Vm) {
 
     add_static_property(vm, object, "PI", .{ type = .NUMBER, number = 3.141592653589793 });
     add_static_property(vm, object, "E",  .{ type = .NUMBER, number = 2.718281828459045 });
+
+    add_static_property(vm, object, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Math" }, writable = false, enumerable = false, configurable = true);
 }
 
 math_min :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
