@@ -1270,15 +1270,17 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
     if token.type == .NUMBER {
         advance(parser);
 
+        clean_text := strip_underscores(token.text);
+
         if ends_with(token.text, "n") || ends_with(token.text, "N") {
             node := New(Ast_Literal_BigInt);
             node.kind   = .LITERAL_BIGINT;
             node.line   = token.line;
             node.column = token.column;
-            slice := token.text;
+            slice := clean_text;
             slice.count -= 1;
-            val, _ := string_to_int(slice);
-            node.value  = cast(s64) val;
+            val, _ := parse_string_to_bigint(slice);
+            node.value  = val;
             node.text   = token.text;
             return xx node;
         }
@@ -1288,7 +1290,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
         node.kind   = .LITERAL_NUMBER;
         node.line   = token.line;
         node.column = token.column;
-        node.value  = parse_js_number_literal(token.text);
+        node.value  = parse_js_number_literal(clean_text);
         node.text   = token.text;
 
         return xx node;
@@ -3313,6 +3315,22 @@ trim_right_ecma_whitespace :: (s: string) -> string {
     return slice(s, 0, last_non_ws);
 }
 
+strip_underscores :: (text: string) -> string {
+    if find_index_from_left(text, #char "_") == -1 return text;
+    buf := cast(*u8) talloc(text.count);
+    n := 0;
+    for i: 0..text.count-1 {
+        if text[i] != #char "_" {
+            buf[n] = text[i];
+            n += 1;
+        }
+    }
+    s: string;
+    s.data = buf;
+    s.count = n;
+    return s;
+}
+
 parse_js_number_literal :: (text: string) -> float64 {
     s := trim_ecma_whitespace(text);
     if !s return 0.0;
@@ -3328,7 +3346,6 @@ parse_js_number_literal :: (text: string) -> float64 {
             if c >= #char "0" && c <= #char "9" digit = cast(u64) (c - #char "0");
             else if c >= #char "a" && c <= #char "f" digit = cast(u64) (c - #char "a" + 10);
             else if c >= #char "A" && c <= #char "F" digit = cast(u64) (c - #char "A" + 10);
-            else if c == #char "_" continue;
             else return not_a_number_value;
             val = (val << 4) | digit;
         }
@@ -3340,8 +3357,7 @@ parse_js_number_literal :: (text: string) -> float64 {
             c := s[i];
             if c == #char "0" || c == #char "1" {
                 val = (val << 1) | cast(u64) (c - #char "0");
-            } else if c == #char "_" continue;
-            else return not_a_number_value;
+            } else return not_a_number_value;
         }
         return cast(float64) val;
     } else if starts_with(s, "0o") || starts_with(s, "0O") {
@@ -3351,8 +3367,7 @@ parse_js_number_literal :: (text: string) -> float64 {
             c := s[i];
             if c >= #char "0" && c <= #char "7" {
                 val = (val << 3) | cast(u64) (c - #char "0");
-            } else if c == #char "_" continue;
-            else return not_a_number_value;
+            } else return not_a_number_value;
         }
         return cast(float64) val;
     }
