@@ -128,15 +128,21 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
             }
         }
 
-        if current.kind == .PROXY {
+        if !starts_with(name, "attr_") && !starts_with(name, "__") && current.kind == .PROXY {
             offset_h, found_h := shape_lookup_property(current.shape, "handler", -1);
             offset_t, found_t := shape_lookup_property(current.shape, "target", -1);
             if found_h && found_t && offset_h < current.fields.count && offset_t < current.fields.count {
                 handler := current.fields[offset_h];
                 target  := current.fields[offset_t];
 
-                if handler.type == .OBJECT {
+                if handler.type == .NULL || handler.type == .UNDEFINED {
+                    throw_exception(vm, "TypeError: Cannot perform 'get' on a proxy that has been revoked");
+                    return false, .{};
+                }
+
+                if handler.type == .OBJECT || handler.type == .ARRAY || handler.type == .FUNCTION || handler.type == .NATIVE_FUNCTION {
                     found_get, get_value := lookup_property(vm, handler.object, "get");
+                    if vm.has_exception return false, .{};
                     if found_get && (get_value.type == .FUNCTION || get_value.type == .NATIVE_FUNCTION) {
                         target_argument   := target;
                         property_argument := Value.{ type = .STRING, s = name };
@@ -146,7 +152,7 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
                     }
                 }
 
-                if target.type == .OBJECT {
+                if target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION {
                     f, v := lookup_property(vm, target.object, name);
                     return f, v;
                 }
@@ -168,6 +174,11 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
         if found_h && found_t && offset_h < object.fields.count && offset_t < object.fields.count {
             handler := object.fields[offset_h];
             target  := object.fields[offset_t];
+
+            if handler.type == .NULL || handler.type == .UNDEFINED {
+                throw_exception(vm, "TypeError: Cannot perform 'has' on a proxy that has been revoked");
+                return false;
+            }
 
             if handler.type == .OBJECT || handler.type == .ARRAY || handler.type == .FUNCTION || handler.type == .NATIVE_FUNCTION {
                 found_trap, trap_value := lookup_property(vm, handler.object, "has");
@@ -389,8 +400,8 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     }
 
     if !starts_with(name, "attr_") && object.shape {
-        found_writ, writ_val := lookup_property(vm, object, tprint("attr_writable_%", name));
-        if found_writ && writ_val.type == .BOOLEAN && !writ_val.boolean {
+        offset_writ, found_writ := shape_lookup_property(object.shape, tprint("attr_writable_%", name), -1);
+        if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
             return;
         }
     }
@@ -555,5 +566,31 @@ is_constructor :: (vm: *Vm, value: Value) -> bool {
     }
     return false;
 }
+
+is_array_value :: (vm: *Vm, val: Value) -> (ok: bool, is_arr: bool) {
+    if val.type == .ARRAY return true, true;
+    if val.type != .OBJECT || !val.object return true, false;
+
+    obj := val.object;
+    if obj.kind == .ARRAY return true, true;
+    if obj.kind == .PROXY {
+        offset_h, found_h := shape_lookup_property(obj.shape, "handler", -1);
+        offset_t, found_t := shape_lookup_property(obj.shape, "target", -1);
+        if !found_h || !found_t || offset_h >= obj.fields.count || offset_t >= obj.fields.count {
+            throw_exception(vm, "TypeError: Cannot perform 'IsArray' on a proxy that has been revoked");
+            return false, false;
+        }
+        handler := obj.fields[offset_h];
+        target  := obj.fields[offset_t];
+        if handler.type == .NULL || handler.type == .UNDEFINED {
+            throw_exception(vm, "TypeError: Cannot perform 'IsArray' on a proxy that has been revoked");
+            return false, false;
+        }
+        ok, is_arr := is_array_value(vm, target);
+        return ok, is_arr;
+    }
+    return true, false;
+}
+
 
 

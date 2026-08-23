@@ -666,15 +666,18 @@ object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     obj: *Gc_Object;
     builtin_tag := "Object";
 
-    if this.type == .NUMBER {
+    ok, is_arr := is_array_value(vm, this);
+    if !ok return .{};
+
+    if is_arr {
+        builtin_tag = "Array";
+        if this.type == .OBJECT || this.type == .ARRAY obj = this.object;
+    } else if this.type == .NUMBER {
         builtin_tag = "Number";
     } else if this.type == .STRING {
         builtin_tag = "String";
     } else if this.type == .BOOLEAN {
         builtin_tag = "Boolean";
-    } else if this.type == .ARRAY {
-        builtin_tag = "Array";
-        obj = this.object;
     } else if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
         builtin_tag = "Function";
         obj = this.object;
@@ -688,8 +691,7 @@ object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     } else if this.type == .OBJECT && this.object {
         obj = this.object;
         kind := obj.kind;
-        if kind == .ARRAY || obj == vm.array_prototype                                  builtin_tag = "Array";
-        else if kind == .DATE || obj == vm.date_prototype                               builtin_tag = "Date";
+        if kind == .DATE || obj == vm.date_prototype                                     builtin_tag = "Date";
         else if kind == .REGEXP || obj == vm.regexp_prototype                           builtin_tag = "RegExp";
         else if kind == .BOOLEAN_WRAPPER || obj == vm.boolean_prototype                 builtin_tag = "Boolean";
         else if kind == .NUMBER_WRAPPER || obj == vm.number_prototype                   builtin_tag = "Number";
@@ -707,6 +709,7 @@ object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 
     if obj {
         found_tag, tag_val := lookup_property(vm, obj, "@@Symbol.toStringTag");
+        if vm.has_exception return .{};
         if found_tag && tag_val.type == .STRING {
             return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", tag_val.s)) };
         }

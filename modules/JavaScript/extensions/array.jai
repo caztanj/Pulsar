@@ -73,8 +73,10 @@ array_is_array :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
 
     argument := arguments[0];
+    ok, is_arr := is_array_value(vm, argument);
+    if !ok return .{};
 
-    return .{ type = .BOOLEAN, boolean = (argument.type == .ARRAY || (argument.type == .OBJECT && argument.object.kind == .ARRAY)) };
+    return .{ type = .BOOLEAN, boolean = is_arr };
 }
 
 array_push :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
