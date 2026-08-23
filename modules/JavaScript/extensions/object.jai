@@ -868,7 +868,7 @@ object_get_own_property_names :: (vm: *Vm, this: Value, arguments: [] Value, is_
 
     if target_object.shape {
         for target_object.shape.property_names {
-            if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+            if starts_with(it, "@@") || starts_with(it, "attr_") || starts_with(it, "__") continue;
             offset_pointer := table_find_pointer(*target_object.shape.property_offsets, it);
             if offset_pointer && offset_pointer.* < target_object.fields.count && target_object.fields[offset_pointer.*].type != .EMPTY {
                 array_add(*array_object.elements, Value.{ type = .STRING, s = allocate_string(vm, it) });

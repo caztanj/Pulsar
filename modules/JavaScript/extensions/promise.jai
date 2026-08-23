@@ -32,14 +32,14 @@ create_resolving_functions :: (vm: *Vm, promise_val: Value) -> (resolve: Value, 
     set_object_property(vm, resolve_obj, "__promise", promise_val);
     set_object_property(vm, resolve_obj, "__already_resolved", .{ type = .OBJECT, object = already_resolved_obj });
 
-    set_object_property(vm, resolve_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, resolve_obj, "length", .{ type = .NUMBER, number = 1.0 });
-    set_object_property(vm, resolve_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, resolve_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, resolve_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, resolve_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, resolve_obj, "attr_writable_length", .{ type = .BOOLEAN, boolean = false });
     set_object_property(vm, resolve_obj, "attr_enumerable_length", .{ type = .BOOLEAN, boolean = false });
     set_object_property(vm, resolve_obj, "attr_configurable_length", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, resolve_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, resolve_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, resolve_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
 
     resolve_val := Value.{
         type            = .NATIVE_FUNCTION,
@@ -53,14 +53,14 @@ create_resolving_functions :: (vm: *Vm, promise_val: Value) -> (resolve: Value, 
     set_object_property(vm, reject_obj, "__promise", promise_val);
     set_object_property(vm, reject_obj, "__already_resolved", .{ type = .OBJECT, object = already_resolved_obj });
 
-    set_object_property(vm, reject_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, reject_obj, "length", .{ type = .NUMBER, number = 1.0 });
-    set_object_property(vm, reject_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, reject_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, reject_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, reject_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, reject_obj, "attr_writable_length", .{ type = .BOOLEAN, boolean = false });
     set_object_property(vm, reject_obj, "attr_enumerable_length", .{ type = .BOOLEAN, boolean = false });
     set_object_property(vm, reject_obj, "attr_configurable_length", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, reject_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, reject_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, reject_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
 
     reject_val := Value.{
         type            = .NATIVE_FUNCTION,
@@ -396,14 +396,14 @@ create_promise_capability_record :: (vm: *Vm, constructor_val: Value) -> (succes
     executor_obj.prototype = vm.function_prototype;
     set_object_property(vm, executor_obj, "__capability", .{ type = .OBJECT, object = capability_obj });
 
-    set_object_property(vm, executor_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, executor_obj, "length", .{ type = .NUMBER, number = 2.0 });
-    set_object_property(vm, executor_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, executor_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, executor_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, executor_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, executor_obj, "attr_writable_length", .{ type = .BOOLEAN, boolean = false });
     set_object_property(vm, executor_obj, "attr_enumerable_length", .{ type = .BOOLEAN, boolean = false });
     set_object_property(vm, executor_obj, "attr_configurable_length", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, executor_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, executor_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, executor_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
 
     executor_val := Value.{
         type            = .NATIVE_FUNCTION,
