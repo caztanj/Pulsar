@@ -29,6 +29,14 @@ init_vm_object :: (vm: *Vm) {
 }
 
 object_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if is_new && (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION || (this.type == .OBJECT && this.object && this.object.kind == .PROXY)) && this.object != vm.current_native_callee.object {
+        ok, proto := get_prototype_from_constructor(vm, this, vm.object_prototype, "Object");
+        if !ok return .{};
+        object := allocate_object(vm);
+        object.prototype = proto;
+        return .{ type = .OBJECT, object = object };
+    }
+
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
         argument := arguments[0];
         if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION || argument.type == .GENERATOR {
