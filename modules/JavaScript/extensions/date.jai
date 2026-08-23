@@ -50,6 +50,17 @@ days_before_month :: (month: int, is_leap: bool) -> int {
     return days;
 }
 
+get_local_timezone_offset_millis :: () -> float64 {
+    now := current_time_consensus();
+    calendar_utc := to_calendar(now, .UTC);
+    calendar_local := to_calendar(now, .LOCAL);
+    return cast(float64) (calendar_local.hour - calendar_utc.hour) * 3600000.0 + cast(float64) (calendar_local.minute - calendar_utc.minute) * 60000.0;
+}
+
+get_local_date_components :: (milliseconds: float64) -> Date_Components {
+    return millis_to_components(milliseconds + get_local_timezone_offset_millis());
+}
+
 compute_date_millis :: (year_input: int, month_input: int, day_input: int, hour_input: int, minute_input: int, second_input: int, millisecond_input: int, zone: Time_Zone) -> float64 {
     year := year_input;
     month := month_input;
@@ -68,11 +79,7 @@ compute_date_millis :: (year_input: int, month_input: int, day_input: int, hour_
     total_milliseconds := cast(float64) total_days * 86400000.0 + cast(float64) hour_input * 3600000.0 + cast(float64) minute_input * 60000.0 + cast(float64) second_input * 1000.0 + cast(float64) millisecond_input;
 
     if zone == .LOCAL {
-        now := current_time_consensus();
-        calendar_utc := to_calendar(now, .UTC);
-        calendar_local := to_calendar(now, .LOCAL);
-        timezone_offset_milliseconds := cast(float64) (calendar_local.hour - calendar_utc.hour) * 3600000.0 + cast(float64) (calendar_local.minute - calendar_utc.minute) * 60000.0;
-        total_milliseconds -= timezone_offset_milliseconds;
+        total_milliseconds -= get_local_timezone_offset_millis();
     }
 
     return total_milliseconds;
@@ -540,7 +547,7 @@ date_get_full_year :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.year };
 }
@@ -550,7 +557,7 @@ date_get_month :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.month };
 }
@@ -560,7 +567,7 @@ date_get_date :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.day };
 }
@@ -570,7 +577,7 @@ date_get_hours :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.hour };
 }
@@ -580,7 +587,7 @@ date_get_minutes :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.minute };
 }
@@ -590,7 +597,7 @@ date_get_seconds :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.second };
 }
@@ -600,7 +607,7 @@ date_get_milliseconds :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
 
     if isnan(milliseconds) || isinf(milliseconds) return .{ type = .NUMBER, number = FLOAT64_NAN };
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     return .{ type = .NUMBER, number = cast(float64) components.millisecond };
 }
@@ -614,7 +621,7 @@ date_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
         return .{ type = .STRING, s = s };
     }
 
-    components := millis_to_components(milliseconds);
+    components := get_local_date_components(milliseconds);
 
     month_string := ifx components.month >= 0 && components.month < 12 then MONTH_NAMES[components.month] else "Jan";
     day_string   := ifx components.day_of_week >= 0 && components.day_of_week < 7 then DAY_NAMES[components.day_of_week] else "Sun";
