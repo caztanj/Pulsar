@@ -1,5 +1,5 @@
 init_vm_fetch :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "fetch", fetch, length = 1.0);
+    object, prototype := add_global_object(vm, "fetch", fetch, length = 1.0, has_prototype = false);
     if !object return;
 }
 

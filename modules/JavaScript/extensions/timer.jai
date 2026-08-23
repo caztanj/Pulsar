@@ -1,8 +1,8 @@
 init_vm_timer :: (vm: *Vm) {
-    add_global_object(vm, "setTimeout",    timer_set_timeout,   length = 1.0);
-    add_global_object(vm, "clearTimeout",  timer_clear_timeout, length = 1.0);
-    add_global_object(vm, "setInterval",  timer_set_interval,  length = 1.0);
-    add_global_object(vm, "clearInterval", timer_clear_timeout, length = 1.0);
+    add_global_object(vm, "setTimeout",    timer_set_timeout,   length = 1.0, has_prototype = false);
+    add_global_object(vm, "clearTimeout",  timer_clear_timeout, length = 1.0, has_prototype = false);
+    add_global_object(vm, "setInterval",  timer_set_interval,  length = 1.0, has_prototype = false);
+    add_global_object(vm, "clearInterval", timer_clear_timeout, length = 1.0, has_prototype = false);
 }
 
 add_timer :: (vm: *Vm, arguments: [] Value, is_interval: bool) -> Value {

@@ -2,6 +2,8 @@ init_vm_reflect :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Reflect");
     if !object return;
 
+    add_static_property(vm, object, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Reflect" }, writable = false, enumerable = false, configurable = true);
+
     add_static_method(vm, object, "construct", reflect_construct);
 }
 

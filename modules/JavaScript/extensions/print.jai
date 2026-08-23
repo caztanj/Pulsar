@@ -1,5 +1,5 @@
 init_vm_print :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "print", print, length = 1.0);
+    object, prototype := add_global_object(vm, "print", print, length = 1.0, has_prototype = false);
     if !object return;
 }
 

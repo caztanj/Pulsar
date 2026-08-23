@@ -295,6 +295,78 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if this.type != .STRING return .{ type = .UNDEFINED };
     if arguments.count < 2 return this;
 
+    if arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
+        regexp_obj := arguments[0].object;
+        flags_value := get_property_or_undefined(vm, regexp_obj, "flags");
+        flags := ifx flags_value.type == .STRING then flags_value.s else "";
+        is_global := contains(flags, "g");
+
+        is_fn_replace := false;
+        replace_val_str := "";
+        if arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION {
+            is_fn_replace = true;
+        } else {
+            replace_val_str = value_to_string(vm, arguments[1]);
+        }
+
+        builder: String_Builder;
+        builder.allocator = temp;
+
+        last_pos := 0;
+        last_index := 0;
+
+        while last_index <= this.s.count {
+            matched, captures := Uniform.match(this.s, regexp_obj.regexp, .UNANCHORED, last_index);
+            defer array_free(captures);
+
+            if !matched break;
+
+            match_index := last_index;
+            if captures.count > 0 && captures[0].data >= this.s.data && captures[0].data <= this.s.data + this.s.count {
+                match_index = cast(int)(captures[0].data - this.s.data);
+            }
+
+            match_len := ifx captures.count > 0 then captures[0].count else 0;
+
+            append(*builder, slice(this.s, last_pos, match_index - last_pos));
+
+            if is_fn_replace {
+                fn_args: [..] Value;
+                fn_args.allocator = temp;
+                for cap: captures {
+                    array_add(*fn_args, Value.{ type = .STRING, s = cap });
+                }
+                array_add(*fn_args, Value.{ type = .NUMBER, number = cast(float64) match_index });
+                array_add(*fn_args, this);
+                fn_res := call_value(vm, .{}, arguments[1], fn_args);
+                if vm.has_exception return .{};
+                append(*builder, value_to_string(vm, fn_res));
+            } else {
+                append(*builder, replace_val_str);
+            }
+
+            last_pos = match_index + match_len;
+
+            if !is_global break;
+
+            if match_len == 0 {
+                if last_pos < this.s.count {
+                    append(*builder, slice(this.s, last_pos, 1));
+                    last_pos += 1;
+                }
+                last_index = last_pos;
+            } else {
+                last_index = match_index + match_len;
+            }
+        }
+
+        append(*builder, slice(this.s, last_pos, this.s.count - last_pos));
+
+        result := builder_to_string(*builder);
+        table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
+        return .{ type = .STRING, s = result };
+    }
+
     search_value  := value_to_string(vm, arguments[0]);
     replace_value := value_to_string(vm, arguments[1]);
 

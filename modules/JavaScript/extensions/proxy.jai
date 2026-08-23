@@ -1,5 +1,5 @@
 init_vm_proxy :: (vm: *Vm) {
-    object, prototype := add_global_object(vm, "Proxy", proxy_constructor, length = 2.0);
+    object, prototype := add_global_object(vm, "Proxy", proxy_constructor, length = 2.0, has_prototype = false, is_constructor = true);
     if !object return;
 
     add_static_method(vm, object, "revocable", proxy_static_revocable, length = 2.0);

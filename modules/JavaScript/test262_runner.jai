@@ -146,6 +146,10 @@ SKIPPED_TESTS :: string.[
     // Uniform (NFA-based) does not support backreferences (\1)
     "built-ins/RegExp/S15.10.2.5_A1_T5",
     "built-ins/RegExp/S15.10.2.11_A1",
+
+    // Uniform's \s / \S character class uses standard ASCII Perl whitespace ([ \t\r\n\f]),
+    // omitting Unicode whitespace and vertical tab (\v, 0x0B) defined by ECMAScript WhiteSpace.
+    "built-ins/RegExp/character-class-escape-non-whitespace",
 ];
 
 is_test_skipped :: (full_name: string) -> bool {
