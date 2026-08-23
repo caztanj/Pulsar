@@ -2269,24 +2269,20 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
 
         effective_this := this;
 
-        if effective_this.type == .UNDEFINED {
-            if is_new {
-                object := allocate_object(vm);
+        if is_new && effective_this.type == .UNDEFINED {
+            object := allocate_object(vm);
 
-                if callee.object {
-                    found, prototype_value := lookup_property(vm, callee.object, "prototype");
+            if callee.object {
+                found, prototype_value := lookup_property(vm, callee.object, "prototype");
 
-                    if found && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) {
-                        object.prototype = prototype_value.object;
-                        write_barrier_object(vm, object, prototype_value.object);
-                    }
+                if found && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) {
+                    object.prototype = prototype_value.object;
+                    write_barrier_object(vm, object, prototype_value.object);
                 }
-
-                effective_this.type   = .OBJECT;
-                effective_this.object = object;
-            } else {
-                effective_this = callee;
             }
+
+            effective_this.type   = .OBJECT;
+            effective_this.object = object;
         }
 
         vm.current_native_callee = callee;

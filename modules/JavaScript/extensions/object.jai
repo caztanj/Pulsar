@@ -5,6 +5,8 @@ init_vm_object :: (vm: *Vm) {
     prototype.prototype = null;
 
     add_instance_method(vm, prototype, "toString",             object_to_string);
+    add_instance_method(vm, prototype, "toLocaleString",       object_to_locale_string);
+    add_instance_method(vm, prototype, "valueOf",              object_value_of);
     add_instance_method(vm, prototype, "hasOwnProperty",       object_has_own_property);
     add_instance_method(vm, prototype, "propertyIsEnumerable", object_property_is_enumerable);
     add_instance_method(vm, prototype, "isPrototypeOf",        object_is_prototype_of);
@@ -703,6 +705,98 @@ object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     }
 
     return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", builtin_tag)) };
+}
+
+object_to_locale_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type == .UNDEFINED {
+        throw_exception(vm, "TypeError: Cannot convert undefined to object");
+        return .{};
+    }
+    if this.type == .NULL {
+        throw_exception(vm, "TypeError: Cannot convert null to object");
+        return .{};
+    }
+
+    target_obj: *Gc_Object;
+    if this.type == {
+        case .OBJECT;          target_obj = this.object;
+        case .ARRAY;           target_obj = this.object;
+        case .FUNCTION;        target_obj = this.object;
+        case .NATIVE_FUNCTION; target_obj = this.object;
+        case .GENERATOR;       target_obj = this.generator_object;
+        case .NUMBER;          target_obj = vm.number_prototype;
+        case .BOOLEAN;         target_obj = vm.boolean_prototype;
+        case .STRING;          target_obj = vm.string_prototype;
+        case .BIGINT;          target_obj = vm.bigint_prototype;
+        case .SYMBOL;          target_obj = vm.symbol_prototype;
+    }
+
+    if !target_obj {
+        throw_exception(vm, "TypeError: Cannot convert to object");
+        return .{};
+    }
+
+    found, to_string_fn := lookup_property(vm, target_obj, "toString", has_receiver = true, receiver = this);
+    if vm.has_exception return .{};
+    if !found || (to_string_fn.type != .FUNCTION && to_string_fn.type != .NATIVE_FUNCTION && !(to_string_fn.type == .OBJECT && to_string_fn.object && to_string_fn.object.kind == .PROXY)) {
+        throw_exception(vm, "TypeError: toString is not a function");
+        return .{};
+    }
+
+    return call_value(vm, this, to_string_fn, .[]);
+}
+
+object_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type == .UNDEFINED {
+        throw_exception(vm, "TypeError: Cannot convert undefined to object");
+        return .{};
+    }
+    if this.type == .NULL {
+        throw_exception(vm, "TypeError: Cannot convert null to object");
+        return .{};
+    }
+
+    if this.type == .OBJECT || this.type == .ARRAY || this.type == .FUNCTION || this.type == .NATIVE_FUNCTION || this.type == .GENERATOR {
+        return this;
+    }
+
+    if this.type == .BOOLEAN {
+        obj := allocate_object(vm);
+        obj.kind = .BOOLEAN_WRAPPER;
+        obj.primitive_value = this;
+        obj.prototype = vm.boolean_prototype;
+        return .{ type = .OBJECT, object = obj };
+    }
+    if this.type == .NUMBER {
+        obj := allocate_object(vm);
+        obj.kind = .NUMBER_WRAPPER;
+        obj.primitive_value = this;
+        obj.prototype = vm.number_prototype;
+        return .{ type = .OBJECT, object = obj };
+    }
+    if this.type == .STRING {
+        obj := allocate_object(vm);
+        obj.kind = .STRING_WRAPPER;
+        obj.primitive_value = this;
+        obj.prototype = vm.string_prototype;
+        return .{ type = .OBJECT, object = obj };
+    }
+    if this.type == .BIGINT {
+        obj := allocate_object(vm);
+        obj.kind = .BIGINT_WRAPPER;
+        obj.primitive_value = this;
+        obj.prototype = vm.bigint_prototype;
+        return .{ type = .OBJECT, object = obj };
+    }
+    if this.type == .SYMBOL {
+        obj := allocate_object(vm);
+        obj.kind = .SYMBOL;
+        obj.primitive_value = this;
+        obj.prototype = vm.symbol_prototype;
+        return .{ type = .OBJECT, object = obj };
+    }
+
+    return this;
 }
 
 object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

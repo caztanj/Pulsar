@@ -1,5 +1,5 @@
-get_property_or_undefined :: inline (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) -> Value {
-    found, result := lookup_property(vm, object, name, imm);
+get_property_or_undefined :: inline (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, has_receiver: bool = false, receiver: Value = .{}) -> Value {
+    found, result := lookup_property(vm, object, name, imm, has_receiver, receiver);
     if found return result;
     return .{ type = .UNDEFINED };
 }
@@ -17,7 +17,7 @@ add_inline_cache :: inline (cache: *Inline_Cache, incoming_shape: *Shape, offset
     cache.count += 1;
 }
 
-lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) -> found: bool, Value {
+lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, has_receiver: bool = false, receiver: Value = .{}) -> found: bool, Value {
     is_all_digits := name.count > 0 && name[0] >= "0" && name[0] <= "9";
 
     if is_all_digits {
@@ -48,7 +48,7 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1) ->
                 if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
                     getter_value := current.fields[offset];
                     if getter_value.type == .FUNCTION || getter_value.type == .NATIVE_FUNCTION {
-                        this_value := Value.{ type = .OBJECT, object = object };
+                        this_value := ifx has_receiver then receiver else Value.{ type = .OBJECT, object = object };
                         return true, call_value(vm, this_value, getter_value, .[]);
                     }
                 }
