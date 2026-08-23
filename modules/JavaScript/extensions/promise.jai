@@ -29,8 +29,8 @@ create_resolving_functions :: (vm: *Vm, promise_val: Value) -> (resolve: Value, 
     resolve_obj := allocate_object(vm);
     resolve_obj.is_not_constructor = true;
     resolve_obj.prototype = vm.function_prototype;
-    array_add(*resolve_obj.fields, promise_val);
-    array_add(*resolve_obj.fields, .{ type = .OBJECT, object = already_resolved_obj });
+    set_object_property(vm, resolve_obj, "__promise", promise_val);
+    set_object_property(vm, resolve_obj, "__already_resolved", .{ type = .OBJECT, object = already_resolved_obj });
 
     set_object_property(vm, resolve_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, resolve_obj, "length", .{ type = .NUMBER, number = 1.0 });
@@ -50,8 +50,8 @@ create_resolving_functions :: (vm: *Vm, promise_val: Value) -> (resolve: Value, 
     reject_obj := allocate_object(vm);
     reject_obj.is_not_constructor = true;
     reject_obj.prototype = vm.function_prototype;
-    array_add(*reject_obj.fields, promise_val);
-    array_add(*reject_obj.fields, .{ type = .OBJECT, object = already_resolved_obj });
+    set_object_property(vm, reject_obj, "__promise", promise_val);
+    set_object_property(vm, reject_obj, "__already_resolved", .{ type = .OBJECT, object = already_resolved_obj });
 
     set_object_property(vm, reject_obj, "name", .{ type = .STRING, s = "" });
     set_object_property(vm, reject_obj, "length", .{ type = .NUMBER, number = 1.0 });
@@ -72,31 +72,39 @@ create_resolving_functions :: (vm: *Vm, promise_val: Value) -> (resolve: Value, 
 }
 
 promise_resolve_fn :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 2 {
-        promise_val := this.object.fields[0];
-        already_resolved_obj := this.object.fields[1].object;
+    fn_obj := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if fn_obj {
+        found_p, promise_val := lookup_property(vm, fn_obj, "__promise");
+        found_ar, ar_val := lookup_property(vm, fn_obj, "__already_resolved");
 
-        if already_resolved_obj && already_resolved_obj.primitive_value.boolean return .{};
-        if already_resolved_obj already_resolved_obj.primitive_value.boolean = true;
+        if found_ar && ar_val.type == .OBJECT && ar_val.object {
+            if ar_val.object.primitive_value.boolean return .{};
+            ar_val.object.primitive_value.boolean = true;
+        }
 
-        resolution := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
-
-        promise_resolve_inner(vm, promise_val, resolution);
+        if found_p {
+            resolution := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
+            promise_resolve_inner(vm, promise_val, resolution);
+        }
     }
     return .{};
 }
 
 promise_reject_fn :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 2 {
-        promise_val := this.object.fields[0];
-        already_resolved_obj := this.object.fields[1].object;
+    fn_obj := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if fn_obj {
+        found_p, promise_val := lookup_property(vm, fn_obj, "__promise");
+        found_ar, ar_val := lookup_property(vm, fn_obj, "__already_resolved");
 
-        if already_resolved_obj && already_resolved_obj.primitive_value.boolean return .{};
-        if already_resolved_obj already_resolved_obj.primitive_value.boolean = true;
+        if found_ar && ar_val.type == .OBJECT && ar_val.object {
+            if ar_val.object.primitive_value.boolean return .{};
+            ar_val.object.primitive_value.boolean = true;
+        }
 
-        reason := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
-
-        promise_reject_inner(vm, promise_val, reason);
+        if found_p {
+            reason := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
+            promise_reject_inner(vm, promise_val, reason);
+        }
     }
     return .{};
 }
@@ -144,10 +152,11 @@ promise_reject_inner :: (vm: *Vm, promise_val: Value, reason: Value) {
 }
 
 promise_resolve_thenable_job :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 3 {
-        promise_val := this.object.fields[0];
-        thenable    := this.object.fields[1];
-        then_fn     := this.object.fields[2];
+    fn_obj := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if fn_obj {
+        _, promise_val := lookup_property(vm, fn_obj, "__promise");
+        _, thenable    := lookup_property(vm, fn_obj, "__thenable");
+        _, then_fn     := lookup_property(vm, fn_obj, "__then_fn");
 
         resolve_fn, reject_fn := create_resolving_functions(vm, promise_val);
 
@@ -202,9 +211,9 @@ promise_resolve_inner :: (vm: *Vm, promise_val: Value, resolution: Value) {
 
     thenable_job_obj := allocate_object(vm);
     thenable_job_obj.is_not_constructor = true;
-    array_add(*thenable_job_obj.fields, promise_val);
-    array_add(*thenable_job_obj.fields, resolution);
-    array_add(*thenable_job_obj.fields, then_fn);
+    set_object_property(vm, thenable_job_obj, "__promise", promise_val);
+    set_object_property(vm, thenable_job_obj, "__thenable", resolution);
+    set_object_property(vm, thenable_job_obj, "__then_fn", then_fn);
 
     job_val := Value.{
         type            = .NATIVE_FUNCTION,
@@ -337,26 +346,146 @@ promise_finally :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     return promise_then(vm, this, .[ on_finally, on_finally ], false);
 }
 
+Promise_Capability :: struct {
+    promise: Value;
+    resolve: Value;
+    reject:  Value;
+}
+
+get_capabilities_executor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    fn_obj := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if fn_obj {
+        found_cap, cap_val := lookup_property(vm, fn_obj, "__capability");
+        if found_cap && cap_val.type == .OBJECT && cap_val.object {
+            capability_obj := cap_val.object;
+
+            resolve_arg := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
+            reject_arg  := ifx arguments.count > 1 arguments[1] else Value.{ type = .UNDEFINED };
+
+            found_res, res_val := lookup_property(vm, capability_obj, "__resolve");
+            found_rej, rej_val := lookup_property(vm, capability_obj, "__reject");
+
+            if found_res && res_val.type != .UNDEFINED {
+                throw_exception(vm, "TypeError: Promise resolve function already set");
+                return .{};
+            }
+            if found_rej && rej_val.type != .UNDEFINED {
+                throw_exception(vm, "TypeError: Promise reject function already set");
+                return .{};
+            }
+
+            set_object_property(vm, capability_obj, "__resolve", resolve_arg);
+            set_object_property(vm, capability_obj, "__reject", reject_arg);
+        }
+    }
+    return .{};
+}
+
+create_promise_capability_record :: (vm: *Vm, constructor_val: Value) -> (success: bool, capability: Promise_Capability) {
+    if !is_constructor(vm, constructor_val) {
+        throw_exception(vm, "TypeError: Promise constructor is not a constructor");
+        return false, .{};
+    }
+
+    capability_obj := allocate_object(vm);
+    set_object_property(vm, capability_obj, "__resolve", .{ type = .UNDEFINED });
+    set_object_property(vm, capability_obj, "__reject", .{ type = .UNDEFINED });
+
+    executor_obj := allocate_object(vm);
+    executor_obj.is_not_constructor = true;
+    executor_obj.prototype = vm.function_prototype;
+    set_object_property(vm, executor_obj, "__capability", .{ type = .OBJECT, object = capability_obj });
+
+    set_object_property(vm, executor_obj, "name", .{ type = .STRING, s = "" });
+    set_object_property(vm, executor_obj, "length", .{ type = .NUMBER, number = 2.0 });
+    set_object_property(vm, executor_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, executor_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, executor_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, executor_obj, "attr_writable_length", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, executor_obj, "attr_enumerable_length", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, executor_obj, "attr_configurable_length", .{ type = .BOOLEAN, boolean = true });
+
+    executor_val := Value.{
+        type            = .NATIVE_FUNCTION,
+        native_function = get_capabilities_executor,
+        object          = executor_obj,
+    };
+
+    promise_val := call_value(vm, .{}, constructor_val, .[ executor_val ], is_new = true);
+    if vm.has_exception return false, .{};
+
+    found_res, resolve_fn := lookup_property(vm, capability_obj, "__resolve");
+    found_rej, reject_fn  := lookup_property(vm, capability_obj, "__reject");
+
+    if !found_res || (resolve_fn.type != .FUNCTION && resolve_fn.type != .NATIVE_FUNCTION && !(resolve_fn.type == .OBJECT && resolve_fn.object && resolve_fn.object.kind == .PROXY)) {
+        throw_exception(vm, "TypeError: Promise capability resolve is not a function");
+        return false, .{};
+    }
+
+    if !found_rej || (reject_fn.type != .FUNCTION && reject_fn.type != .NATIVE_FUNCTION && !(reject_fn.type == .OBJECT && reject_fn.object && reject_fn.object.kind == .PROXY)) {
+        throw_exception(vm, "TypeError: Promise capability reject is not a function");
+        return false, .{};
+    }
+
+    cap: Promise_Capability;
+    cap.promise = promise_val;
+    cap.resolve = resolve_fn;
+    cap.reject  = reject_fn;
+
+    return true, cap;
+}
+
 promise_static_resolve :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .OBJECT && this.type != .FUNCTION && this.type != .NATIVE_FUNCTION {
+        throw_exception(vm, "TypeError: Promise.resolve called on non-object");
+        return .{};
+    }
+
     x := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
 
     if x.type == .OBJECT && x.object && x.object.kind == .PROMISE {
         found, ctor := lookup_property(vm, x.object, "constructor");
-        if found && (ctor.object == vm.current_native_callee.object || ctor.object == this.object) {
+        if found && values_strict_equal(ctor, this) {
             return x;
         }
     }
 
-    p := allocate_promise(vm);
-    promise_resolve_inner(vm, p, x);
-    return p;
+    if this.object == vm.current_native_callee.object {
+        p := allocate_promise(vm);
+        promise_resolve_inner(vm, p, x);
+        return p;
+    }
+
+    success, capability := create_promise_capability_record(vm, this);
+    if !success return .{};
+
+    call_value(vm, .{}, capability.resolve, .[ x ]);
+    if vm.has_exception return .{};
+
+    return capability.promise;
 }
 
 promise_static_reject :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type != .OBJECT && this.type != .FUNCTION && this.type != .NATIVE_FUNCTION {
+        throw_exception(vm, "TypeError: Promise.reject called on non-object");
+        return .{};
+    }
+
     r := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
-    p := allocate_promise(vm);
-    promise_reject_inner(vm, p, r);
-    return p;
+
+    if this.object == vm.current_native_callee.object {
+        p := allocate_promise(vm);
+        promise_reject_inner(vm, p, r);
+        return p;
+    }
+
+    success, capability := create_promise_capability_record(vm, this);
+    if !success return .{};
+
+    call_value(vm, .{}, capability.reject, .[ r ]);
+    if vm.has_exception return .{};
+
+    return capability.promise;
 }
 
 promise_static_all :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -381,7 +510,6 @@ promise_static_all :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
         return result_promise;
     }
 
-    // TODO: implement full Promise.all multi-element resolving
     promise_resolve_inner(vm, result_promise, arr_val);
     return result_promise;
 }
