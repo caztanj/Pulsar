@@ -169,12 +169,59 @@ number_is_safe_integer :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
     return .{ type = .BOOLEAN, boolean = is_safe };
 }
 
+javascript_parse_float :: (input_string: string) -> float64 {
+    index := 0;
+    while index < input_string.count {
+        cp, len := decode_utf8_char(input_string, index);
+        if is_ecma_whitespace_or_line_terminator(cp) {
+            index += len;
+        } else {
+            break;
+        }
+    }
+
+    if index >= input_string.count return not_a_number_value;
+
+    rest := slice(input_string, index, input_string.count - index);
+    if !rest return not_a_number_value;
+
+    sign := 1.0;
+    if rest[0] == #char "-" {
+        sign = -1.0;
+        rest = slice(rest, 1, rest.count - 1);
+    } else if rest[0] == #char "+" {
+        rest = slice(rest, 1, rest.count - 1);
+    }
+
+    if !rest return not_a_number_value;
+
+    if starts_with(rest, "Infinity") {
+        return ifx sign < 0 then negative_infinity_value else positive_infinity_value;
+    }
+
+    if rest[0] == #char "." {
+        if rest.count < 2 || rest[1] < #char "0" || rest[1] > #char "9" return not_a_number_value;
+    } else if rest[0] < #char "0" || rest[0] > #char "9" {
+        return not_a_number_value;
+    }
+
+    val, success, _ := string_to_float64(rest);
+    if !success return not_a_number_value;
+
+    if val == 0.0 {
+        return ifx sign < 0 then -0.0 else 0.0;
+    }
+
+    return sign * val;
+}
+
 number_parse_float :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .NUMBER, number = not_a_number_value };
 
-    input_string := value_to_string(vm, arguments[0]);
+    input_string := abstract_to_string(vm, arguments[0]);
+    if vm.has_exception return .{};
 
-    return .{ type = .NUMBER, number = string_to_float64(input_string) };
+    return .{ type = .NUMBER, number = javascript_parse_float(input_string) };
 }
 
 javascript_parse_int :: (input_string: string, radix: int) -> float64 {
@@ -286,8 +333,20 @@ number_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     }
 
     result_string := "";
-    if radix == 10 {
-        result_string = sprint("%", number_value);
+    if isnan(number_value) {
+        result_string = copy_string("NaN");
+    } else if isinf(number_value) {
+        if number_value > 0 {
+            result_string = copy_string("Infinity");
+        } else {
+            result_string = copy_string("-Infinity");
+        }
+    } else if radix == 10 {
+        if number_value == 0 {
+            result_string = copy_string("0");
+        } else {
+            result_string = sprint("%", number_value);
+        }
     } else {
         result_string = sprint("%", formatInt(cast(s64) number_value, base = cast(u32) radix));
     }
