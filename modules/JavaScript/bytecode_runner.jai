@@ -1388,10 +1388,10 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     awaited_promise: Value;
 
-                    if awaited_value.type == .OBJECT && awaited_value.object.kind == .PROMISE {
+                    if awaited_value.type == .OBJECT && awaited_value.object && awaited_value.object.kind == .PROMISE {
                         awaited_promise = awaited_value.*;
                     } else {
-                        awaited_promise = promise_constructor(vm, .{}, .[], true);
+                        awaited_promise = allocate_promise(vm);
                         promise_resolve_inner(vm, awaited_promise, awaited_value.*);
                     }
 
@@ -1399,13 +1399,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
 
                         resumer_object := allocate_object(vm);
-
                         while resumer_object.fields.count <= 2 array_add(*resumer_object.fields, .{});
-
                         resumer_object.fields[0] = .{ type = .OBJECT, object = generator };
-
                         write_barrier_object(vm, resumer_object, generator);
-
                         resumer_object.fields[1] = .{ type = .NUMBER, number = cast(float64) instruction.dest };
 
                         resumer_value := Value.{
@@ -1414,7 +1410,20 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             object          = resumer_object,
                         };
 
-                        promise_then(vm, awaited_promise, .[resumer_value], false);
+                        reject_resumer_object := allocate_object(vm);
+                        while reject_resumer_object.fields.count <= 2 array_add(*reject_resumer_object.fields, .{});
+                        reject_resumer_object.fields[0] = .{ type = .OBJECT, object = generator };
+                        write_barrier_object(vm, reject_resumer_object, generator);
+                        reject_resumer_object.fields[1] = .{ type = .NUMBER, number = cast(float64) instruction.dest };
+                        reject_resumer_object.fields[2] = .{ type = .BOOLEAN, boolean = true };
+
+                        reject_resumer_value := Value.{
+                            type            = .NATIVE_FUNCTION,
+                            native_function = async_resumer,
+                            object          = reject_resumer_object,
+                        };
+
+                        promise_then(vm, awaited_promise, .[resumer_value, reject_resumer_value], false);
 
                         vm.call_stack.count -= 1;
                         if env.is_captured {
@@ -2144,7 +2153,7 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
         }
 
         if (callee.function.function.flags & .ASYNC) {
-            promise_value := promise_constructor(vm, .{}, .[], true);
+            promise_value := allocate_promise(vm);
 
             async_object                := allocate_object(vm);
             if callee.object && callee.object.realm async_object.realm = callee.object.realm;
@@ -2670,7 +2679,7 @@ generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool
         set_object_property(vm, result, "done", .{ type = .BOOLEAN, boolean = true });
 
         if is_async {
-            promise_value := promise_constructor(vm, .{}, .[], true);
+            promise_value := allocate_promise(vm);
             promise_resolve_inner(vm, promise_value, .{ type = .OBJECT, object = result });
             return promise_value;
         }
@@ -2692,7 +2701,7 @@ generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool
         exc := vm.exception;
         vm.has_exception = false;
         if is_async {
-            promise_value := promise_constructor(vm, .{}, .[], true);
+            promise_value := allocate_promise(vm);
             promise_reject_inner(vm, promise_value, exc);
             return promise_value;
         }
@@ -2706,7 +2715,7 @@ generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool
     set_object_property(vm, result, "done", .{ type = .BOOLEAN, boolean = is_done });
 
     if is_async {
-        promise_value := promise_constructor(vm, .{}, .[], true);
+        promise_value := allocate_promise(vm);
         promise_resolve_inner(vm, promise_value, .{ type = .OBJECT, object = result });
         return promise_value;
     }
@@ -3395,63 +3404,28 @@ is_truthy :: (value: Value) -> bool {
     return false;
 }
 
-promise_resolve_inner :: (vm: *Vm, promise_value: Value, result: Value) {
-    if promise_value.type == .OBJECT && promise_value.object.kind == .PROMISE {
-        promise_object := promise_value.object;
-
-        if promise_object.promise_status == .PENDING {
-            promise_object.promise_status = .FULFILLED;
-            promise_object.promise_result = result;
-
-            write_barrier(vm, promise_object, result);
-
-            for promise_object.promise_then_callbacks {
-                task := Microtask.{
-                    callback = it,
-                    arg      = result,
-                };
-
-                array_add(*vm.microtask_queue, task);
-            }
-
-            array_reset(*promise_object.promise_then_callbacks);
-        }
-    }
-}
-
-promise_reject_inner :: (vm: *Vm, promise_value: Value, reason: Value) {
-    if promise_value.type == .OBJECT && promise_value.object.kind == .PROMISE {
-        promise_object := promise_value.object;
-
-        if promise_object.promise_status == .PENDING {
-            promise_object.promise_status = .REJECTED;
-            promise_object.promise_result = reason;
-
-            write_barrier(vm, promise_object, reason);
-
-            for promise_object.promise_then_callbacks {
-                task := Microtask.{
-                    callback = it,
-                    arg      = reason,
-                };
-
-                array_add(*vm.microtask_queue, task);
-            }
-
-            array_reset(*promise_object.promise_then_callbacks);
-        }
-    }
-}
-
 async_resumer :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .NATIVE_FUNCTION && this.object {
+    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 2 {
         async_object         := this.object.fields[0].object;
         destination_register := cast(int) this.object.fields[1].number;
+        is_rejected          := (this.object.fields.count > 2 && this.object.fields[2].type == .BOOLEAN && this.object.fields[2].boolean);
         resolved_val         := ifx final_arguments.count > 0 final_arguments[0] else Value.{};
 
-        async_object.generator_registers[destination_register] = resolved_val;
+        if is_rejected {
+            vm.has_exception = true;
+            vm.exception     = resolved_val;
+        } else {
+            async_object.generator_registers[destination_register] = resolved_val;
+        }
 
         execute_function(vm, async_object.generator_func, .[], .{}, async_object);
+        if vm.has_exception {
+            exc := vm.exception;
+            vm.has_exception = false;
+            if async_object.async_promise.type == .OBJECT {
+                promise_reject_inner(vm, async_object.async_promise, exc);
+            }
+        }
     }
 
     return .{};
@@ -3875,7 +3849,7 @@ Vm :: struct {
     root_shape:    *Shape;
 
     union {
-        builtin_prototypes: [39] *Gc_Object;
+        builtin_prototypes: [40] *Gc_Object;
         struct {
             object_prototype:  *Gc_Object;
             number_prototype:  *Gc_Object;
@@ -3916,6 +3890,7 @@ Vm :: struct {
             set_prototype:         *Gc_Object;
             map_iterator_prototype:*Gc_Object;
             set_iterator_prototype:*Gc_Object;
+            promise_prototype:     *Gc_Object;
         };
     };
 
