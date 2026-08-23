@@ -1335,7 +1335,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         case .STRING;          type_name = "string";
                         case .FUNCTION;        type_name = "function";
                         case .NATIVE_FUNCTION; type_name = "function";
-                        case .OBJECT;          type_name = "object";
+                        case .OBJECT;
+                            if value.object && value.object.kind == .PROXY && is_callable_value(vm, value.*) {
+                                type_name = "function";
+                            } else {
+                                type_name = "object";
+                            }
                         case .ARRAY;           type_name = "object";
                         case .GENERATOR;       type_name = "object";
                         case .SYMBOL;          type_name = "symbol";
@@ -2092,7 +2097,7 @@ run_event_loop :: (vm: *Vm) {
     }
 }
 
-call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new: bool = false) -> Value {
+call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new: bool = false) -> Value {
     arguments_copy: [256] Value;
 
     count := min(arguments.count, 256);
@@ -2305,6 +2310,76 @@ call_value :: inline (vm: *Vm, this: Value, callee: Value, arguments: [] Value, 
         }
 
         return result;
+    } else if callee.type == .OBJECT && callee.object && callee.object.kind == .PROXY {
+        proxy_obj := callee.object;
+        offset_h, found_h := shape_lookup_property(proxy_obj.shape, "handler", -1);
+        offset_t, found_t := shape_lookup_property(proxy_obj.shape, "target", -1);
+        if !found_h || !found_t || offset_h >= proxy_obj.fields.count || offset_t >= proxy_obj.fields.count {
+            throw_exception(vm, "TypeError: Cannot perform call on a proxy that has been revoked");
+            return .{};
+        }
+        handler := proxy_obj.fields[offset_h];
+        target  := proxy_obj.fields[offset_t];
+
+        if handler.type == .NULL || handler.type == .UNDEFINED {
+            throw_exception(vm, "TypeError: Cannot perform call on a proxy that has been revoked");
+            return .{};
+        }
+
+        if is_new {
+            if !is_constructor(vm, target) {
+                throw_exception(vm, "TypeError: Proxy target is not a constructor");
+                return .{};
+            }
+
+            if handler.type == .OBJECT || handler.type == .ARRAY || handler.type == .FUNCTION || handler.type == .NATIVE_FUNCTION {
+                found_trap, trap_value := lookup_property(vm, handler.object, "construct");
+                if vm.has_exception return .{};
+
+                if found_trap && (trap_value.type == .FUNCTION || trap_value.type == .NATIVE_FUNCTION || (trap_value.type == .OBJECT && trap_value.object && trap_value.object.kind == .PROXY)) {
+                    arg_array := allocate_object(vm);
+                    arg_array.kind = .ARRAY;
+                    arg_array.prototype = vm.array_prototype;
+                    for final_arguments array_add(*arg_array.elements, it);
+                    set_object_property(vm, arg_array, "length", .{ type = .NUMBER, number = cast(float64) final_arguments.count });
+
+                    new_target := ifx this.type == .OBJECT && this.object then this else callee;
+                    result := call_value(vm, handler, trap_value, .[target, .{ type = .OBJECT, object = arg_array }, new_target]);
+                    if vm.has_exception return .{};
+                    if result.type != .OBJECT && result.type != .ARRAY && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION {
+                        throw_exception(vm, "TypeError: Proxy construct trap must return an object");
+                        return .{};
+                    }
+                    return result;
+                } else if found_trap && trap_value.type != .UNDEFINED && trap_value.type != .NULL {
+                    throw_exception(vm, "TypeError: Proxy construct trap is not callable");
+                    return .{};
+                }
+            }
+
+            return call_value(vm, this, target, final_arguments, is_new = true);
+        } else {
+            if handler.type == .OBJECT || handler.type == .ARRAY || handler.type == .FUNCTION || handler.type == .NATIVE_FUNCTION {
+                found_trap, trap_value := lookup_property(vm, handler.object, "apply");
+                if vm.has_exception return .{};
+
+                if found_trap && (trap_value.type == .FUNCTION || trap_value.type == .NATIVE_FUNCTION || (trap_value.type == .OBJECT && trap_value.object && trap_value.object.kind == .PROXY)) {
+                    arg_array := allocate_object(vm);
+                    arg_array.kind = .ARRAY;
+                    arg_array.prototype = vm.array_prototype;
+                    for final_arguments array_add(*arg_array.elements, it);
+                    set_object_property(vm, arg_array, "length", .{ type = .NUMBER, number = cast(float64) final_arguments.count });
+
+                    this_arg := this;
+                    return call_value(vm, handler, trap_value, .[target, this_arg, .{ type = .OBJECT, object = arg_array }]);
+                } else if found_trap && trap_value.type != .UNDEFINED && trap_value.type != .NULL {
+                    throw_exception(vm, "TypeError: Proxy apply trap is not callable");
+                    return .{};
+                }
+            }
+
+            return call_value(vm, this, target, final_arguments, is_new = false);
+        }
     }
 
     throw_exception(vm, "TypeError: callee is not a function");

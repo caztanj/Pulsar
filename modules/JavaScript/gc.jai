@@ -548,6 +548,7 @@ Gc_Object :: struct {
     in_remembered_set: bool;
     is_detached:       bool;
     is_not_constructor: bool;
+    is_callable:        bool;
 
     kind:   Gc_Object_Kind;
 

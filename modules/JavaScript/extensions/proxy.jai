@@ -30,7 +30,9 @@ proxy_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     }
 
     object := allocate_object(vm);
-    object.kind = .PROXY;
+    object.kind               = .PROXY;
+    object.is_callable        = is_callable_value(vm, target);
+    object.is_not_constructor = !is_constructor(vm, target);
 
     set_object_property(vm, object, "target", target);
     set_object_property(vm, object, "handler", handler);
@@ -71,7 +73,9 @@ proxy_static_revocable :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
     }
 
     proxy_obj := allocate_object(vm);
-    proxy_obj.kind = .PROXY;
+    proxy_obj.kind               = .PROXY;
+    proxy_obj.is_callable        = is_callable_value(vm, target);
+    proxy_obj.is_not_constructor = !is_constructor(vm, target);
     set_object_property(vm, proxy_obj, "target", target);
     set_object_property(vm, proxy_obj, "handler", handler);
 

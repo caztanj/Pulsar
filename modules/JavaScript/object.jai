@@ -562,8 +562,14 @@ is_constructor :: (vm: *Vm, value: Value) -> bool {
         return true;
     }
     if value.type == .OBJECT && value.object {
-        if value.object.kind == .PROXY return true;
+        if value.object.kind == .PROXY return !value.object.is_not_constructor;
     }
+    return false;
+}
+
+is_callable_value :: (vm: *Vm, val: Value) -> bool {
+    if val.type == .FUNCTION || val.type == .NATIVE_FUNCTION return true;
+    if val.type == .OBJECT && val.object && val.object.kind == .PROXY return val.object.is_callable;
     return false;
 }
 
