@@ -606,10 +606,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                             for i: 0..pic_count - 1 {
                                 if instruction.inline_cache.shapes[i] == object.shape {
-                                    found_w, w_val := lookup_property(vm, object, tprint("attr_writable_%", property_name));
-                                    if found_w && w_val.type == .BOOLEAN && !w_val.boolean {
-                                        pic_hit = true;
-                                        break;
+                                    if object.shape && object.shape.has_attributes {
+                                        found_w, w_val := lookup_property(vm, object, make_attr_name("attr_writable_", property_name));
+                                        if found_w && w_val.type == .BOOLEAN && !w_val.boolean {
+                                            pic_hit = true;
+                                            break;
+                                        }
                                     }
 
                                     pic_set_field(vm, object, instruction.inline_cache.offsets[i], registers_data[instruction.arg1]);
@@ -1733,9 +1735,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                     if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
                                         is_enum = false;
                                     }
-                                    found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, tprint("attr_enumerable_%", it));
-                                    if found_enum_attr && enum_attr_val.type == .BOOLEAN {
-                                        is_enum = enum_attr_val.boolean;
+                                    if curr_obj.shape && curr_obj.shape.has_attributes {
+                                        found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", it));
+                                        if found_enum_attr && enum_attr_val.type == .BOOLEAN {
+                                            is_enum = enum_attr_val.boolean;
+                                        }
                                     }
                                     if !is_enum continue;
 
@@ -4055,9 +4059,11 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
         }
     }
 
-    found_config, config_val := lookup_property(vm, object, tprint("attr_configurable_%", name));
-    if found_config && config_val.type == .BOOLEAN && !config_val.boolean {
-        return false;
+    if object.shape && object.shape.has_attributes {
+        found_config, config_val := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
+        if found_config && config_val.type == .BOOLEAN && !config_val.boolean {
+            return false;
+        }
     }
 
     if object.kind == .GLOBAL_PROXY {
@@ -4089,6 +4095,7 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
 
 Shape :: struct {
     marked: bool;
+    has_attributes: bool;
     property_names:   [..] string;
     property_offsets: Table(string, int);
 

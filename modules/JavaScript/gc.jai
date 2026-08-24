@@ -181,18 +181,19 @@ mark_environment :: (vm: *Vm, environment: *Environment, visited_environments: *
 }
 
 mark_value :: (vm: *Vm, value: Value, visited_environments: *Table(*Environment, bool), $is_minor: bool = false) {
-    if value.type == .GENERATOR {
-        mark_object(vm, value.generator_object, visited_environments, is_minor);
-    } else if value.type == .OBJECT || value.type == .ARRAY {
-        mark_object(vm, value.object, visited_environments, is_minor);
-    } else if value.type == .FUNCTION {
-        mark_object(vm, value.object, visited_environments, is_minor);
-        mark_environment(vm, value.function.environment, visited_environments);
-    } else if value.type == .NATIVE_FUNCTION {
-        mark_object(vm, value.object, visited_environments, is_minor);
-    } else if value.type == .STRING {
-        ptr := table_find_pointer(*vm.allocated_strings, value.s.data);
-        if ptr ptr.marked = true;
+    if value.type == {
+        case .OBJECT; #through;
+        case .ARRAY; #through;
+        case .NATIVE_FUNCTION;
+            mark_object(vm, value.object, visited_environments, is_minor);
+        case .FUNCTION;
+            mark_object(vm, value.object, visited_environments, is_minor);
+            mark_environment(vm, value.function.environment, visited_environments);
+        case .GENERATOR;
+            mark_object(vm, value.generator_object, visited_environments, is_minor);
+        case .STRING;
+            ptr := table_find_pointer(*vm.allocated_strings, value.s.data);
+            if ptr ptr.marked = true;
     }
 }
 

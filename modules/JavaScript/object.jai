@@ -264,6 +264,14 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     return false;
 }
 
+make_attr_name :: inline (prefix: string, name: string) -> string {
+    len := prefix.count + name.count;
+    buf := cast(*u8) talloc(len);
+    memcpy(buf, prefix.data, prefix.count);
+    memcpy(buf + prefix.count, name.data, name.count);
+    return string.{ count = len, data = buf };
+}
+
 set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value, imm: int = -1) {
     is_all_digits := name.count > 0 && name[0] >= "0" && name[0] <= "9";
 
@@ -399,8 +407,8 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         }
     }
 
-    if !starts_with(name, "attr_") && object.shape {
-        offset_writ, found_writ := shape_lookup_property(object.shape, tprint("attr_writable_%", name), -1);
+    if !starts_with(name, "attr_") && object.shape && object.shape.has_attributes {
+        offset_writ, found_writ := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
         if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
             return;
         }
@@ -437,7 +445,7 @@ add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: 
     };
 
     set_object_property(vm, prototype, name, value);
-    set_object_property(vm, prototype, tprint("attr_enumerable_%", name), .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, prototype, make_attr_name("attr_enumerable_", name), .{ type = .BOOLEAN, boolean = false });
 }
 
 add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function, length: float64 = 0.0) {
@@ -454,19 +462,19 @@ add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Nativ
     };
 
     set_object_property(vm, object, name, value);
-    set_object_property(vm, object, tprint("attr_enumerable_%", name), .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, object, make_attr_name("attr_enumerable_", name), .{ type = .BOOLEAN, boolean = false });
 }
 
 add_static_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value, writable: bool = true, enumerable: bool = false, configurable: bool = true) {
     set_object_property(vm, object, name, value);
     if !enumerable {
-        set_object_property(vm, object, tprint("attr_enumerable_%", name), .{ type = .BOOLEAN, boolean = false });
+        set_object_property(vm, object, make_attr_name("attr_enumerable_", name), .{ type = .BOOLEAN, boolean = false });
     }
     if !writable {
-        set_object_property(vm, object, tprint("attr_writable_%", name), .{ type = .BOOLEAN, boolean = false });
+        set_object_property(vm, object, make_attr_name("attr_writable_", name), .{ type = .BOOLEAN, boolean = false });
     }
     if !configurable {
-        set_object_property(vm, object, tprint("attr_configurable_%", name), .{ type = .BOOLEAN, boolean = false });
+        set_object_property(vm, object, make_attr_name("attr_configurable_", name), .{ type = .BOOLEAN, boolean = false });
     }
 }
 
@@ -482,6 +490,7 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
     push_allocator(context.default_allocator);
 
     new_shape := New(Shape);
+    new_shape.has_attributes = current_shape.has_attributes || starts_with(property_name, "attr_");
 
     array_add(*vm.shapes, new_shape);
 
@@ -494,9 +503,10 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
     allocated_name := allocate_string(vm, property_name);
     array_add(*new_shape.property_names, allocated_name);
 
-    for new_shape.property_names {
-        table_set(*new_shape.property_offsets, it, it_index);
+    for v, k: current_shape.property_offsets {
+        table_set(*new_shape.property_offsets, k, v);
     }
+    table_set(*new_shape.property_offsets, allocated_name, current_shape.next_offset);
 
     offset := current_shape.next_offset;
     new_shape.next_offset = offset + 1;

@@ -192,8 +192,10 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
             if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", it));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            if object.shape.has_attributes {
+                found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
+                if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            }
 
             offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
 
@@ -235,8 +237,10 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
             if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", it));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            if object.shape.has_attributes {
+                found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
+                if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            }
 
             offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
 
@@ -286,8 +290,10 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
             if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", it));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            if object.shape.has_attributes {
+                found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
+                if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            }
 
             offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
 
@@ -410,19 +416,19 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
         found_enum, enum_value := lookup_property(vm, descriptor_value.object, "enumerable");
         if found_enum {
             is_enum := is_truthy(enum_value);
-            set_object_property(vm, target_value.object, tprint("attr_enumerable_%", name), Value.{ type = .BOOLEAN, boolean = is_enum });
+            set_object_property(vm, target_value.object, make_attr_name("attr_enumerable_", name), Value.{ type = .BOOLEAN, boolean = is_enum });
         }
 
         found_writ, writ_value := lookup_property(vm, descriptor_value.object, "writable");
         if found_writ {
             is_writ := is_truthy(writ_value);
-            set_object_property(vm, target_value.object, tprint("attr_writable_%", name), Value.{ type = .BOOLEAN, boolean = is_writ });
+            set_object_property(vm, target_value.object, make_attr_name("attr_writable_", name), Value.{ type = .BOOLEAN, boolean = is_writ });
         }
 
         found_config, config_value := lookup_property(vm, descriptor_value.object, "configurable");
         if found_config {
             is_config := is_truthy(config_value);
-            set_object_property(vm, target_value.object, tprint("attr_configurable_%", name), Value.{ type = .BOOLEAN, boolean = is_config });
+            set_object_property(vm, target_value.object, make_attr_name("attr_configurable_", name), Value.{ type = .BOOLEAN, boolean = is_config });
         }
     }
 
@@ -533,19 +539,21 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
             writable = false;
         }
 
-        found_enum_attr, enum_attr_val := lookup_property(vm, object, tprint("attr_enumerable_%", name));
-        if found_enum_attr && enum_attr_val.type == .BOOLEAN {
-            enumerable = enum_attr_val.boolean;
-        }
+        if object.shape && object.shape.has_attributes {
+            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
+            if found_enum_attr && enum_attr_val.type == .BOOLEAN {
+                enumerable = enum_attr_val.boolean;
+            }
 
-        found_writ_attr, writ_attr_val := lookup_property(vm, object, tprint("attr_writable_%", name));
-        if found_writ_attr && writ_attr_val.type == .BOOLEAN {
-            writable = writ_attr_val.boolean;
-        }
+            found_writ_attr, writ_attr_val := lookup_property(vm, object, make_attr_name("attr_writable_", name));
+            if found_writ_attr && writ_attr_val.type == .BOOLEAN {
+                writable = writ_attr_val.boolean;
+            }
 
-        found_config_attr, config_attr_val := lookup_property(vm, object, tprint("attr_configurable_%", name));
-        if found_config_attr && config_attr_val.type == .BOOLEAN {
-            configurable = config_attr_val.boolean;
+            found_config_attr, config_attr_val := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
+            if found_config_attr && config_attr_val.type == .BOOLEAN {
+                configurable = config_attr_val.boolean;
+            }
         }
 
         set_object_property(vm, descriptor, "value",        property_value);
