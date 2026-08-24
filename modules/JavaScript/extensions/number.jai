@@ -334,18 +334,18 @@ number_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 
     result_string := "";
     if isnan(number_value) {
-        result_string = copy_string("NaN");
+        result_string = "NaN";
     } else if isinf(number_value) {
         if number_value > 0 {
-            result_string = copy_string("Infinity");
+            result_string = "Infinity";
         } else {
-            result_string = copy_string("-Infinity");
+            result_string = "-Infinity";
         }
     } else if radix == 10 {
         if number_value == 0 {
-            result_string = copy_string("0");
+            result_string = "0";
         } else {
-            result_string = sprint("%", number_value);
+            result_string = sprint("%", number_value,, temp);
         }
     } else {
         result_string = sprint("%", formatInt(cast(s64) number_value, base = cast(u32) radix),, temp);
