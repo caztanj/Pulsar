@@ -312,6 +312,10 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
 
                 object.elements[parsed] = value;
 
+                if object.mapped_registers_data && parsed < object.mapped_param_count {
+                    object.mapped_registers_data[parsed] = value;
+                }
+
                 write_barrier(vm, object, value);
 
                 return;

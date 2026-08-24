@@ -70,6 +70,8 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.viewed_byte_offset           = 0;
         object.viewed_fixed_length          = -1;
         object.array_length                 = 0;
+        object.mapped_registers_data        = null;
+        object.mapped_param_count           = 0;
     } else {
         push_allocator(context.default_allocator);
         object       = New(Gc_Object);
@@ -573,6 +575,9 @@ Gc_Object :: struct {
     shape: *Shape;
 
     realm: *Realm;
+
+    mapped_registers_data: *Value;
+    mapped_param_count:    int;
 
     union {
         primitive_value: Value;

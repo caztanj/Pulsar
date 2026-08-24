@@ -115,6 +115,17 @@ execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments
     }
 }
 
+sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Value, local_index: int) {
+    if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
+        if local_index < function.arguments_count {
+            args_val := registers_data[function.arguments_register];
+            if args_val.type == .OBJECT && args_val.object && local_index < args_val.object.elements.count {
+                args_val.object.elements[local_index] = registers_data[local_index];
+            }
+        }
+    }
+}
+
 execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_env: *Environment, $profile: bool) -> Value {
     start_frame_count := vm.call_frames.count;
 
@@ -235,6 +246,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         write_barrier(vm, args_obj, call_final_arguments[i]);
                     }
 
+                    if !(function.flags & .IS_STRICT) {
+                        args_obj.mapped_registers_data = registers_data;
+                        args_obj.mapped_param_count    = min(function.arguments_count, call_final_arguments.count);
+                    }
+
                     registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
                 }
             }
@@ -296,6 +312,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 case .STORE_LOCAL;
                     registers_data[instruction.imm] = registers_data[instruction.arg1];
                     last_value                      = registers_data[instruction.imm];
+                    sync_argument_local(function, registers_data, instruction.imm);
 
                 case .LOAD_UPVALUE;
                     level   := instruction.imm >> 16;
@@ -882,6 +899,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 } else if instruction.op_code == .COMPUTED_SET {
                                     while object.elements.count <= index array_add(*object.elements, .{});
                                     object.elements[index] = value;
+                                    if object.mapped_registers_data && index < object.mapped_param_count {
+                                        object.mapped_registers_data[index] = value;
+                                    }
                                     write_barrier(vm, object, value);
                                     last_value = value;
                                     break;
@@ -906,6 +926,14 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     last_value = value;
 
                 case .RETURN;
+                    if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
+                        args_val := registers_data[function.arguments_register];
+                        if args_val.type == .OBJECT && args_val.object {
+                            args_val.object.mapped_registers_data = null;
+                            args_val.object.mapped_param_count    = 0;
+                        }
+                    }
+
                     if generator {
                         if generator.kind == .ASYNC_EXECUTION promise_resolve_inner(vm, generator.async_promise, registers_data[instruction.arg1]);
 
@@ -1282,6 +1310,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     }
 
                     last_value = registers_data[instruction.imm];
+                    sync_argument_local(function, registers_data, instruction.imm);
 
                 case .DEC_LOCAL;
                     v := *registers_data[instruction.imm];
@@ -1295,6 +1324,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     }
 
                     last_value = registers_data[instruction.imm];
+                    sync_argument_local(function, registers_data, instruction.imm);
 
                 case .ADD_LOCAL_LOCAL;
                     v1 := *registers_data[instruction.dest];
