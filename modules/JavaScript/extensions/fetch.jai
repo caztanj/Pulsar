@@ -36,10 +36,8 @@ fetch :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
 
             if headers_object.shape {
                 for headers_object.shape.property_names {
-                    offset_pointer := table_find_pointer(*headers_object.shape.property_offsets, it);
-
-                    if offset_pointer && offset_pointer.* < headers_object.fields.count {
-                        value := headers_object.fields[offset_pointer.*];
+                    if it_index < headers_object.fields.count {
+                        value := headers_object.fields[it_index];
                         if value.type == .STRING {
                             array_add(*headers, tprint("%: %", it, value.s));
                         }

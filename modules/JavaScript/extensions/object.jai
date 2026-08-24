@@ -197,10 +197,8 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
                 if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
             }
 
-            offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
-
-            if !offset_pointer || offset_pointer.* >= object.fields.count continue;
-            if object.fields[offset_pointer.*].type == .UNDEFINED         continue;
+            if it_index >= object.fields.count continue;
+            if object.fields[it_index].type == .UNDEFINED continue;
 
             value := Value.{
                 type = .STRING,
@@ -242,12 +240,10 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
                 if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
             }
 
-            offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
+            if it_index >= object.fields.count continue;
+            if object.fields[it_index].type == .EMPTY || object.fields[it_index].type == .UNDEFINED continue;
 
-            if !offset_pointer || offset_pointer.* >= object.fields.count continue;
-            if object.fields[offset_pointer.*].type == .EMPTY || object.fields[offset_pointer.*].type == .UNDEFINED continue;
-
-            array_add(*result.elements, object.fields[offset_pointer.*]);
+            array_add(*result.elements, object.fields[it_index]);
         }
     }
 
@@ -295,10 +291,8 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
                 if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
             }
 
-            offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
-
-            if !offset_pointer || offset_pointer.* >= object.fields.count continue;
-            if object.fields[offset_pointer.*].type == .EMPTY || object.fields[offset_pointer.*].type == .UNDEFINED continue;
+            if it_index >= object.fields.count continue;
+            if object.fields[it_index].type == .EMPTY || object.fields[it_index].type == .UNDEFINED continue;
 
             entry := allocate_object(vm);
             entry.kind      = .ARRAY;
@@ -310,7 +304,7 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
             };
 
             array_add(*entry.elements, key_value);
-            array_add(*entry.elements, object.fields[offset_pointer.*]);
+            array_add(*entry.elements, object.fields[it_index]);
 
             array_add(*result.elements, .{ type = .ARRAY, object = entry });
         }
@@ -337,11 +331,9 @@ object_assign :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 
         if source_object.shape {
             for source_object.shape.property_names {
-                offset_pointer := table_find_pointer(*source_object.shape.property_offsets, it);
-
-                if offset_pointer && offset_pointer.* < source_object.fields.count {
-                    if source_object.fields[offset_pointer.*].type != .UNDEFINED {
-                        set_object_property(vm, target_object, it, source_object.fields[offset_pointer.*]);
+                if it_index < source_object.fields.count {
+                    if source_object.fields[it_index].type != .UNDEFINED {
+                        set_object_property(vm, target_object, it, source_object.fields[it_index]);
                     }
                 }
             }
@@ -880,8 +872,7 @@ object_get_own_property_names :: (vm: *Vm, this: Value, arguments: [] Value, is_
     if target_object.shape {
         for target_object.shape.property_names {
             if starts_with(it, "@@") || starts_with(it, "attr_") || starts_with(it, "__") continue;
-            offset_pointer := table_find_pointer(*target_object.shape.property_offsets, it);
-            if offset_pointer && offset_pointer.* < target_object.fields.count && target_object.fields[offset_pointer.*].type != .EMPTY {
+            if it_index < target_object.fields.count && target_object.fields[it_index].type != .EMPTY {
                 array_add(*array_object.elements, Value.{ type = .STRING, s = allocate_string(vm, it) });
             }
         }
@@ -909,8 +900,7 @@ object_get_own_property_symbols :: (vm: *Vm, this: Value, arguments: [] Value, i
     if target_object.shape {
         for target_object.shape.property_names {
             if starts_with(it, "@@") {
-                offset_pointer := table_find_pointer(*target_object.shape.property_offsets, it);
-                if offset_pointer && offset_pointer.* < target_object.fields.count && target_object.fields[offset_pointer.*].type != .EMPTY {
+                if it_index < target_object.fields.count && target_object.fields[it_index].type != .EMPTY {
                     symbol_object := allocate_object(vm);
                     symbol_object.kind = .SYMBOL;
                     symbol_object.prototype = vm.symbol_prototype;

@@ -1659,10 +1659,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 for object.shape.property_names {
                                     if it == "default" continue;
 
-                                    offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
-
-                                    if offset_pointer && offset_pointer.* < object.fields.count {
-                                        value := object.fields[offset_pointer.*];
+                                    if it_index < object.fields.count {
+                                        value := object.fields[it_index];
 
                                         if value.type != .UNDEFINED set_object_property(vm, vm.current_exports, it, value);
                                     }
@@ -1725,11 +1723,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                             if curr_obj.shape {
                                 for curr_obj.shape.property_names {
-                                    offset_pointer := table_find_pointer(*curr_obj.shape.property_offsets, it);
-
                                     if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
-                                    if !offset_pointer || offset_pointer.* >= curr_obj.fields.count continue;
-                                    if curr_obj.fields[offset_pointer.*].type == .UNDEFINED || curr_obj.fields[offset_pointer.*].type == .EMPTY continue;
+                                    if it_index >= curr_obj.fields.count continue;
+                                    if curr_obj.fields[it_index].type == .UNDEFINED || curr_obj.fields[it_index].type == .EMPTY continue;
 
                                     is_enum := true;
                                     if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
@@ -1830,11 +1826,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                         if source_object.shape {
                             for source_object.shape.property_names {
-                                offset_pointer := table_find_pointer(*source_object.shape.property_offsets, it);
-
-                                if offset_pointer && offset_pointer.* < source_object.fields.count {
-                                    if source_object.fields[offset_pointer.*].type != .UNDEFINED {
-                                        set_object_property(vm, destination_object, it, source_object.fields[offset_pointer.*]);
+                                if it_index < source_object.fields.count {
+                                    if source_object.fields[it_index].type != .UNDEFINED {
+                                        set_object_property(vm, destination_object, it, source_object.fields[it_index]);
                                     }
                                 }
                             }

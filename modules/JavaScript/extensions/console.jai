@@ -79,10 +79,9 @@ console_stringify :: (vm: *Vm, builder: *String_Builder, value: Value, depth: in
 
             if object.shape {
                 for object.shape.property_names {
-                    offset_pointer := table_find_pointer(*object.shape.property_offsets, it);
-                    if !offset_pointer || offset_pointer.* >= object.fields.count continue;
+                    if it_index >= object.fields.count continue;
 
-                    property_value := object.fields[offset_pointer.*];
+                    property_value := object.fields[it_index];
 
                     if property_value.type == .UNDEFINED continue;
                     if !first append(builder, ", ");
