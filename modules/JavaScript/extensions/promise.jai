@@ -258,11 +258,12 @@ promise_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
 }
 
 promise_reaction_job :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 4 {
-        result_promise := this.object.fields[0];
-        on_fulfilled   := this.object.fields[1];
-        on_rejected    := this.object.fields[2];
-        parent_promise := this.object.fields[3];
+    function_object := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if function_object && function_object.fields.count >= 4 {
+        result_promise := function_object.fields[0];
+        on_fulfilled   := function_object.fields[1];
+        on_rejected    := function_object.fields[2];
+        parent_promise := function_object.fields[3];
 
         arg := ifx arguments.count > 0 arguments[0] else Value.{ type = .UNDEFINED };
 

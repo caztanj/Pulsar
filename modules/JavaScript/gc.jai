@@ -433,6 +433,15 @@ collect_garbage_major :: (vm: *Vm) {
 
     vm.gc.remembered_set.count = 0;
 
+    for current_shape: vm.shapes {
+        if current_shape.marked {
+            for current_shape.property_names {
+                pointer := table_find_pointer(*vm.allocated_strings, it.data);
+                if pointer pointer.marked = true;
+            }
+        }
+    }
+
     sweep_strings(vm);
     sweep_shapes(vm);
 

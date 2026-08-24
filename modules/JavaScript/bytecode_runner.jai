@@ -3480,10 +3480,11 @@ is_truthy :: (value: Value) -> bool {
 }
 
 async_resumer :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .NATIVE_FUNCTION && this.object && this.object.fields.count >= 2 {
-        async_object         := this.object.fields[0].object;
-        destination_register := cast(int) this.object.fields[1].number;
-        is_rejected          := (this.object.fields.count > 2 && this.object.fields[2].type == .BOOLEAN && this.object.fields[2].boolean);
+    function_object := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if function_object && function_object.fields.count >= 2 {
+        async_object         := function_object.fields[0].object;
+        destination_register := cast(int) function_object.fields[1].number;
+        is_rejected          := (function_object.fields.count > 2 && function_object.fields[2].type == .BOOLEAN && function_object.fields[2].boolean);
         resolved_val         := ifx final_arguments.count > 0 final_arguments[0] else Value.{};
 
         if is_rejected {

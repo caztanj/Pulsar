@@ -490,7 +490,9 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
     for current_shape.property_names {
         array_add(*new_shape.property_names, it);
     }
-    array_add(*new_shape.property_names, property_name);
+
+    allocated_name := allocate_string(vm, property_name);
+    array_add(*new_shape.property_names, allocated_name);
 
     for new_shape.property_names {
         table_set(*new_shape.property_offsets, it, it_index);
@@ -499,7 +501,7 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
     offset := current_shape.next_offset;
     new_shape.next_offset = offset + 1;
 
-    table_set(*current_shape.transitions, property_name, new_shape);
+    table_set(*current_shape.transitions, allocated_name, new_shape);
 
     return new_shape, offset;
 }
