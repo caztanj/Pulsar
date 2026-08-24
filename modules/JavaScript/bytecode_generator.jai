@@ -527,6 +527,11 @@ generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *
             def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
         }
+
+        if def.generator.has_error {
+            generator.has_error = true;
+            generator.error_message = def.generator.error_message;
+        }
     }
 
     if generator.has_error {
@@ -595,6 +600,11 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
             for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
             def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
             for def.generator.locals array_add(*def.bytecode_function.locals, it);
+        }
+
+        if def.generator.has_error {
+            generator.has_error = true;
+            generator.error_message = def.generator.error_message;
         }
     }
 
