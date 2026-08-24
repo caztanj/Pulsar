@@ -820,7 +820,6 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
 
     name := value_to_property_key(vm, arguments[0]);
     if vm.has_exception return .{};
-    if vm.has_exception return .{};
 
     obj := this.object;
     if !obj return .{ type = .BOOLEAN, boolean = false };
@@ -831,6 +830,18 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
             if it == name {
                 found = true;
                 break;
+            }
+        }
+    }
+
+    if !found {
+        parsed_index, success := string_to_int(name);
+        if success && parsed_index >= 0 && parsed_index < obj.elements.count && obj.elements[parsed_index].type != .EMPTY {
+            found = true;
+        } else if is_typed_array(obj.kind) {
+            len := get_typed_array_length(obj);
+            if success && parsed_index >= 0 && parsed_index < len {
+                found = true;
             }
         }
     }
