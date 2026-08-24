@@ -103,15 +103,15 @@ execute_main :: (vm: *Vm, program: *Bytecode_Program) -> Value {
     return result;
 }
 
-execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_env: *Environment = null) -> Value {
+execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_env: *Environment = null, callee_value: Value = .{}) -> Value {
     if vm.call_stack.count >= 1000 {
         throw_exception(vm, "RangeError: Maximum call stack size exceeded");
         return .{};
     }
     if vm.profile {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_env, true);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_env, callee_value, true);
     } else {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_env, false);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_env, callee_value, false);
     }
 }
 
@@ -126,7 +126,7 @@ sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Va
     }
 }
 
-execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_env: *Environment, $profile: bool) -> Value {
+execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_env: *Environment, initial_callee_value: Value, $profile: bool) -> Value {
     start_frame_count := vm.call_frames.count;
 
     function             := initial_function;
@@ -134,6 +134,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
     this_value           := initial_this_value;
     generator            := initial_generator;
     parent_env           := initial_parent_env;
+    callee_value         := initial_callee_value;
 
     old_realm := vm.current_realm;
     if generator && generator.realm {
@@ -246,9 +247,26 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         write_barrier(vm, args_obj, call_final_arguments[i]);
                     }
 
+                    set_object_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
+                    set_object_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
+                    set_object_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
+                    set_object_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
+
                     if !(function.flags & .IS_STRICT) {
                         args_obj.mapped_registers_data = registers_data;
                         args_obj.mapped_param_count    = min(function.arguments_count, call_final_arguments.count);
+
+                        fn_val := callee_value;
+                        if fn_val.type != .FUNCTION && fn_val.type != .NATIVE_FUNCTION {
+                            fn_obj := allocate_object(vm);
+                            fn_obj.bytecode_function = function;
+                            fn_obj.prototype = vm.function_prototype;
+                            fn_val = Value.{ type = .FUNCTION, function = .{ function = function, environment = env }, object = fn_obj };
+                        }
+                        set_object_property(vm, args_obj, "callee", fn_val);
+                        set_object_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                        set_object_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                        set_object_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
                     }
 
                     registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
@@ -525,6 +543,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         frame.initial_try_count    = initial_try_count;
                         frame.generator            = generator;
                         frame.realm                = vm.current_realm;
+                        frame.callee_value         = callee_value;
 
                         array_add(*vm.call_frames, frame);
 
@@ -537,6 +556,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         this_value           = call_this_value;
                         parent_env           = callee.function.environment;
                         generator            = null;
+                        callee_value         = callee.*;
 
                         needs_frame_init = true;
                         break;
@@ -975,6 +995,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         if frame.realm vm.current_realm = frame.realm;
                         globals_data         = vm.current_realm.globals.data;
                         generator            = frame.generator;
+                        callee_value         = frame.callee_value;
 
                         registers_data[frame.dest_register] = ret_val;
                         last_value = ret_val;
@@ -2279,7 +2300,7 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
             }
         }
 
-        result := execute_function(vm, callee.function.function, final_arguments, effective_this, null, callee.function.environment);
+        result := execute_function(vm, callee.function.function, final_arguments, effective_this, null, callee.function.environment, callee);
 
         if is_new {
             if result.type == .OBJECT || result.type == .ARRAY || result.type == .FUNCTION || result.type == .NATIVE_FUNCTION return result;
@@ -3932,6 +3953,7 @@ Call_Frame :: struct {
     initial_try_count:    s64;
     generator:            *Gc_Object;
     realm:                *Realm;
+    callee_value:         Value;
 }
 
 Timer :: struct {
