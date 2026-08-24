@@ -3445,9 +3445,7 @@ values_strict_equal :: (a: Value, b: Value) -> bool {
         case .NUMBER;          return a.number               == b.number;
         case .BOOLEAN;         return a.boolean              == b.boolean;
         case .STRING;
-            if a.s.data == b.s.data return true;
-            if a.s.count != b.s.count return false;
-            return compare_strings(a.s, b.s) == 0;
+            return a.s == b.s;
         case .EMPTY;           return true;
 
         case .OBJECT;          return false;

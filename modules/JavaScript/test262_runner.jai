@@ -24,8 +24,6 @@ main :: () {
     harness_code_global = sprint("%\n%\n%\nvar $262 = { createRealm: function() { var r = new Realm(); return { global: r.import('globalThis') }; }, detachArrayBuffer: __detachArrayBuffer__ };\n", assert_javascript, sta_javascript, done_javascript);
     defer free(harness_code_global);
 
-    print("Starting test execution...\n");
-
     arguments := get_command_line_arguments();
     defer array_free(arguments);
     for i: 1..arguments.count-1 {
@@ -50,20 +48,29 @@ main :: () {
         }
     }
 
+    print("Collecting test files...\n");
+
     if is_directory(test_dir) {
         visit_files(test_dir, true, null, visitor, visit_files=true, visit_directories=true);
     } else if file_exists(test_dir) {
-        if is_test_skipped(test_dir) {
-            print("SKIP: %\n", path_filename(test_dir));
-            total_skipped += 1;
-        } else {
-            test_file := Test_File.{ copy_string(test_dir), copy_string(path_filename(test_dir)) };
-            array_add(*test_files, test_file);
-        }
+        test_file := Test_File.{ copy_string(test_dir), copy_string(path_filename(test_dir)), get_category_rank(test_dir) };
+        array_add(*test_files, test_file);
     }
+
+    print("Sorting % test files...\n", test_files.count);
+    Sort.quick_sort(test_files, compare_test_files);
+
+    print("Starting test execution...\n");
 
     for file: test_files {
         reset_temporary_storage();
+
+        if is_test_skipped(file.full_name) {
+            print("SKIP: %\n", file.short_name);
+            total_skipped += 1;
+            continue;
+        }
+
         test_success := run_test(file.full_name, file.short_name);
         if !test_success && !full_run {
             exit_code = 1;
@@ -102,8 +109,58 @@ total_passed: int;
 total_failed: int;
 total_skipped: int;
 
-Test_File :: struct { full_name: string; short_name: string; }
+Test_File :: struct { full_name: string; short_name: string; category_rank: int; }
 test_files: [..] Test_File;
+
+get_top_category :: (path: string) -> string {
+    marker1 := "test262/test/";
+    marker2 := "test262\\test\\";
+
+    idx := find_index_from_left(path, marker1);
+    marker_len := marker1.count;
+    if idx == -1 {
+        idx = find_index_from_left(path, marker2);
+        marker_len = marker2.count;
+    }
+
+    sub := path;
+    if idx != -1 {
+        sub.data += idx + marker_len;
+        sub.count -= idx + marker_len;
+    }
+
+    slash_idx := find_index_from_left(sub, #char "/");
+    bslash_idx := find_index_from_left(sub, #char "\\");
+    first_sep := -1;
+    if slash_idx != -1 && bslash_idx != -1 {
+        first_sep = min(slash_idx, bslash_idx);
+    } else if slash_idx != -1 {
+        first_sep = slash_idx;
+    } else {
+        first_sep = bslash_idx;
+    }
+
+    if first_sep != -1 {
+        sub.count = first_sep;
+    }
+
+    return sub;
+}
+
+get_category_rank :: (path: string) -> int {
+    top := get_top_category(path);
+    if top == "language"  return 1;
+    if top == "built-ins" return 2;
+    if top == "annexB"    return 3;
+    if top == "intl402"   return 4;
+    if top == "staging"   return 5;
+    return 100;
+}
+
+compare_test_files :: (a: Test_File, b: Test_File) -> s64 {
+    if a.category_rank != b.category_rank return a.category_rank - b.category_rank;
+    return Sort.compare_strings(a.full_name, b.full_name);
+}
 
 SKIPPED_TESTS :: string.[
     "built-ins/AbstractModuleSource",
@@ -170,13 +227,7 @@ visitor :: (info: *File_Visit_Info, user_data: *void) {
 
     if filter_global.count > 0 && !contains(info.full_name, filter_global) return;
 
-    if is_test_skipped(info.full_name) {
-        print("SKIP: %\n", info.short_name);
-        total_skipped += 1;
-        return;
-    }
-
-    test_file := Test_File.{ copy_string(info.full_name), copy_string(info.short_name) };
+    test_file := Test_File.{ copy_string(info.full_name), copy_string(info.short_name), get_category_rank(info.full_name) };
     array_add(*test_files, test_file);
 }
 
@@ -325,6 +376,7 @@ update_readme_coverage :: (passed: int, failed: int, skipped: int, total: int) {
 #import "File_Utilities";
 #import "String";
 #import "Math";
+Sort :: #import "Sort";
 
 #import,file "module.jai";
 #import,dir "../Http_Server";
