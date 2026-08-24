@@ -2608,12 +2608,14 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
         }
     }
 
+    is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
+
     old_globals_count := vm.program.globals.count;
 
     eval_func: *Bytecode_Function;
     {
         push_allocator(context.default_allocator);
-        eval_func = generate_module_bytecode(ast, vm.program, "eval");
+        eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict);
     }
 
     if vm.program.has_error {

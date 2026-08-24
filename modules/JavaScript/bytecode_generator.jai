@@ -537,7 +537,7 @@ generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *
     return generator.program;
 }
 
-generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name: string) -> *Bytecode_Function {
+generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name: string, is_strict := false) -> *Bytecode_Function {
     generator: Bytecode_Generator;
     generator.function_scope = New(Lexical_Scope,, temp);
     generator.function_scope.variables.allocator = temp;
@@ -557,7 +557,7 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
 
     generator.current_function = module_function;
 
-    if has_strict_directive(ast.statements) {
+    if is_strict || has_strict_directive(ast.statements) {
         generator.is_strict = true;
         module_function.flags |= .IS_STRICT;
     }
@@ -678,6 +678,14 @@ resolve_variable :: (generator: *Bytecode_Generator, name: string) -> Variable_L
 }
 
 store_local_or_global :: (generator: *Bytecode_Generator, name: string, register: u16, is_declaration: bool, is_const: bool, is_var: bool = false) {
+    if generator.is_strict {
+        if name == "eval" || name == "arguments" {
+            generator.has_error = true;
+            generator.error_message = tprint("SyntaxError: Cannot assign or bind to '%' in strict mode", name);
+            return;
+        }
+    }
+
     instruction := Instruction.{
         arg1 = register,
     };
@@ -2427,6 +2435,15 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
 
         case .UPDATE_EXPRESSION;
             update_expression := cast(*Ast_Update_Expression) node;
+
+            if generator.is_strict && update_expression.argument && update_expression.argument.kind == .IDENTIFIER {
+                ident := cast(*Ast_Identifier) update_expression.argument;
+                if ident.name == "eval" || ident.name == "arguments" {
+                    generator.has_error = true;
+                    generator.error_message = tprint("SyntaxError: Cannot update '%' in strict mode", ident.name);
+                    return 0;
+                }
+            }
 
             if update_expression.argument.kind == .IDENTIFIER {
                 identifier  := cast(*Ast_Identifier) update_expression.argument;
