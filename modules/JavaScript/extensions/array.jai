@@ -117,10 +117,7 @@ array_join :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
             append(*builder, value_to_string(vm, it));
         }
 
-        // @Todo: Make a builder_to_string variant tha adds the allocated string to the vm.
-        result := builder_to_string(*builder);
-        table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
+        result := allocate_string_from_builder(vm, *builder);
         return .{ type = .STRING, s = result };
     }
 
@@ -651,10 +648,7 @@ array_from :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
     if array_like.type == .STRING {
         for 0..array_like.s.count - 1 {
             character           := slice(array_like.s, it, 1);
-            allocated_character := copy_string(character);
-
-            // @Todo: Make a copy_string that automatically adds it to allocated_strings.
-            table_set(*vm.allocated_strings, allocated_character.data, .{ s = allocated_character, marked = false });
+            allocated_character := allocate_string(vm, character);
             array_add(*object.elements, .{ type = .STRING, s = allocated_character });
         }
     } else if (array_like.type == .OBJECT || array_like.type == .ARRAY) && array_like.object {

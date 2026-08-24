@@ -348,12 +348,11 @@ number_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
             result_string = sprint("%", number_value);
         }
     } else {
-        result_string = sprint("%", formatInt(cast(s64) number_value, base = cast(u32) radix));
+        result_string = sprint("%", formatInt(cast(s64) number_value, base = cast(u32) radix),, temp);
     }
 
-    table_set(*vm.allocated_strings, result_string.data, .{ s = result_string, marked = false });
-
-    return .{ type = .STRING, s = result_string };
+    alloc_str := allocate_string(vm, result_string);
+    return .{ type = .STRING, s = alloc_str };
 }
 
 number_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -403,9 +402,8 @@ number_to_fixed :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
         return .{};
     }
 
-    result_string := sprint("%", formatFloat(number_value, width = 0, trailing_width = cast(s32) fraction_digits, zero_removal = .NO));
+    result_string := sprint("%", formatFloat(number_value, width = 0, trailing_width = cast(s32) fraction_digits, zero_removal = .NO),, temp);
+    alloc_str := allocate_string(vm, result_string);
 
-    table_set(*vm.allocated_strings, result_string.data, .{ s = result_string, marked = false });
-
-    return .{ type = .STRING, s = result_string };
+    return .{ type = .STRING, s = alloc_str };
 }

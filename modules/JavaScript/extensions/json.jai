@@ -22,10 +22,7 @@ json_stringify :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if vm.has_exception return .{ type = .UNDEFINED };
     if !success return .{ type = .UNDEFINED };
 
-    result := builder_to_string(*builder);
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
+    result := allocate_string_from_builder(vm, *builder);
     return .{ type = .STRING, s = result };
 }
 
@@ -368,11 +365,7 @@ unescape_json_string :: (vm: *Vm, input_string: string) -> string {
         pointer += 1;
     }
 
-    result := builder_to_string(*builder);
-
-    table_set(*vm.allocated_strings, result.data, .{ s =result, marked = false });
-
-    return result;
+    return allocate_string_from_builder(vm, *builder);
 }
 
 Json_Parser :: struct {

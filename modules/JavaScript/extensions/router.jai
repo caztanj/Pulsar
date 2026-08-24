@@ -32,11 +32,8 @@ router_add_route :: (vm: *Vm, this: Value, method: string, path: string, handler
 
     route_object := allocate_object(vm);
 
-    method_string := copy_string(method);
-    path_string := copy_string(path);
-
-    table_set(*vm.allocated_strings, method_string.data, .{ s = method_string, marked = false });
-    table_set(*vm.allocated_strings, path_string.data, .{ s = path_string, marked = false });
+    method_string := allocate_string(vm, method);
+    path_string := allocate_string(vm, path);
 
     set_object_property(vm, route_object, "method",  .{ type = .STRING, s = method_string });
     set_object_property(vm, route_object, "path",    .{ type = .STRING, s = path_string });

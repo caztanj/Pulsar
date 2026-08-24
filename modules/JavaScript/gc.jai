@@ -7,6 +7,8 @@ init_gc :: (gc: *Gc) {
     gc.old_threshold      = 32768;
     gc.environments       = null;
     gc.environment_count  = 0;
+    gc.allocated_strings      = null;
+    gc.allocated_string_count = 0;
 }
 
 allocate_environment :: inline (vm: *Vm) -> *Environment {
@@ -192,8 +194,12 @@ mark_value :: (vm: *Vm, value: Value, visited_environments: *Table(*Environment,
         case .GENERATOR;
             mark_object(vm, value.generator_object, visited_environments, is_minor);
         case .STRING;
-            ptr := table_find_pointer(*vm.allocated_strings, value.s.data);
-            if ptr ptr.marked = true;
+            if value.s.data && value.s.count > 0 {
+                header := (cast(*String_Header) value.s.data) - 1;
+                if header.magic == 0x53545247 {
+                    header.marked = true;
+                }
+            }
     }
 }
 
@@ -230,19 +236,22 @@ write_barrier_object :: inline (vm: *Vm, object: *Gc_Object, target: *Gc_Object)
 }
 
 sweep_strings :: (vm: *Vm) {
-    to_remove: [..] *u8;
+    curr := vm.gc.allocated_strings;
+    while curr {
+        next := curr.next;
+        if !curr.marked {
+            if curr.previous curr.previous.next = curr.next;
+            else vm.gc.allocated_strings = curr.next;
 
-    for *v, k: vm.allocated_strings {
-        if !v.marked {
-            free(v.s.data);
-            array_add(*to_remove, k);
+            if curr.next curr.next.previous = curr.previous;
+
+            free(curr);
+            vm.gc.allocated_string_count -= 1;
         } else {
-            v.marked = false;
+            curr.marked = false;
         }
+        curr = next;
     }
-
-    for to_remove table_remove(*vm.allocated_strings, it);
-    array_free(to_remove);
 }
 
 sweep_environments :: (vm: *Vm, is_major := false) {
@@ -437,8 +446,10 @@ collect_garbage_major :: (vm: *Vm) {
     for current_shape: vm.shapes {
         if current_shape.marked {
             for current_shape.property_names {
-                pointer := table_find_pointer(*vm.allocated_strings, it.data);
-                if pointer pointer.marked = true;
+                if it.data && it.count > 0 {
+                    header := (cast(*String_Header) it.data) - 1;
+                    if header.magic == 0x53545247 header.marked = true;
+                }
             }
         }
     }
@@ -627,4 +638,6 @@ Gc :: struct {
     environment_count: int;
 
     environment_pool:  *Environment;
+    allocated_strings: *String_Header;
+    allocated_string_count: int;
 }

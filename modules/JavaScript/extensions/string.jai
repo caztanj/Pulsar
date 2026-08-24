@@ -100,31 +100,22 @@ string_substring :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     }
 
     result           := slice(this.s, start, end - start);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
-
+    allocated_result := allocate_string(vm, result);
     return .{ type = .STRING, s = allocated_result };
 }
 
 string_to_lower_case :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .STRING return .{ type = .UNDEFINED };
 
-    result := to_lower_copy(this.s);
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
-    return .{ type = .STRING, s = result };
+    result := to_lower_copy(this.s,, temp);
+    return .{ type = .STRING, s = allocate_string(vm, result) };
 }
 
 string_to_upper_case :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type != .STRING return .{ type = .UNDEFINED };
 
-    result := to_upper_copy(this.s);
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
-    return .{ type = .STRING, s = result };
+    result := to_upper_copy(this.s,, temp);
+    return .{ type = .STRING, s = allocate_string(vm, result) };
 }
 
 string_char_at :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -137,9 +128,7 @@ string_char_at :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if index < 0 || index >= this.s.count return .{ type = .STRING, s = "" };
 
     result           := slice(this.s, index, 1);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
+    allocated_result := allocate_string(vm, result);
 
     return .{ type = .STRING, s = allocated_result };
 }
@@ -178,10 +167,7 @@ string_repeat :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 
     for 1..count append(*builder, this.s);
 
-    result := builder_to_string(*builder);
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
+    result := allocate_string_from_builder(vm, *builder);
     return .{ type = .STRING, s = result };
 }
 
@@ -189,9 +175,7 @@ string_trim :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     if this.type != .STRING return .{ type = .UNDEFINED };
 
     result           := trim_ecma_whitespace(this.s);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
+    allocated_result := allocate_string(vm, result);
 
     return .{ type = .STRING, s = allocated_result };
 }
@@ -210,18 +194,14 @@ string_split :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
     if separator == "" {
         for 0..this.s.count-1 {
             char           := slice(this.s, it, 1);
-            allocated := copy_string(char);
-
-            table_set(*vm.allocated_strings, allocated.data, .{ s = allocated, marked = false });
+            allocated := allocate_string(vm, char);
             array_add(*object.elements,      .{ type = .STRING, s = allocated });
         }
     } else {
         parts := split(this.s, separator,, temp);
 
         for parts {
-            allocated_part := copy_string(it);
-
-            table_set(*vm.allocated_strings, allocated_part.data, .{ s = allocated_part, marked = false });
+            allocated_part := allocate_string(vm, it);
             array_add(*object.elements,      .{ type = .STRING, s = allocated_part });
         }
     }
@@ -284,9 +264,7 @@ string_slice :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
     if start >= end return .{ type = .STRING, s = "" };
 
     result           := slice(this.s, start, end - start);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
+    allocated_result := allocate_string(vm, result);
 
     return .{ type = .STRING, s = allocated_result };
 }
@@ -362,8 +340,7 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 
         append(*builder, slice(this.s, last_pos, this.s.count - last_pos));
 
-        result := builder_to_string(*builder);
-        table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
+        result := allocate_string_from_builder(vm, *builder);
         return .{ type = .STRING, s = result };
     }
 
@@ -380,10 +357,7 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     append(*builder, replace_value);
     append(*builder, slice(this.s, index + search_value.count, this.s.count - (index + search_value.count)));
 
-    result := builder_to_string(*builder);
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
+    result := allocate_string_from_builder(vm, *builder);
     return .{ type = .STRING, s = result };
 }
 
@@ -418,10 +392,7 @@ string_pad_start :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 
     append(*builder, this.s);
 
-    result := builder_to_string(*builder);
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
+    result := allocate_string_from_builder(vm, *builder);
     return .{ type = .STRING, s = result };
 }
 
@@ -456,10 +427,7 @@ string_pad_end :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
         }
     }
 
-    result := builder_to_string(*builder);
-
-    table_set(*vm.allocated_strings, result.data, .{ s =result, marked = false });
-
+    result := allocate_string_from_builder(vm, *builder);
     return .{ type = .STRING, s = result };
 }
 
@@ -467,9 +435,7 @@ string_trim_start :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     if this.type != .STRING return .{ type = .UNDEFINED };
 
     result           := trim_left_ecma_whitespace(this.s);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
+    allocated_result := allocate_string(vm, result);
 
     return .{ type = .STRING, s = allocated_result };
 }
@@ -478,9 +444,7 @@ string_trim_end :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     if this.type != .STRING return .{ type = .UNDEFINED };
 
     result           := trim_right_ecma_whitespace(this.s);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false });
+    allocated_result := allocate_string(vm, result);
 
     return .{ type = .STRING, s = allocated_result };
 }
@@ -495,9 +459,7 @@ string_at :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
     if index < 0 || index >= this.s.count return .{ type = .UNDEFINED };
 
     result           := slice(this.s, index, 1);
-    allocated_result := copy_string(result);
-
-    table_set(*vm.allocated_strings, allocated_result.data, .{ s = allocated_result, marked = false});
+    allocated_result := allocate_string(vm, result);
 
     return .{ type = .STRING, s = allocated_result };
 }

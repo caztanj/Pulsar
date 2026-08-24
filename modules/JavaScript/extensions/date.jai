@@ -616,8 +616,7 @@ date_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     milliseconds := get_date_milliseconds(this);
 
     if isnan(milliseconds) || isinf(milliseconds) {
-        s := copy_string("Invalid Date");
-        table_set(*vm.allocated_strings, s.data, .{ s = s, marked = false });
+        s := allocate_string(vm, "Invalid Date");
         return .{ type = .STRING, s = s };
     }
 
@@ -627,11 +626,10 @@ date_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     day_string   := ifx components.day_of_week >= 0 && components.day_of_week < 7 then DAY_NAMES[components.day_of_week] else "Sun";
     year_string  := format_year_string(components.year);
 
-    formatted_string := sprint("% % % % %:%:% GMT", day_string, month_string, formatInt(components.day, minimum_digits = 2), year_string, formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2));
+    formatted_string := sprint("% % % % %:%:% GMT", day_string, month_string, formatInt(components.day, minimum_digits = 2), year_string, formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2),, temp);
+    alloc_str := allocate_string(vm, formatted_string);
 
-    table_set(*vm.allocated_strings, formatted_string.data, .{ s = formatted_string, marked = false });
-
-    return .{ type = .STRING, s = formatted_string };
+    return .{ type = .STRING, s = alloc_str };
 }
 
 date_to_iso_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -645,11 +643,10 @@ date_to_iso_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     components := millis_to_components(milliseconds);
     year_string := format_year_string(components.year);
 
-    formatted_string := sprint("%-%-%T%:%:%.%Z", year_string, formatInt(components.month + 1, minimum_digits = 2), formatInt(components.day, minimum_digits = 2), formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2), formatInt(components.millisecond, minimum_digits = 3));
+    formatted_string := sprint("%-%-%T%:%:%.%Z", year_string, formatInt(components.month + 1, minimum_digits = 2), formatInt(components.day, minimum_digits = 2), formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2), formatInt(components.millisecond, minimum_digits = 3),, temp);
+    alloc_str := allocate_string(vm, formatted_string);
 
-    table_set(*vm.allocated_strings, formatted_string.data, .{ s = formatted_string, marked = false });
-
-    return .{ type = .STRING, s = formatted_string };
+    return .{ type = .STRING, s = alloc_str };
 }
 
 date_to_primitive :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

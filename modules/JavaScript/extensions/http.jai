@@ -219,13 +219,9 @@ run_http_event_handler :: (vm: *Vm, data: *void) {
     if safe_event.type == "request" && wrapper && wrapper.request_callback.type != .UNDEFINED {
         js_request := allocate_object(vm);
 
-        uri := copy_string(safe_event.request_uri);
-        method := copy_string(safe_event.request_method);
-        body := copy_string(safe_event.request_body);
-
-        table_set(*vm.allocated_strings, uri.data, .{ s = uri, marked = false });
-        table_set(*vm.allocated_strings, method.data, .{ s = method, marked = false });
-        table_set(*vm.allocated_strings, body.data, .{ s = body, marked = false });
+        uri := allocate_string(vm, safe_event.request_uri);
+        method := allocate_string(vm, safe_event.request_method);
+        body := allocate_string(vm, safe_event.request_body);
 
         set_object_property(vm, js_request, "uri",        .{ type = .STRING, s = uri });
         set_object_property(vm, js_request, "method",     .{ type = .STRING, s = method });
@@ -235,8 +231,7 @@ run_http_event_handler :: (vm: *Vm, data: *void) {
         js_headers := allocate_object(vm);
 
         for header: safe_event.request_headers {
-            value := copy_string(header.value);
-            table_set(*vm.allocated_strings, value.data, .{ s = value, marked = false });
+            value := allocate_string(vm, header.value);
             set_object_property(vm, js_headers, header.key, .{ type = .STRING, s = value });
             free(header.value);
         }
@@ -246,8 +241,7 @@ run_http_event_handler :: (vm: *Vm, data: *void) {
         js_response := allocate_object(vm);
 
         set_object_property(vm, js_response, "status", .{ type = .NUMBER, number = 200 });
-        body_str := copy_string("");
-        table_set(*vm.allocated_strings, body_str.data, .{ s = body_str, marked = false });
+        body_str := allocate_string(vm, "");
         set_object_property(vm, js_response, "body",   .{ type = .STRING, s = body_str });
 
         js_result_headers := allocate_object(vm);

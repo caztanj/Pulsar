@@ -2966,37 +2966,40 @@ value_to_string :: (vm: *Vm, value: Value) -> string {
 }
 
 allocate_string :: (vm: *Vm, s: string) -> string {
-    if !s return "";
+    if !s || s.count == 0 return "";
 
-    if vm.allocated_strings.count > 10000 {
+    if vm.gc.allocated_string_count > 10000 {
         collect_garbage_major(vm);
     }
 
-    result: string;
-    {
-        push_allocator(context.default_allocator);
-        result = copy_string(s);
-    }
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
+    push_allocator(context.default_allocator);
 
-    return result;
+    total_size := size_of(String_Header) + s.count + 1;
+    header := cast(*String_Header) alloc(total_size);
+    header.marked   = false;
+    header.magic    = 0x53545247;
+    header.count    = s.count;
+    header.next     = vm.gc.allocated_strings;
+    header.previous = null;
+
+    if vm.gc.allocated_strings vm.gc.allocated_strings.previous = header;
+    vm.gc.allocated_strings = header;
+    vm.gc.allocated_string_count += 1;
+
+    data_ptr := cast(*u8)(header + 1);
+    memcpy(data_ptr, s.data, s.count);
+    data_ptr[s.count] = 0;
+
+    return string.{ count = s.count, data = data_ptr };
 }
 
 allocate_string_from_builder :: (vm: *Vm, builder: *String_Builder) -> string {
-    if vm.allocated_strings.count > 10000 {
-        collect_garbage_major(vm);
-    }
-
-    result: string;
+    temp_str: string;
     {
-        push_allocator(context.default_allocator);
-        result = builder_to_string(builder);
+        push_allocator(temp);
+        temp_str = builder_to_string(builder);
     }
-    if !result return "";
-
-    table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
-
-    return result;
+    return allocate_string(vm, temp_str);
 }
 
 values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
@@ -3009,7 +3012,7 @@ values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if prim_a.type == .STRING || prim_b.type == .STRING {
-        if vm.allocated_strings.count > 10000 {
+        if vm.gc.allocated_string_count > 10000 {
             collect_garbage_major(vm);
         }
 
@@ -3021,17 +3024,26 @@ values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
 
         count := string_a.count + string_b.count;
 
-        result := string.{
-            data  = alloc(count),
-            count = count,
-        };
+        push_allocator(context.default_allocator);
 
-        memcpy(result.data, string_a.data, string_a.count);
-        memcpy(result.data + string_a.count, string_b.data, string_b.count);
+        total_size := size_of(String_Header) + count + 1;
+        header := cast(*String_Header) alloc(total_size);
+        header.marked   = false;
+        header.magic    = 0x53545247;
+        header.count    = count;
+        header.next     = vm.gc.allocated_strings;
+        header.previous = null;
 
-        table_set(*vm.allocated_strings, result.data, .{ s = result, marked = false });
+        if vm.gc.allocated_strings vm.gc.allocated_strings.previous = header;
+        vm.gc.allocated_strings = header;
+        vm.gc.allocated_string_count += 1;
 
-        return .{ type = .STRING, s = result };
+        data_ptr := cast(*u8)(header + 1);
+        memcpy(data_ptr, string_a.data, string_a.count);
+        memcpy(data_ptr + string_a.count, string_b.data, string_b.count);
+        data_ptr[count] = 0;
+
+        return .{ type = .STRING, s = string.{ count = count, data = data_ptr } };
     }
 
     if prim_a.type == .BIGINT || prim_b.type == .BIGINT {
@@ -3644,8 +3656,14 @@ deinit :: (vm: *Vm) {
 
     array_free(vm.realms);
 
-    for v, k: vm.allocated_strings free(v.s.data);
-    deinit(*vm.allocated_strings);
+    curr_str := vm.gc.allocated_strings;
+    while curr_str {
+        next := curr_str.next;
+        free(curr_str);
+        curr_str = next;
+    }
+    vm.gc.allocated_strings = null;
+    vm.gc.allocated_string_count = 0;
 
     if vm.profiler free(vm.profiler);
 
@@ -3905,9 +3923,12 @@ External_Event :: struct {
     handler: (vm: *Vm, data: *void);
 }
 
-Allocated_String :: struct {
-    s: string;
-    marked: bool;
+String_Header :: struct {
+    next:     *String_Header;
+    previous: *String_Header;
+    magic:    u32 = 0x53545247;
+    marked:   bool;
+    count:    s64;
 }
 
 Global_Symbol_Entry :: struct {
@@ -4004,7 +4025,6 @@ Vm :: struct {
 
     silence_console_output: bool;
 
-    allocated_strings: Table(*u8, Allocated_String);
 
     loaded_modules:  [..] Module_Entry;
     current_exports: *Gc_Object;
