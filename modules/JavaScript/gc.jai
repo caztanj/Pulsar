@@ -92,32 +92,32 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
     return object;
 }
 
-mark_roots :: (vm: *Vm, visited_environments: *Table(*Environment, bool), $is_minor: bool) {
-    if vm.current_realm {
-        for vm.current_realm.globals mark_value(vm, it, visited_environments, is_minor);
+mark_roots :: (vm: *Vm, $is_minor: bool) {
+    for realm: vm.realms {
+        for realm.globals mark_value(vm, it, is_minor);
     }
 
-    for vm.call_stack     mark_environment(vm, it, visited_environments);
-    for vm.loaded_modules mark_value(vm, it.exports, visited_environments, is_minor);
+    for vm.call_stack     mark_environment(vm, it);
+    for vm.loaded_modules mark_value(vm, it.exports, is_minor);
 
-    if vm.current_exports mark_object(vm, vm.current_exports, visited_environments, is_minor);
-    if vm.has_exception   mark_value(vm, vm.exception, visited_environments, is_minor);
+    if vm.current_exports mark_object(vm, vm.current_exports, is_minor);
+    if vm.has_exception   mark_value(vm, vm.exception, is_minor);
 
     for vm.microtask_queue {
-        mark_value(vm, it.callback, visited_environments, is_minor);
-        mark_value(vm, it.arg, visited_environments, is_minor);
+        mark_value(vm, it.callback, is_minor);
+        mark_value(vm, it.arg, is_minor);
     }
 
     for vm.timer_queue {
-        mark_value(vm, it.callback, visited_environments, is_minor);
-        for arg: it.arguments mark_value(vm, arg, visited_environments, is_minor);
+        mark_value(vm, it.callback, is_minor);
+        for arg: it.arguments mark_value(vm, arg, is_minor);
     }
 
     for vm.global_symbol_registry {
-        mark_value(vm, it.symbol, visited_environments, is_minor);
+        mark_value(vm, it.symbol, is_minor);
     }
 
-    for vm.builtin_prototypes mark_object(vm, it, visited_environments, is_minor);
+    for vm.builtin_prototypes mark_object(vm, it, is_minor);
 
     if !is_minor {
         vm.root_shape.marked = true;
@@ -139,60 +139,56 @@ mark_roots :: (vm: *Vm, visited_environments: *Table(*Environment, bool), $is_mi
     }
 }
 
-mark_object :: (vm: *Vm, object: *Gc_Object, visited_environments: *Table(*Environment, bool), $is_minor: bool = false) {
+mark_object :: (vm: *Vm, object: *Gc_Object, $is_minor: bool = false) {
     if !object || object.marked return;
     #if is_minor if object.is_old return;
 
     object.marked = true;
 
-    if object.prototype mark_object(vm, object.prototype, visited_environments, is_minor);
+    if object.prototype mark_object(vm, object.prototype, is_minor);
     if object.shape object.shape.marked = true;
-    if object.viewed_array_buffer mark_object(vm, object.viewed_array_buffer, visited_environments, is_minor);
+    if object.viewed_array_buffer mark_object(vm, object.viewed_array_buffer, is_minor);
 
-    for object.fields      mark_value(vm, it, visited_environments, is_minor);
-    for object.elements    mark_value(vm, it, visited_environments, is_minor);
+    for object.fields      mark_value(vm, it, is_minor);
+    for object.elements    mark_value(vm, it, is_minor);
 
     if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP || object.kind == .WEAK_SET {
-        for object.map_entries mark_value(vm, it, visited_environments, is_minor);
+        for object.map_entries mark_value(vm, it, is_minor);
     } else if object.kind == .MAP_ITERATOR || object.kind == .SET_ITERATOR {
-        if object.iterated_object mark_object(vm, object.iterated_object, visited_environments, is_minor);
+        if object.iterated_object mark_object(vm, object.iterated_object, is_minor);
     } else if object.kind == .PROMISE {
-        mark_value(vm, object.promise_result, visited_environments, is_minor);
-        for object.promise_then_callbacks mark_value(vm, it, visited_environments, is_minor);
+        mark_value(vm, object.promise_result, is_minor);
+        for object.promise_then_callbacks mark_value(vm, it, is_minor);
     } else if object.kind == .GENERATOR || object.kind == .ASYNC_EXECUTION {
-        for object.generator_registers mark_value(vm, it, visited_environments, is_minor);
-        mark_value(vm, object.async_promise, visited_environments, is_minor);
+        for object.generator_registers mark_value(vm, it, is_minor);
+        mark_value(vm, object.async_promise, is_minor);
     } else {
-        mark_value(vm, object.primitive_value, visited_environments, is_minor);
-    }
-
-    if object.realm {
-        for object.realm.globals mark_value(vm, it, visited_environments, is_minor);
+        mark_value(vm, object.primitive_value, is_minor);
     }
 }
 
-mark_environment :: (vm: *Vm, environment: *Environment, visited_environments: *Table(*Environment, bool)) {
+mark_environment :: (vm: *Vm, environment: *Environment) {
     if !environment       return;
     if environment.marked return;
 
     environment.marked = true;
 
-    for environment.values mark_value(vm, it, visited_environments);
+    for environment.values mark_value(vm, it);
 
-    mark_environment(vm, environment.parent, visited_environments);
+    mark_environment(vm, environment.parent);
 }
 
-mark_value :: (vm: *Vm, value: Value, visited_environments: *Table(*Environment, bool), $is_minor: bool = false) {
+mark_value :: (vm: *Vm, value: Value, $is_minor: bool = false) {
     if value.type == {
         case .OBJECT; #through;
         case .ARRAY; #through;
         case .NATIVE_FUNCTION;
-            mark_object(vm, value.object, visited_environments, is_minor);
+            mark_object(vm, value.object, is_minor);
         case .FUNCTION;
-            mark_object(vm, value.object, visited_environments, is_minor);
-            mark_environment(vm, value.function.environment, visited_environments);
+            mark_object(vm, value.object, is_minor);
+            mark_environment(vm, value.function.environment);
         case .GENERATOR;
-            mark_object(vm, value.generator_object, visited_environments, is_minor);
+            mark_object(vm, value.generator_object, is_minor);
         case .STRING;
             if value.s.data && value.s.count > 0 {
                 header := (cast(*String_Header) value.s.data) - 1;
@@ -327,28 +323,24 @@ collect_garbage_minor :: (vm: *Vm) {
         print("Minor GC: Starting collection (young objects before: %)\n", vm.gc.young_object_count);
     }
 
-    visited_environments: Table(*Environment, bool);
-
-    defer deinit(*visited_environments);
-
-    mark_roots(vm, *visited_environments, true);
+    mark_roots(vm, true);
 
     for vm.gc.remembered_set {
-        if it.prototype mark_object(vm, it.prototype, *visited_environments, true);
+        if it.prototype mark_object(vm, it.prototype, true);
 
-        for it.fields      mark_value(vm, it, *visited_environments, true);
-        for it.elements    mark_value(vm, it, *visited_environments, true);
+        for it.fields      mark_value(vm, it, true);
+        for it.elements    mark_value(vm, it, true);
 
         if it.kind == .MAP || it.kind == .SET || it.kind == .WEAK_MAP {
-            for it.map_entries mark_value(vm, it, *visited_environments, true);
+            for it.map_entries mark_value(vm, it, true);
         } else if it.kind == .PROMISE {
-            mark_value(vm, it.promise_result, *visited_environments, true);
-            for it.promise_then_callbacks mark_value(vm, it, *visited_environments, true);
+            mark_value(vm, it.promise_result, true);
+            for it.promise_then_callbacks mark_value(vm, it, true);
         } else if it.kind == .GENERATOR || it.kind == .ASYNC_EXECUTION {
-            for it.generator_registers mark_value(vm, it, *visited_environments, true);
-            mark_value(vm, it.async_promise, *visited_environments, true);
+            for it.generator_registers mark_value(vm, it, true);
+            mark_value(vm, it.async_promise, true);
         } else {
-            mark_value(vm, it.primitive_value, *visited_environments, true);
+            mark_value(vm, it.primitive_value, true);
         }
 
         it.in_remembered_set = false;
@@ -422,10 +414,6 @@ collect_garbage_major :: (vm: *Vm) {
         print("Major GC: Starting collection (old objects before: %)\n", vm.gc.old_object_count);
     }
 
-    visited_environments: Table(*Environment, bool);
-
-    defer deinit(*visited_environments);
-
     current := vm.gc.young_objects;
     while current {
         current.marked = false;
@@ -438,7 +426,7 @@ collect_garbage_major :: (vm: *Vm) {
         current = current.next;
     }
 
-    mark_roots(vm, *visited_environments, false);
+    mark_roots(vm, false);
     for vm.gc.remembered_set  it.in_remembered_set = false;
 
     vm.gc.remembered_set.count = 0;
