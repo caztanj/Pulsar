@@ -189,7 +189,8 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 
     if object.shape {
         for object.shape.property_names {
-            if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
+            if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+            if object.shape.has_accessors && (ends_with(it, "__getter__") || ends_with(it, "__setter__")) continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             if object.shape.has_attributes {
@@ -232,7 +233,8 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 
     if object.shape {
         for object.shape.property_names {
-            if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
+            if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+            if object.shape.has_accessors && (ends_with(it, "__getter__") || ends_with(it, "__setter__")) continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             if object.shape.has_attributes {
@@ -283,7 +285,8 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
 
     if object.shape {
         for object.shape.property_names {
-            if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
+            if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+            if object.shape.has_accessors && (ends_with(it, "__getter__") || ends_with(it, "__setter__")) continue;
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             if object.shape.has_attributes {
@@ -455,7 +458,7 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
     getter_val: Value;
     setter_val: Value;
 
-    if object.shape {
+    if object.shape && object.shape.has_accessors {
         getter_name := tprint("%__getter__", name);
         offset_pointer := table_find_pointer(*object.shape.property_offsets, getter_name);
         if offset_pointer && offset_pointer.* < object.fields.count && object.fields[offset_pointer.*].type != .EMPTY {

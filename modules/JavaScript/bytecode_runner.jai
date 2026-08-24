@@ -1723,7 +1723,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                             if curr_obj.shape {
                                 for curr_obj.shape.property_names {
-                                    if starts_with(it, "@@") || starts_with(it, "attr_") || ends_with(it, "__getter__") || ends_with(it, "__setter__") continue;
+                                    if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+                                    if curr_obj.shape.has_accessors && (ends_with(it, "__getter__") || ends_with(it, "__setter__")) continue;
                                     if it_index >= curr_obj.fields.count continue;
                                     if curr_obj.fields[it_index].type == .UNDEFINED || curr_obj.fields[it_index].type == .EMPTY continue;
 
@@ -4110,6 +4111,7 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
 Shape :: struct {
     marked: bool;
     has_attributes: bool;
+    has_accessors:  bool;
     property_names:   [..] string;
     property_offsets: Table(string, int);
 

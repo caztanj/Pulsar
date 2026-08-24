@@ -41,9 +41,9 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
 
     current := object;
     while current {
-        if !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
-            getter_name := tprint("%__getter__", name);
-            if current.shape {
+        if current.shape && current.shape.has_accessors {
+            if !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
+                getter_name := tprint("%__getter__", name);
                 offset, found := shape_lookup_property(current.shape, getter_name, -1);
                 if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
                     getter_value := current.fields[offset];
@@ -245,13 +245,15 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
             }
 
             if current.shape {
-                getter_name := tprint("%__getter__", name);
-                offset_g, found_g := shape_lookup_property(current.shape, getter_name, -1);
-                if found_g && offset_g < current.fields.count && current.fields[offset_g].type != .UNDEFINED return true;
+                if current.shape.has_accessors {
+                    getter_name := tprint("%__getter__", name);
+                    offset_g, found_g := shape_lookup_property(current.shape, getter_name, -1);
+                    if found_g && offset_g < current.fields.count && current.fields[offset_g].type != .UNDEFINED return true;
 
-                setter_name := tprint("%__setter__", name);
-                offset_s, found_s := shape_lookup_property(current.shape, setter_name, -1);
-                if found_s && offset_s < current.fields.count && current.fields[offset_s].type != .UNDEFINED return true;
+                    setter_name := tprint("%__setter__", name);
+                    offset_s, found_s := shape_lookup_property(current.shape, setter_name, -1);
+                    if found_s && offset_s < current.fields.count && current.fields[offset_s].type != .UNDEFINED return true;
+                }
 
                 offset, found := shape_lookup_property(current.shape, name, -1);
                 if found && offset < current.fields.count && current.fields[offset].type != .EMPTY return true;
@@ -388,10 +390,11 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     }
 
     if !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
-        setter_name := tprint("%__setter__", name);
+        setter_name := "";
         current := object;
         while current {
-            if current.shape {
+            if current.shape && current.shape.has_accessors {
+                if !setter_name setter_name = tprint("%__setter__", name);
                 offset, found := shape_lookup_property(current.shape, setter_name, -1);
                 if found && offset < current.fields.count && current.fields[offset].type != .UNDEFINED {
                     setter_value := current.fields[offset];
@@ -491,6 +494,7 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
 
     new_shape := New(Shape);
     new_shape.has_attributes = current_shape.has_attributes || starts_with(property_name, "attr_");
+    new_shape.has_accessors  = current_shape.has_accessors  || ends_with(property_name, "__getter__") || ends_with(property_name, "__setter__");
 
     array_add(*vm.shapes, new_shape);
 
