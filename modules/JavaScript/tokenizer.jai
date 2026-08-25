@@ -150,8 +150,11 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
             continue;
         }
 
-        if is_alpha(t.*) || t.* == "_" || t.* == "$" {
+        if is_alpha(t.*) || t.* == "_" || t.* == "$" || (t.* == "#" && t + 1 < max_t && (is_alpha((t + 1).*) || (t + 1).* == "_" || (t + 1).* == "$")) {
             start_t := t;
+
+            t      += 1;
+            column += 1;
 
             while t < max_t && (is_alnum(t.*) || t.* == "_" || t.* == "$") {
                 t      += 1;

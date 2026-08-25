@@ -57,6 +57,10 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.generator_registers.count = 0;
         object.generator_registers.allocated = 0;
         object.generator_registers.data = null;
+        object.generator_arguments.count = 0;
+        object.generator_arguments.allocated = 0;
+        object.generator_arguments.data = null;
+        object.generator_this = .{};
 
         object.marked                       = false;
         object.prototype                    = vm.object_prototype;
@@ -156,13 +160,15 @@ mark_object :: (vm: *Vm, object: *Gc_Object, $is_minor: bool = false) {
 
     if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP || object.kind == .WEAK_SET {
         for object.map_entries mark_value(vm, it, is_minor);
-    } else if object.kind == .MAP_ITERATOR || object.kind == .SET_ITERATOR {
+    } else if object.kind == .MAP_ITERATOR || object.kind == .SET_ITERATOR || object.kind == .ARRAY_ITERATOR {
         if object.iterated_object mark_object(vm, object.iterated_object, is_minor);
     } else if object.kind == .PROMISE {
         mark_value(vm, object.promise_result, is_minor);
         for object.promise_then_callbacks mark_value(vm, it, is_minor);
     } else if object.kind == .GENERATOR || object.kind == .ASYNC_EXECUTION {
         for object.generator_registers mark_value(vm, it, is_minor);
+        for object.generator_arguments mark_value(vm, it, is_minor);
+        mark_value(vm, object.generator_this, is_minor);
         mark_value(vm, object.async_promise, is_minor);
     } else {
         mark_value(vm, object.primitive_value, is_minor);
@@ -340,6 +346,8 @@ collect_garbage_minor :: (vm: *Vm) {
             for it.promise_then_callbacks mark_value(vm, it, true);
         } else if it.kind == .GENERATOR || it.kind == .ASYNC_EXECUTION {
             for it.generator_registers mark_value(vm, it, true);
+            for it.generator_arguments mark_value(vm, it, true);
+            mark_value(vm, it.generator_this, true);
             mark_value(vm, it.async_promise, true);
         } else {
             mark_value(vm, it.primitive_value, true);
@@ -379,6 +387,10 @@ collect_garbage_minor :: (vm: *Vm) {
                 unreachable.generator_registers.count = 0;
                 unreachable.generator_registers.allocated = 0;
                 unreachable.generator_registers.data = null;
+                array_free(unreachable.generator_arguments);
+                unreachable.generator_arguments.count = 0;
+                unreachable.generator_arguments.allocated = 0;
+                unreachable.generator_arguments.data = null;
             } else if unreachable.kind == .REGEXP {
                 Uniform.uninit(*unreachable.regexp);
             } else if is_typed_array(unreachable.kind) {
@@ -412,45 +424,12 @@ collect_garbage_minor :: (vm: *Vm) {
 }
 
 collect_garbage_major :: (vm: *Vm) {
-    #if TRACE_GARBAGE_COLLECTION {
-        print("Major GC: Starting collection (old objects before: %)\n", vm.gc.old_object_count);
-    }
-
-    current := vm.gc.young_objects;
-    while current {
-        current.marked = false;
-        current = current.next;
-    }
-
-    current = vm.gc.old_objects;
-    while current {
-        current.marked = false;
-        current = current.next;
-    }
-
     mark_roots(vm, false);
-    for vm.gc.remembered_set  it.in_remembered_set = false;
-
-    vm.gc.remembered_set.count = 0;
-
-    for current_shape: vm.shapes {
-        if current_shape.marked {
-            for current_shape.property_names {
-                if it.data && it.count > 0 {
-                    header := (cast(*String_Header) it.data) - 1;
-                    if header.magic == 0x53545247 header.marked = true;
-                }
-            }
-        }
-    }
-
-    sweep_strings(vm);
-    sweep_shapes(vm);
 
     sweep_list :: (vm: *Vm, list_head: **Gc_Object, list_count: *int) {
         previous: *Gc_Object;
-
         current := list_head.*;
+
         while current {
             if !current.marked {
                 unreachable := current;
@@ -477,6 +456,10 @@ collect_garbage_major :: (vm: *Vm) {
                     unreachable.generator_registers.count = 0;
                     unreachable.generator_registers.allocated = 0;
                     unreachable.generator_registers.data = null;
+                    array_free(unreachable.generator_arguments);
+                    unreachable.generator_arguments.count = 0;
+                    unreachable.generator_arguments.allocated = 0;
+                    unreachable.generator_arguments.data = null;
                 } else if unreachable.kind == .REGEXP {
                     Uniform.uninit(*unreachable.regexp);
                 } else if is_typed_array(unreachable.kind) {
@@ -551,6 +534,7 @@ Gc_Object_Kind :: enum u8 {
     WEAK_SET;
     MAP_ITERATOR;
     SET_ITERATOR;
+    ARRAY_ITERATOR;
 }
 
 Gc_Object :: struct {
@@ -600,6 +584,8 @@ Gc_Object :: struct {
             async_promise:       Value;
             generator_pc:        int;
             generator_registers: [..] Value;
+            generator_arguments: [..] Value;
+            generator_this:      Value;
             generator_func:      *Bytecode_Function;
             generator_closed:    bool;
             generator_executing: bool;

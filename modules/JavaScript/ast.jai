@@ -2557,8 +2557,36 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
         }
     }
 
+    if !node.key && match(parser, "get") {
+        skip_whitespace_and_comments(parser);
+        if check(parser, "(") {
+            parser.current -= 1;
+            identifier := New(Ast_Identifier);
+            identifier.kind   = .IDENTIFIER;
+            identifier.name   = "get";
+            identifier.line   = node.line;
+            identifier.column = node.column;
+            node.key = xx identifier;
+        } else {
+            node.method_kind = .GET;
+        }
+    } else if !node.key && match(parser, "set") {
+        skip_whitespace_and_comments(parser);
+        if check(parser, "(") {
+            parser.current -= 1;
+            identifier := New(Ast_Identifier);
+            identifier.kind   = .IDENTIFIER;
+            identifier.name   = "set";
+            identifier.line   = node.line;
+            identifier.column = node.column;
+            node.key = xx identifier;
+        } else {
+            node.method_kind = .SET;
+        }
+    }
+
     is_async := false;
-    if !node.key && match(parser, "async") {
+    if !node.key && node.method_kind == .METHOD && match(parser, "async") {
         skip_whitespace_and_comments(parser);
         if check(parser, "(") {
             parser.current -= 1;
@@ -2574,7 +2602,7 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
     }
 
     is_generator := false;
-    if !node.key && match(parser, "*") {
+    if !node.key && node.method_kind == .METHOD && match(parser, "*") {
         is_generator = true;
         skip_whitespace_and_comments(parser);
     }
@@ -2585,7 +2613,7 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
 
         node.key = xx identifier;
 
-        if identifier.name == "constructor" && !node.is_static {
+        if identifier.name == "constructor" && !node.is_static && node.method_kind == .METHOD {
             node.method_kind = .CONSTRUCTOR;
         }
     }
@@ -3283,6 +3311,8 @@ Ast_Class_Body :: struct {
 Ast_Method_Kind :: enum {
     CONSTRUCTOR;
     METHOD;
+    GET;
+    SET;
 }
 
 Ast_Method_Definition :: struct {

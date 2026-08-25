@@ -124,7 +124,19 @@ sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Va
     if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
         if local_index < function.arguments_count {
             args_val := registers_data[function.arguments_register];
-            if args_val.type == .OBJECT && args_val.object && local_index < args_val.object.elements.count {
+            if args_val.type == .OBJECT && args_val.object && args_val.object.mapped_registers_data && local_index < args_val.object.mapped_param_count && local_index < args_val.object.elements.count {
+                if args_val.object.shape {
+                    if args_val.object.shape.has_attributes {
+                        offset_writ, found_writ := shape_lookup_property(args_val.object.shape, make_attr_name("attr_writable_", tprint("%", local_index)), -1);
+                        if found_writ && offset_writ < args_val.object.fields.count && args_val.object.fields[offset_writ].type == .BOOLEAN && !args_val.object.fields[offset_writ].boolean return;
+                    }
+                    if args_val.object.shape.has_accessors {
+                        offset_g, found_g := shape_lookup_property(args_val.object.shape, tprint("%__getter__", local_index), -1);
+                        if found_g && offset_g < args_val.object.fields.count && args_val.object.fields[offset_g].type != .EMPTY return;
+                        offset_s, found_s := shape_lookup_property(args_val.object.shape, tprint("%__setter__", local_index), -1);
+                        if found_s && offset_s < args_val.object.fields.count && args_val.object.fields[offset_s].type != .EMPTY return;
+                    }
+                }
                 args_val.object.elements[local_index] = registers_data[local_index];
             }
         }
@@ -212,6 +224,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 registers      = generator.generator_registers;
                 registers_data = registers.data;
                 pc             = generator.generator_pc;
+                this_value     = generator.generator_this;
+                if generator.generator_arguments.count > 0 {
+                    call_final_arguments.data  = generator.generator_arguments.data;
+                    call_final_arguments.count = generator.generator_arguments.count;
+                }
             } else {
                 if env.values.allocated < function.locals_count array_resize(*env.values, function.locals_count);
                 else                                            env.values.count = function.locals_count;
@@ -245,46 +262,54 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 }
 
                 if function.locals_count > function.arguments_count memset(registers.data + function.arguments_count, 0, (function.locals_count - function.arguments_count) * size_of(Value));
+            }
 
-                if (function.flags & .USES_ARGUMENTS) {
-                    args_obj := allocate_object(vm);
-                    if !args_obj.prototype args_obj.prototype = vm.object_prototype;
+            if (generator == null || generator.generator_pc == 0) && (function.flags & .USES_ARGUMENTS) {
+                args_obj := allocate_object(vm);
+                if !args_obj.prototype args_obj.prototype = vm.object_prototype;
 
-                    for i: 0..call_final_arguments.count-1 {
-                        array_add(*args_obj.elements, call_final_arguments[i]);
-                        write_barrier(vm, args_obj, call_final_arguments[i]);
-                    }
-
-                    set_own_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
-                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
-                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
-                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
-
-                    if !(function.flags & .IS_STRICT) {
-                        args_obj.mapped_registers_data = registers_data;
-                        args_obj.mapped_param_count    = min(function.arguments_count, call_final_arguments.count);
-
-                        fn_val := callee_value;
-                        if fn_val.type != .FUNCTION && fn_val.type != .NATIVE_FUNCTION {
-                            fn_obj := allocate_object(vm);
-                            fn_obj.bytecode_function = function;
-                            fn_obj.prototype = vm.function_prototype;
-                            fn_val = Value.{ type = .FUNCTION, function = .{ function = function, environment = env }, object = fn_obj };
-                        }
-                        set_own_property(vm, args_obj, "callee", fn_val);
-                        set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                        set_own_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
-                        set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
-                    } else {
-                        thrower := Value.{ type = .NATIVE_FUNCTION, native_function = strict_callee_thrower };
-                        set_own_property(vm, args_obj, "callee__getter__", thrower);
-                        set_own_property(vm, args_obj, "callee__setter__", thrower);
-                        set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                        set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                    }
-
-                    registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
+                for i: 0..call_final_arguments.count-1 {
+                    array_add(*args_obj.elements, call_final_arguments[i]);
+                    write_barrier(vm, args_obj, call_final_arguments[i]);
                 }
+
+                set_own_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
+                set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
+                set_own_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
+                set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
+
+                if !(function.flags & .IS_STRICT) && !(function.flags & .NON_SIMPLE_PARAMS) && !(function.flags & .REST_PARAMETER) {
+                    args_obj.mapped_registers_data = registers_data;
+                    args_obj.mapped_param_count    = min(function.arguments_count, call_final_arguments.count);
+
+                    fn_val := callee_value;
+                    if fn_val.type != .FUNCTION && fn_val.type != .NATIVE_FUNCTION {
+                        fn_obj := allocate_object(vm);
+                        fn_obj.bytecode_function = function;
+                        fn_obj.prototype = vm.function_prototype;
+                        fn_val = Value.{ type = .FUNCTION, function = .{ function = function, environment = env }, object = fn_obj };
+                    }
+                    set_own_property(vm, args_obj, "callee", fn_val);
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                } else {
+                    thrower := Value.{ type = .NATIVE_FUNCTION, native_function = strict_callee_thrower };
+                    set_own_property(vm, args_obj, "callee__getter__", thrower);
+                    set_own_property(vm, args_obj, "callee__setter__", thrower);
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                }
+
+                found_iter, iter_val := lookup_property(vm, vm.array_prototype, "values");
+                if found_iter {
+                    set_own_property(vm, args_obj, "@@Symbol.iterator", iter_val);
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = true });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = true });
+                }
+
+                registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
             }
 
             constants_data       = vm.program.constants.data;
@@ -806,6 +831,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         }
                     }
 
+                    if !success && (function.flags & .IS_STRICT) {
+                        throw_exception(vm, tprint("TypeError: Cannot delete property '%' of %", property_name, value_to_string(vm, object_val)));
+                        break;
+                    }
+
                     registers_data[instruction.dest].type = .BOOLEAN;
                     registers_data[instruction.dest].boolean = success;
                     last_value = registers_data[instruction.dest];
@@ -821,6 +851,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             vm.current_realm.globals[index] = .{ type = .EMPTY };
                         }
                     }
+
+                    if !success && (function.flags & .IS_STRICT) {
+                        throw_exception(vm, tprint("TypeError: Cannot delete property '%'", name));
+                        break;
+                    }
+
                     registers_data[instruction.dest].type = .BOOLEAN;
                     registers_data[instruction.dest].boolean = success;
                     last_value = registers_data[instruction.dest];
@@ -856,8 +892,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                             registers_data[instruction.dest] = .{ type = .UNDEFINED };
                                         }
                                     } else {
-                                        if index >= 0 && index < object.elements.count registers_data[instruction.dest] = object.elements[index];
-                                        else {
+                                        if index >= 0 && index < object.elements.count && object.elements[index].type != .EMPTY && !(object.shape && object.shape.has_accessors) {
+                                            registers_data[instruction.dest] = object.elements[index];
+                                        } else {
                                             vm.current_function = function;
                                             vm.current_pc       = pc_pointer;
                                             registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property), has_receiver = true, receiver = value.*);
@@ -950,7 +987,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                     }
                                     last_value = value;
                                     break;
-                                } else if instruction.op_code == .COMPUTED_SET {
+                                } else if instruction.op_code == .COMPUTED_SET && !(object.shape && (object.shape.has_accessors || object.shape.has_attributes)) {
                                     while object.elements.count <= index array_add(*object.elements, .{});
                                     object.elements[index] = value;
                                     if object.mapped_registers_data && index < object.mapped_param_count {
@@ -2228,11 +2265,28 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
             generator_object.kind            = .GENERATOR;
             generator_object.generator_func  = callee.function.function;
             generator_object.generator_pc    = 0;
+            generator_object.generator_this  = this;
 
             for i: 0..callee.function.function.locals_count - 1 array_add(*generator_object.generator_registers, .{ type = .UNDEFINED });
 
             for i: 0..final_arguments.count - 1 {
                 if i < generator_object.generator_registers.count generator_object.generator_registers[i] = final_arguments[i];
+                array_add(*generator_object.generator_arguments, final_arguments[i]);
+            }
+
+            if (callee.function.function.flags & .REST_PARAMETER) {
+                rest_array      := allocate_object(vm);
+                rest_array.kind  = .ARRAY;
+                if !rest_array.prototype rest_array.prototype = vm.array_prototype;
+
+                number_of_args := callee.function.function.arguments_count - 1;
+                for i: number_of_args..final_arguments.count-1 {
+                    array_add(*rest_array.elements, final_arguments[i]);
+                    write_barrier(vm, rest_array, final_arguments[i]);
+                }
+                if number_of_args < generator_object.generator_registers.count {
+                    generator_object.generator_registers[number_of_args] = .{ type = .ARRAY, object = rest_array };
+                }
             }
 
             next_value := Value.{
@@ -2254,11 +2308,28 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
             async_object.generator_func  = callee.function.function;
             async_object.generator_pc    = 0;
             async_object.async_promise   = promise_value;
+            async_object.generator_this  = this;
 
             for i: 0..callee.function.function.locals_count - 1 array_add(*async_object.generator_registers, .{ type = .UNDEFINED });
 
             for i: 0..final_arguments.count - 1 {
                 if i < async_object.generator_registers.count async_object.generator_registers[i] = final_arguments[i];
+                array_add(*async_object.generator_arguments, final_arguments[i]);
+            }
+
+            if (callee.function.function.flags & .REST_PARAMETER) {
+                rest_array      := allocate_object(vm);
+                rest_array.kind  = .ARRAY;
+                if !rest_array.prototype rest_array.prototype = vm.array_prototype;
+
+                number_of_args := callee.function.function.arguments_count - 1;
+                for i: number_of_args..final_arguments.count-1 {
+                    array_add(*rest_array.elements, final_arguments[i]);
+                    write_barrier(vm, rest_array, final_arguments[i]);
+                }
+                if number_of_args < async_object.generator_registers.count {
+                    async_object.generator_registers[number_of_args] = .{ type = .ARRAY, object = rest_array };
+                }
             }
 
             execute_function(vm, callee.function.function, .[], .{}, async_object);
@@ -2578,6 +2649,8 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_math(vm);
     init_vm_intl(vm);
     init_vm_number(vm);
+    init_vm_symbol(vm);
+    init_vm_iterator(vm);
     init_vm_array(vm);
     init_vm_string(vm);
     init_vm_promise(vm);
@@ -2596,7 +2669,6 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_timer(vm);
     init_vm_error(vm);
     init_vm_regexp(vm);
-    init_vm_symbol(vm);
     init_vm_reflect(vm);
     init_vm_proxy(vm);
     init_vm_array_buffer(vm);
@@ -2610,7 +2682,6 @@ init_common_vm_globals :: (vm: *Vm) {
     init_vm_weak_map(vm);
     init_vm_weak_set(vm);
     init_vm_temporal(vm);
-    init_vm_iterator(vm);
 }
 
 init_vm_core :: (vm: *Vm) {
@@ -4076,6 +4147,7 @@ Vm :: struct {
             set_prototype:         *Gc_Object;
             map_iterator_prototype:*Gc_Object;
             set_iterator_prototype:*Gc_Object;
+            array_iterator_prototype:*Gc_Object;
             promise_prototype:     *Gc_Object;
         };
     };
@@ -4192,6 +4264,12 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     parsed_index, success := string_to_int(name);
     if success && parsed_index >= 0 && parsed_index < object.elements.count {
         object.elements[parsed_index] = .{ type = .EMPTY };
+        if object.mapped_registers_data && parsed_index < object.mapped_param_count {
+            if parsed_index == 0 && object.mapped_param_count == 1 {
+                object.mapped_registers_data = null;
+                object.mapped_param_count = 0;
+            }
+        }
         return true;
     }
     return true;

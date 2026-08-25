@@ -1056,6 +1056,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                         array_add(*nested_generator.function_scope.is_const, false);
                     }
                     bytecode_function.flags |= .REST_PARAMETER;
+                    bytecode_function.flags |= .NON_SIMPLE_PARAMS;
                 } else if it.kind == .ASSIGNMENT_EXPRESSION {
                     assign_expr := cast(*Ast_Assignment_Expression) it;
                     if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
@@ -1065,12 +1066,15 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                         array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                         array_add(*nested_generator.function_scope.is_const, false);
                     }
+                    bytecode_function.flags |= .NON_SIMPLE_PARAMS;
                 } else if it.kind == .IDENTIFIER {
                     identifier := cast(*Ast_Identifier) it;
                     array_add(*nested_generator.locals, identifier.name);
                     array_add(*nested_generator.function_scope.variables, identifier.name);
                     array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                     array_add(*nested_generator.function_scope.is_const, false);
+                } else {
+                    bytecode_function.flags |= .NON_SIMPLE_PARAMS;
                 }
             }
 
@@ -2875,7 +2879,11 @@ emit_class_common :: (generator: *Bytecode_Generator, super_class: *Ast_Node, bo
         method_register := emit_expression(generator, it.value);
         key_identifier  := cast(*Ast_Identifier) it.key;
 
-        property_index := get_property_index_standalone(generator.program, key_identifier.name);
+        prop_name := key_identifier.name;
+        if it.method_kind == .GET      prop_name = tprint("%__getter__", prop_name);
+        else if it.method_kind == .SET prop_name = tprint("%__setter__", prop_name);
+
+        property_index := get_property_index_standalone(generator.program, prop_name);
 
         target_register := constructor_register;
 
@@ -3057,6 +3065,7 @@ Bytecode_Function_Flags :: enum_flags u8 {
     REST_PARAMETER;
     USES_ARGUMENTS;
     IS_STRICT;
+    NON_SIMPLE_PARAMS;
 }
 
 Bytecode_Function :: struct {
@@ -3357,6 +3366,7 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
                 array_add(*nested_generator.function_scope.is_const, false);
             }
             bytecode_function.flags |= .REST_PARAMETER;
+            bytecode_function.flags |= .NON_SIMPLE_PARAMS;
         } else if it.kind == .ASSIGNMENT_EXPRESSION {
             assign_expr := cast(*Ast_Assignment_Expression) it;
             if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
@@ -3366,12 +3376,15 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
                 array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                 array_add(*nested_generator.function_scope.is_const, false);
             }
+            bytecode_function.flags |= .NON_SIMPLE_PARAMS;
         } else if it.kind == .IDENTIFIER {
             identifier := cast(*Ast_Identifier) it;
             array_add(*nested_generator.locals, identifier.name);
             array_add(*nested_generator.function_scope.variables, identifier.name);
             array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
             array_add(*nested_generator.function_scope.is_const, false);
+        } else {
+            bytecode_function.flags |= .NON_SIMPLE_PARAMS;
         }
     }
     has_arguments_param := false;
@@ -3467,6 +3480,7 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
                 array_add(*nested_generator.function_scope.is_const, false);
             }
             bytecode_function.flags |= .REST_PARAMETER;
+            bytecode_function.flags |= .NON_SIMPLE_PARAMS;
         } else if it.kind == .ASSIGNMENT_EXPRESSION {
             assign_expr := cast(*Ast_Assignment_Expression) it;
             if assign_expr.left && assign_expr.left.kind == .IDENTIFIER {
@@ -3476,12 +3490,15 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
                 array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                 array_add(*nested_generator.function_scope.is_const, false);
             }
+            bytecode_function.flags |= .NON_SIMPLE_PARAMS;
         } else if it.kind == .IDENTIFIER {
             identifier := cast(*Ast_Identifier) it;
             array_add(*nested_generator.locals, identifier.name);
             array_add(*nested_generator.function_scope.variables, identifier.name);
             array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
             array_add(*nested_generator.function_scope.is_const, false);
+        } else {
+            bytecode_function.flags |= .NON_SIMPLE_PARAMS;
         }
     }
 

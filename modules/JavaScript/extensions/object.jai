@@ -398,29 +398,113 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
         found, value := lookup_property(vm, descriptor_value.object, "value");
         found_get, get_value := lookup_property(vm, descriptor_value.object, "get");
         found_set, set_value := lookup_property(vm, descriptor_value.object, "set");
+        found_enum, enum_value := lookup_property(vm, descriptor_value.object, "enumerable");
+        found_writ, writ_value := lookup_property(vm, descriptor_value.object, "writable");
+        found_config, config_value := lookup_property(vm, descriptor_value.object, "configurable");
+
+        // Validate non-configurable redefinition
+        if target_value.object.shape && target_value.object.shape.has_attributes {
+            found_existing_config, existing_config_val := lookup_property(vm, target_value.object, make_attr_name("attr_configurable_", name));
+            if found_existing_config && existing_config_val.type == .BOOLEAN && !existing_config_val.boolean {
+                if found_config && is_truthy(config_value) {
+                    throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
+                    return .{};
+                }
+
+                if found_enum {
+                    found_existing_enum, existing_enum_val := lookup_property(vm, target_value.object, make_attr_name("attr_enumerable_", name));
+                    existing_enum := ifx found_existing_enum && existing_enum_val.type == .BOOLEAN then existing_enum_val.boolean else true;
+                    if is_truthy(enum_value) != existing_enum {
+                        throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
+                        return .{};
+                    }
+                }
+
+                has_existing_accessor := false;
+                if target_value.object.shape.has_accessors {
+                    _, found_g := shape_lookup_property(target_value.object.shape, tprint("%__getter__", name), -1);
+                    _, found_s := shape_lookup_property(target_value.object.shape, tprint("%__setter__", name), -1);
+                    has_existing_accessor = found_g || found_s;
+                }
+
+                if has_existing_accessor {
+                    if found || found_writ {
+                        throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
+                        return .{};
+                    }
+                } else {
+                    if found_get || found_set {
+                        throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
+                        return .{};
+                    }
+                    found_existing_writ, existing_writ_val := lookup_property(vm, target_value.object, make_attr_name("attr_writable_", name));
+                    existing_writ := ifx found_existing_writ && existing_writ_val.type == .BOOLEAN then existing_writ_val.boolean else true;
+                    if !existing_writ {
+                        if found_writ && is_truthy(writ_value) {
+                            throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
+                            return .{};
+                        }
+                        if found {
+                            found_curr, curr_val := lookup_property(vm, target_value.object, name);
+                            if found_curr && !values_strict_equal(curr_val, value) {
+                                throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
+                                return .{};
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if found_get set_own_property(vm, target_value.object, tprint("%__getter__", name), get_value);
         if found_set set_own_property(vm, target_value.object, tprint("%__setter__", name), set_value);
 
+        if found_get || found_set {
+            name_copy := name;
+            parsed_idx, is_num := parse_int(*name_copy);
+            if is_num && parsed_idx >= 0 {
+                if parsed_idx < target_value.object.elements.count {
+                    target_value.object.elements[parsed_idx] = .{ type = .EMPTY };
+                }
+                if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_param_count {
+                    if parsed_idx == 0 && target_value.object.mapped_param_count == 1 {
+                        target_value.object.mapped_registers_data = null;
+                        target_value.object.mapped_param_count = 0;
+                    }
+                }
+            }
+        }
+
         if found {
             set_own_property(vm, target_value.object, name, value);
         } else if !found_get && !found_set {
-            set_own_property(vm, target_value.object, name, Value.{ type = .UNDEFINED });
+            if !has_property(vm, target_value.object, name) {
+                set_own_property(vm, target_value.object, name, Value.{ type = .UNDEFINED });
+            }
         }
 
-        found_enum, enum_value := lookup_property(vm, descriptor_value.object, "enumerable");
         if found_enum {
             is_enum := is_truthy(enum_value);
             set_own_property(vm, target_value.object, make_attr_name("attr_enumerable_", name), Value.{ type = .BOOLEAN, boolean = is_enum });
         }
 
-        found_writ, writ_value := lookup_property(vm, descriptor_value.object, "writable");
         if found_writ {
             is_writ := is_truthy(writ_value);
             set_own_property(vm, target_value.object, make_attr_name("attr_writable_", name), Value.{ type = .BOOLEAN, boolean = is_writ });
+            if !is_writ {
+                name_copy := name;
+                parsed_idx, is_num := parse_int(*name_copy);
+                if is_num && parsed_idx >= 0 {
+                    if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_param_count {
+                        if parsed_idx == 0 && target_value.object.mapped_param_count == 1 {
+                            target_value.object.mapped_registers_data = null;
+                            target_value.object.mapped_param_count = 0;
+                        }
+                    }
+                }
+            }
         }
 
-        found_config, config_value := lookup_property(vm, descriptor_value.object, "configurable");
         if found_config {
             is_config := is_truthy(config_value);
             set_own_property(vm, target_value.object, make_attr_name("attr_configurable_", name), Value.{ type = .BOOLEAN, boolean = is_config });
