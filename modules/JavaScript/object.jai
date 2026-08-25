@@ -274,7 +274,11 @@ make_attr_name :: inline (prefix: string, name: string) -> string {
     return string.{ count = len, data = buf };
 }
 
-set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value, imm: int = -1) {
+set_own_property :: inline (vm: *Vm, object: *Gc_Object, name: string, value: Value, imm: int = -1) {
+    set_object_property(vm, object, name, value, imm, is_own = true);
+}
+
+set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value, imm: int = -1, is_own: bool = false) {
     is_all_digits := name.count > 0 && name[0] >= "0" && name[0] <= "9";
 
     if is_all_digits {
@@ -393,9 +397,43 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         }
     }
 
-    if !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
+    if !is_own && !ends_with(name, "__getter__") && !ends_with(name, "__setter__") {
+        if object.shape {
+            if object.shape.has_accessors {
+                setter_name := tprint("%__setter__", name);
+                offset_s, found_s := shape_lookup_property(object.shape, setter_name, -1);
+                if found_s && offset_s < object.fields.count && object.fields[offset_s].type != .UNDEFINED {
+                    setter_value := object.fields[offset_s];
+                    if setter_value.type == .FUNCTION || setter_value.type == .NATIVE_FUNCTION {
+                        this_value := Value.{ type = .OBJECT, object = object };
+                        call_arguments: [1] Value = .[ value ];
+                        call_value(vm, this_value, setter_value, call_arguments);
+                        return;
+                    }
+                }
+                getter_name := tprint("%__getter__", name);
+                offset_g, found_g := shape_lookup_property(object.shape, getter_name, -1);
+                if found_g && offset_g < object.fields.count && object.fields[offset_g].type != .UNDEFINED {
+                    return;
+                }
+            }
+
+            offset_own, found_own := shape_lookup_property(object.shape, name, -1);
+            if found_own && offset_own < object.fields.count && object.fields[offset_own].type != .EMPTY {
+                if object.shape.has_attributes {
+                    offset_writ, found_writ := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
+                    if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
+                        return;
+                    }
+                }
+                object.fields[offset_own] = value;
+                write_barrier(vm, object, value);
+                return;
+            }
+        }
+
         setter_name := "";
-        current := object;
+        current := object.prototype;
         while current {
             if current.shape && current.shape.has_accessors {
                 if !setter_name setter_name = tprint("%__setter__", name);
@@ -409,12 +447,17 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
                         return;
                     }
                 }
+                getter_name := tprint("%__getter__", name);
+                offset_g, found_g := shape_lookup_property(current.shape, getter_name, -1);
+                if found_g && offset_g < current.fields.count && current.fields[offset_g].type != .UNDEFINED {
+                    return;
+                }
             }
             current = current.prototype;
         }
     }
 
-    if !starts_with(name, "attr_") && object.shape && object.shape.has_attributes {
+    if !is_own && !starts_with(name, "attr_") && object.shape && object.shape.has_attributes {
         offset_writ, found_writ := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
         if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
             return;

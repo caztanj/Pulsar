@@ -540,16 +540,40 @@ function_caller_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
         }
     }
 
+    // If func is the currently running function (top of stack)
+    if func && vm.current_function == func {
+        if vm.call_frames.count > 0 {
+            caller_frame := *vm.call_frames[vm.call_frames.count - 1];
+            if caller_frame.function {
+                if (caller_frame.function.flags & .TOP_LEVEL) {
+                    return .{ type = .NULL };
+                }
+                if (caller_frame.function.flags & .IS_STRICT) {
+                    return .{ type = .NULL };
+                }
+                if caller_frame.callee_value.type == .FUNCTION || (caller_frame.callee_value.type == .OBJECT && caller_frame.callee_value.object != null) {
+                    return caller_frame.callee_value;
+                }
+                return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.env } };
+            }
+        }
+        return .{ type = .NULL };
+    }
+
     for < i: vm.call_frames.count - 1 .. 0 {
         frame := *vm.call_frames[i];
         if func == null || frame.function == func {
-            if i == vm.call_frames.count - 1 && func == null continue;
-
             if i > 0 {
                 caller_frame := *vm.call_frames[i - 1];
                 if caller_frame.function {
+                    if (caller_frame.function.flags & .TOP_LEVEL) {
+                        return .{ type = .NULL };
+                    }
                     if (caller_frame.function.flags & .IS_STRICT) {
                         return .{ type = .NULL };
+                    }
+                    if caller_frame.callee_value.type == .FUNCTION || (caller_frame.callee_value.type == .OBJECT && caller_frame.callee_value.object != null) {
+                        return caller_frame.callee_value;
                     }
                     return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.env } };
                 }

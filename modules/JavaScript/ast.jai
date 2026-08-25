@@ -1681,11 +1681,47 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                     array_add(*node.properties, property);
                 } else {
+                    is_async  := false;
                     is_getter := false;
                     is_setter := false;
 
                     first_token := peek(parser);
-                    if first_token.type == .IDENTIFIER && (first_token.text == "get" || first_token.text == "set") {
+                    if first_token.type == .IDENTIFIER && first_token.text == "async" {
+                        next_token := peek_non_whitespace(parser, 1);
+                        if next_token.text == "*" {
+                            is_async = true;
+                        } else if next_token.text == "[" {
+                            t := parser.current + 1;
+                            bracket_depth := 0;
+                            while t < parser.tokens.count {
+                                if parser.tokens[t].text == "[" bracket_depth += 1;
+                                else if parser.tokens[t].text == "]" {
+                                    bracket_depth -= 1;
+                                    if bracket_depth == 0 {
+                                        t_next := t + 1;
+                                        while t_next < parser.tokens.count && (parser.tokens[t_next].type == .WHITESPACE || parser.tokens[t_next].type == .COMMENT) {
+                                            t_next += 1;
+                                        }
+                                        if t_next < parser.tokens.count && parser.tokens[t_next].text == "(" {
+                                            is_async = true;
+                                        }
+                                        break;
+                                    }
+                                }
+                                t += 1;
+                            }
+                        } else if next_token.type == .IDENTIFIER || next_token.type == .STRING || next_token.type == .NUMBER {
+                            after_key := peek_non_whitespace(parser, 2);
+                            if after_key.text == "(" {
+                                is_async = true;
+                            }
+                        }
+
+                        if is_async {
+                            advance(parser);
+                            skip_whitespace_and_comments(parser);
+                        }
+                    } else if first_token.type == .IDENTIFIER && (first_token.text == "get" || first_token.text == "set") {
                         next_token := peek_non_whitespace(parser, 1);
                         if next_token.text == "[" {
                             t := parser.current + 1;
@@ -1715,11 +1751,11 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                                 else                         is_setter = true;
                             }
                         }
-                    }
 
-                    if is_getter || is_setter {
-                        advance(parser);
-                        skip_whitespace_and_comments(parser);
+                        if is_getter || is_setter {
+                            advance(parser);
+                            skip_whitespace_and_comments(parser);
+                        }
                     }
 
                     key_token := peek(parser);
@@ -1785,8 +1821,8 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         value = xx func;
                     } else if match(parser, ":") {
-                        if is_generator {
-                            report_parse_error(parser, key_token, "Unexpected ':' after generator modifier");
+                        if is_generator || is_async {
+                            report_parse_error(parser, key_token, "Unexpected ':' after generator or async modifier");
                             break;
                         }
 
@@ -1796,6 +1832,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     } else if match(parser, "(") {
                         func := new_node(parser, Ast_Function_Expression);
                         func.kind = .FUNCTION_EXPRESSION;
+                        func.is_async = is_async;
                         func.is_generator = is_generator;
 
                         if !check(parser, ")") {
@@ -1824,7 +1861,19 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                                     parameter_token := consume(parser, .IDENTIFIER);
                                     parameter := create_identifier(parameter_token);
 
-                                    array_add(*func.parameters, xx parameter);
+                                    skip_whitespace_and_comments(parser);
+                                    if match(parser, "=") {
+                                        skip_whitespace_and_comments(parser);
+                                        initializer := parse_assignment(parser);
+                                        assign := new_node(parser, Ast_Assignment_Expression);
+                                        assign.kind = .ASSIGNMENT_EXPRESSION;
+                                        assign.left = xx parameter;
+                                        assign.right = initializer;
+                                        assign.op = "=";
+                                        array_add(*func.parameters, xx assign);
+                                    } else {
+                                        array_add(*func.parameters, xx parameter);
+                                    }
                                 }
 
                                 skip_whitespace_and_comments(parser);
@@ -1839,6 +1888,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                         consume(parser, ")");
                         skip_whitespace_and_comments(parser);
                         func.body = parse_block_statement(parser);
+                        validate_function_parameters(parser, func.parameters, xx func.body, func.is_async, func.is_generator);
 
                         value = xx func;
                     } else {
@@ -2507,6 +2557,28 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
         }
     }
 
+    is_async := false;
+    if !node.key && match(parser, "async") {
+        skip_whitespace_and_comments(parser);
+        if check(parser, "(") {
+            parser.current -= 1;
+            identifier := New(Ast_Identifier);
+            identifier.kind   = .IDENTIFIER;
+            identifier.name   = "async";
+            identifier.line   = node.line;
+            identifier.column = node.column;
+            node.key = xx identifier;
+        } else {
+            is_async = true;
+        }
+    }
+
+    is_generator := false;
+    if !node.key && match(parser, "*") {
+        is_generator = true;
+        skip_whitespace_and_comments(parser);
+    }
+
     if !node.key {
         identifier_token := consume(parser, .IDENTIFIER);
         identifier := create_identifier(identifier_token);
@@ -2522,6 +2594,8 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
 
     func := new_node(parser, Ast_Function_Expression);
     func.kind = .FUNCTION_EXPRESSION;
+    func.is_async = is_async;
+    func.is_generator = is_generator;
 
     consume(parser, "(");
 
@@ -2551,7 +2625,19 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
                 parameter_token := consume(parser, .IDENTIFIER);
                 parameter := create_identifier(parameter_token);
 
-                array_add(*func.parameters, xx parameter);
+                skip_whitespace_and_comments(parser);
+                if match(parser, "=") {
+                    skip_whitespace_and_comments(parser);
+                    initializer := parse_assignment(parser);
+                    assign := new_node(parser, Ast_Assignment_Expression);
+                    assign.kind = .ASSIGNMENT_EXPRESSION;
+                    assign.left = xx parameter;
+                    assign.right = initializer;
+                    assign.op = "=";
+                    array_add(*func.parameters, xx assign);
+                } else {
+                    array_add(*func.parameters, xx parameter);
+                }
             }
 
             skip_whitespace_and_comments(parser);
@@ -2567,6 +2653,7 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
     skip_whitespace_and_comments(parser);
 
     func.body = parse_block_statement(parser);
+    validate_function_parameters(parser, func.parameters, xx func.body, func.is_async, func.is_generator);
     node.value = xx func;
 
     return node;

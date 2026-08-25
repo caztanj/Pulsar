@@ -115,6 +115,11 @@ execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments
     }
 }
 
+strict_callee_thrower :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    throw_exception(vm, "TypeError: 'callee' cannot be accessed on strict mode arguments");
+    return .{};
+}
+
 sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Value, local_index: int) {
     if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
         if local_index < function.arguments_count {
@@ -135,6 +140,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
     generator            := initial_generator;
     parent_env           := initial_parent_env;
     callee_value         := initial_callee_value;
+
+    vm.current_function  = initial_function;
 
     old_realm := vm.current_realm;
     if generator && generator.realm {
@@ -167,6 +174,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
     while true {
         if needs_frame_init {
+            vm.current_function = function;
+
             if vm.call_stack.count >= 200 {
                 throw_exception(vm, "RangeError: Maximum call stack size exceeded");
                 needs_frame_init = false;
@@ -239,18 +248,17 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                 if (function.flags & .USES_ARGUMENTS) {
                     args_obj := allocate_object(vm);
-                    args_obj.kind = .ARRAY;
-                    if !args_obj.prototype args_obj.prototype = vm.array_prototype;
+                    if !args_obj.prototype args_obj.prototype = vm.object_prototype;
 
                     for i: 0..call_final_arguments.count-1 {
                         array_add(*args_obj.elements, call_final_arguments[i]);
                         write_barrier(vm, args_obj, call_final_arguments[i]);
                     }
 
-                    set_object_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
-                    set_object_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
-                    set_object_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
-                    set_object_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
+                    set_own_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
 
                     if !(function.flags & .IS_STRICT) {
                         args_obj.mapped_registers_data = registers_data;
@@ -263,10 +271,16 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             fn_obj.prototype = vm.function_prototype;
                             fn_val = Value.{ type = .FUNCTION, function = .{ function = function, environment = env }, object = fn_obj };
                         }
-                        set_object_property(vm, args_obj, "callee", fn_val);
-                        set_object_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                        set_object_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
-                        set_object_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                        set_own_property(vm, args_obj, "callee", fn_val);
+                        set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                        set_own_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                        set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                    } else {
+                        thrower := Value.{ type = .NATIVE_FUNCTION, native_function = strict_callee_thrower };
+                        set_own_property(vm, args_obj, "callee__getter__", thrower);
+                        set_own_property(vm, args_obj, "callee__setter__", thrower);
+                        set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                        set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = false });
                     }
 
                     registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
@@ -413,8 +427,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     if (loaded_function.flags & .REST_PARAMETER) && func_len > 0 {
                         func_len -= 1;
                     }
-                    set_object_property(vm, function_object, "length", .{ type = .NUMBER, number = cast(float64) func_len });
-                    set_object_property(vm, function_object, "name", .{ type = .STRING, s = loaded_function.name });
+                    set_own_property(vm, function_object, "length", .{ type = .NUMBER, number = cast(float64) func_len });
+                    set_own_property(vm, function_object, "name", .{ type = .STRING, s = loaded_function.name });
 
                     if !(loaded_function.flags & .ARROW) {
                         if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
@@ -425,7 +439,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             } else {
                                 prototype_object.prototype = vm.object_prototype;
                             }
-                            set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
+                            set_own_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
                         } else if loaded_function.flags & .GENERATOR {
                             prototype_object := allocate_object(vm);
                             found_prototype, prototype_value := lookup_property(vm, vm.generator_function_prototype, "prototype");
@@ -434,7 +448,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             } else {
                                 prototype_object.prototype = vm.object_prototype;
                             }
-                            set_object_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
+                            set_own_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
                         } else if !(loaded_function.flags & .ASYNC) {
                             prototype_object           := allocate_object(vm);
                             prototype_object.prototype  = vm.object_prototype;
@@ -444,8 +458,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 object = prototype_object,
                             };
 
-                            set_object_property(vm, function_object, "prototype", prototype_value);
-                            set_object_property(vm, prototype_object, "constructor", registers_data[instruction.dest]);
+                            set_own_property(vm, function_object, "prototype", prototype_value);
+                            set_own_property(vm, prototype_object, "constructor", registers_data[instruction.dest]);
                         }
                     }
 
@@ -708,7 +722,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         }
 
                         if !pic_hit {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property_name, instruction.imm);
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property_name, instruction.imm, has_receiver = true, receiver = value.*);
 
                             if object.shape {
                                 offset, shape_found := shape_lookup_property(object.shape, property_name, instruction.imm);
@@ -723,7 +739,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             registers_data[instruction.dest].type   = .NUMBER;
                             registers_data[instruction.dest].number = cast(float64) value.s.count;
                         } else {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.string_prototype, property_name, instruction.imm);
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.string_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
                         }
                     } else if value.type == .OBJECT || value.type == .ARRAY || value.type == .GENERATOR || value.type == .SYMBOL {
                         current := ifx value.type == .GENERATOR value.generator_object else value.object;
@@ -741,16 +759,20 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 registers_data[instruction.dest] = .{ type = .UNDEFINED };
                             }
                         } else if current {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm);
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm, has_receiver = true, receiver = value.*);
                         } else {
                             registers_data[instruction.dest] = .{ type = .UNDEFINED };
                         }
                     } else if value.type == .FUNCTION || value.type == .NATIVE_FUNCTION {
                         current := value.object;
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
                         if current {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm);
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm, has_receiver = true, receiver = value.*);
                         } else {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.function_prototype, property_name, instruction.imm);
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.function_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
                         }
                     } else if value.type == .NUMBER {
                         registers_data[instruction.dest] = get_property_or_undefined(vm, vm.number_prototype, property_name, instruction.imm);
@@ -835,21 +857,33 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                         }
                                     } else {
                                         if index >= 0 && index < object.elements.count registers_data[instruction.dest] = object.elements[index];
-                                        else                                             registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property));
+                                        else {
+                                            vm.current_function = function;
+                                            vm.current_pc       = pc_pointer;
+                                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property), has_receiver = true, receiver = value.*);
+                                        }
                                     }
                                 } else {
-                                    registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property));
+                                    vm.current_function = function;
+                                    vm.current_pc       = pc_pointer;
+                                    registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property), has_receiver = true, receiver = value.*);
                                 }
                             } else {
                                 registers_data[instruction.dest] = .{ type = .UNDEFINED };
                             }
                         } else if property.type == .STRING {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property.s);
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property.s, has_receiver = true, receiver = value.*);
                         } else if property.type == .SYMBOL {
                             symbol_name := get_symbol_string_key(property);
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, symbol_name);
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, symbol_name, has_receiver = true, receiver = value.*);
                         } else {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, abstract_to_string(vm, property.*));
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, abstract_to_string(vm, property.*), has_receiver = true, receiver = value.*);
                         }
                     } else if value.type == .STRING {
                         if property.type == .NUMBER {
@@ -983,6 +1017,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         frame := *vm.call_frames.data[vm.call_frames.count];
 
                         function             = frame.function;
+                        vm.current_function  = function;
                         env                  = frame.env;
                         registers            = frame.registers;
                         registers_data       = frame.registers_data;
@@ -2003,6 +2038,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     frame := *vm.call_frames.data[vm.call_frames.count];
 
                     function             = frame.function;
+                    vm.current_function  = function;
                     env                  = frame.env;
                     registers            = frame.registers;
                     registers_data       = frame.registers_data;
@@ -2032,6 +2068,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 vm.gc.environment_count += 1;
             } else {
                 env.next               = vm.gc.environment_pool;
+                env.previous           = null;
                 vm.gc.environment_pool = env;
             }
 
@@ -2046,6 +2083,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 frame := *vm.call_frames.data[vm.call_frames.count];
 
                 function             = frame.function;
+                vm.current_function  = function;
                 env                  = frame.env;
                 registers            = frame.registers;
                 registers_data       = frame.registers_data;

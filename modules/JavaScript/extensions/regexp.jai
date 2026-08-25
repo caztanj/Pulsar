@@ -997,8 +997,12 @@ regexp_source_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         throw_exception(vm, "TypeError: get RegExp.prototype.source called on incompatible receiver");
         return .{};
     }
-    source_val := get_property_or_undefined(vm, this.object, "source");
-    if source_val.type == .STRING return source_val;
+    if this.object.shape {
+        offset, found := shape_lookup_property(this.object.shape, "source", -1);
+        if found && offset < this.object.fields.count && this.object.fields[offset].type == .STRING {
+            return this.object.fields[offset];
+        }
+    }
     return .{ type = .STRING, s = allocate_string(vm, "(?:)") };
 }
 
@@ -1014,7 +1018,11 @@ regexp_flags_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
         throw_exception(vm, "TypeError: get RegExp.prototype.flags called on incompatible receiver");
         return .{};
     }
-    flags_val := get_property_or_undefined(vm, this.object, "flags");
-    if flags_val.type == .STRING return flags_val;
+    if this.object.shape {
+        offset, found := shape_lookup_property(this.object.shape, "flags", -1);
+        if found && offset < this.object.fields.count && this.object.fields[offset].type == .STRING {
+            return this.object.fields[offset];
+        }
+    }
     return .{ type = .STRING, s = allocate_string(vm, "") };
 }
