@@ -10,6 +10,14 @@ add_token :: inline (tokens: *[..] Token, type: Token_Type, data: *u8, length: i
     array_add(tokens, token);
 }
 
+is_line_terminator :: inline (t: *u8, max_t: *u8) -> is_lt: bool, bytes_count: int {
+    if t >= max_t return false, 0;
+    c := t.*;
+    if c == #char "\n" || c == #char "\r" return true, 1;
+    if c == 0xE2 && t + 2 < max_t && (t + 1).* == 0x80 && ((t + 2).* == 0xA8 || (t + 2).* == 0xA9) return true, 3;
+    return false, 0;
+}
+
 tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
     tokens: [..] Token;
 
@@ -61,25 +69,53 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
 
                     break;
                 } else if t.* == "\\" && t + 1 < max_t {
-                    if (t + 1).* == "\n" {
+                    is_lt_esc, lt_esc_len := is_line_terminator(t + 1, max_t);
+                    if is_lt_esc {
+                        if (t + 1).* == #char "\r" && t + 2 < max_t && (t + 2).* == #char "\n" {
+                            t += 3;
+                        } else {
+                            t += 1 + lt_esc_len;
+                        }
                         line  += 1;
                         column = 1;
                     } else {
                         column += 2;
+                        t += 2;
                     }
-
-                    t += 2;
                 } else {
-                    if t.* == "\n" {
+                    is_lt_tpl, lt_tpl_len := is_line_terminator(t, max_t);
+                    if is_lt_tpl {
+                        if t.* == #char "\r" && t + 1 < max_t && (t + 1).* == #char "\n" {
+                            t += 2;
+                        } else {
+                            t += lt_tpl_len;
+                        }
                         line  += 1;
                         column = 1;
                     } else {
                         column += 1;
+                        t += 1;
                     }
-
-                    t += 1;
                 }
             }
+
+            continue;
+        }
+
+        if t == code.data && t + 1 < max_t && t.* == #char "#" && (t + 1).* == #char "!" {
+            start_t := t;
+
+            t      += 2;
+            column += 2;
+
+            while t < max_t {
+                is_lt, _ := is_line_terminator(t, max_t);
+                if is_lt break;
+                t      += 1;
+                column += 1;
+            }
+
+            add_token(*tokens, .COMMENT, start_t, t - start_t, start_line, start_column);
 
             continue;
         }
@@ -91,7 +127,9 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
                 t      += 2;
                 column += 2;
 
-                while t < max_t && t.* != "\n" {
+                while t < max_t {
+                    is_lt, _ := is_line_terminator(t, max_t);
+                    if is_lt break;
                     t      += 1;
                     column += 1;
                 }
@@ -113,14 +151,19 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
                         break;
                     }
 
-                    if t.* == "\n" {
+                    is_lt_mc, lt_mc_len := is_line_terminator(t, max_t);
+                    if is_lt_mc {
+                        if t.* == #char "\r" && t + 1 < max_t && (t + 1).* == #char "\n" {
+                            t += 2;
+                        } else {
+                            t += lt_mc_len;
+                        }
                         line  += 1;
                         column = 1;
                     } else {
                         column += 1;
+                        t += 1;
                     }
-
-                    t += 1;
                 }
 
                 add_token(*tokens, .COMMENT, start_t, t - start_t, start_line, start_column);
@@ -216,18 +259,26 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
             continue;
         }
 
-        if is_space(t.*) {
+        is_lt_ws, _ := is_line_terminator(t, max_t);
+        if is_space(t.*) || is_lt_ws {
             start_t := t;
 
-            while t < max_t && is_space(t.*) {
-                if t.* == "\n" {
+            while t < max_t {
+                is_lt_w, lt_w_len := is_line_terminator(t, max_t);
+                if is_lt_w {
+                    if t.* == #char "\r" && t + 1 < max_t && (t + 1).* == #char "\n" {
+                        t += 2;
+                    } else {
+                        t += lt_w_len;
+                    }
                     line  += 1;
                     column = 1;
-                } else {
+                } else if is_space(t.*) {
                     column += 1;
+                    t += 1;
+                } else {
+                    break;
                 }
-
-                t += 1;
             }
 
             add_token(*tokens, .WHITESPACE, start_t, t - start_t, start_line, start_column);

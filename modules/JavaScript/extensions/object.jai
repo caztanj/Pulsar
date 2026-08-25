@@ -983,11 +983,33 @@ object_get_own_property_names :: (vm: *Vm, this: Value, arguments: [] Value, is_
     target_object := argument.object;
     if !target_object return .{ type = .OBJECT, object = array_object };
 
+    seen_names: Table(string, bool);
+    seen_names.allocator = temp;
+
+    for target_object.elements {
+        if it.type != .UNDEFINED && it.type != .EMPTY {
+            key := allocate_string(vm, tprint("%", it_index));
+            array_add(*array_object.elements, Value.{ type = .STRING, s = key });
+            table_add(*seen_names, key, true);
+        }
+    }
+
     if target_object.shape {
         for target_object.shape.property_names {
-            if starts_with(it, "@@") || starts_with(it, "attr_") || starts_with(it, "__") continue;
+            if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+            prop_name := it;
+            if target_object.shape.has_accessors {
+                if ends_with(it, "__getter__") {
+                    prop_name = slice(it, 0, it.count - 10);
+                } else if ends_with(it, "__setter__") {
+                    prop_name = slice(it, 0, it.count - 10);
+                }
+            }
             if it_index < target_object.fields.count && target_object.fields[it_index].type != .EMPTY {
-                array_add(*array_object.elements, Value.{ type = .STRING, s = allocate_string(vm, it) });
+                if !table_contains(*seen_names, prop_name) {
+                    array_add(*array_object.elements, Value.{ type = .STRING, s = allocate_string(vm, prop_name) });
+                    table_add(*seen_names, prop_name, true);
+                }
             }
         }
     }
@@ -1015,12 +1037,21 @@ object_get_own_property_symbols :: (vm: *Vm, this: Value, arguments: [] Value, i
         for target_object.shape.property_names {
             if starts_with(it, "@@") {
                 if it_index < target_object.fields.count && target_object.fields[it_index].type != .EMPTY {
-                    symbol_object := allocate_object(vm);
-                    symbol_object.kind = .SYMBOL;
-                    symbol_object.prototype = vm.symbol_prototype;
-                    symbol_object.primitive_value = .{ type = .STRING, s = allocate_string(vm, it) };
-                    symbol_value := Value.{ type = .SYMBOL, object = symbol_object, symbol_object = symbol_object };
-                    array_add(*array_object.elements, symbol_value);
+                    found, sym_val := table_find(*vm.symbol_values_by_key, it);
+                    if found {
+                        array_add(*array_object.elements, sym_val);
+                    } else if starts_with(it, "@@Symbol.") {
+                        symbol_name := slice(it, 9, it.count - 9);
+                        found_sym, sym_val2 := lookup_property(vm, vm.current_realm.globals[get_or_add_global_index(vm, "Symbol")].object, symbol_name);
+                        if found_sym array_add(*array_object.elements, sym_val2);
+                    } else {
+                        symbol_object := allocate_object(vm);
+                        symbol_object.kind = .SYMBOL;
+                        symbol_object.prototype = vm.symbol_prototype;
+                        symbol_object.primitive_value = .{ type = .STRING, s = allocate_string(vm, it) };
+                        symbol_value := Value.{ type = .SYMBOL, object = symbol_object, symbol_object = symbol_object };
+                        array_add(*array_object.elements, symbol_value);
+                    }
                 }
             }
         }

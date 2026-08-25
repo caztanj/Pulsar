@@ -46,6 +46,18 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             optimize_field(*while_statement.condition);
             optimize_field(*while_statement.body);
 
+        case .DO_WHILE_STATEMENT;
+            do_while_statement := cast(*Ast_Do_While_Statement) node;
+
+            optimize_field(*do_while_statement.body);
+            optimize_field(*do_while_statement.condition);
+
+        case .WITH_STATEMENT;
+            with_statement := cast(*Ast_With_Statement) node;
+
+            optimize_field(*with_statement.object);
+            optimize_field(*with_statement.body);
+
         case .FOR_STATEMENT;
             for_statement := cast(*Ast_For_Statement) node;
 
@@ -100,6 +112,7 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
 
         case .METHOD_DEFINITION;
             method_definition := cast(*Ast_Method_Definition) node;
+            optimize_field(*method_definition.key);
             optimize_field(*method_definition.value);
 
         case .RETURN_STATEMENT;

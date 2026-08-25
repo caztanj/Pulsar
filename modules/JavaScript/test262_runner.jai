@@ -249,10 +249,12 @@ run_test :: (full_name: string, short_name: string) -> bool {
     defer free_buffers(*includes_code);
 
     is_only_strict := false;
+    is_raw := false;
     header_start := find_index_from_left(test_code, "/*---");
     header_end   := find_index_from_left(test_code, "---*/");
     if header_start >= 0 && header_end > header_start {
         header := slice(test_code, header_start, header_end - header_start);
+        is_raw = contains(header, "raw");
         is_only_strict = contains(header, "onlyStrict");
         includes_index := find_index_from_left(header, "includes: [");
         if includes_index >= 0 {
@@ -281,7 +283,21 @@ run_test :: (full_name: string, short_name: string) -> bool {
     includes_string := builder_to_string(*includes_code);
     defer free(includes_string);
     strict_prefix := ifx is_only_strict then "\"use strict\";\n" else "";
-    full_code := tprint("%1%2\n%3\n%4\n", strict_prefix, harness_code_global, includes_string, test_code);
+    full_code: string;
+    if is_raw {
+        full_code = test_code;
+    } else if starts_with(test_code, "#!") {
+        first_line_end := find_index_from_left(test_code, "\n");
+        if first_line_end >= 0 {
+            hashbang_line := slice(test_code, 0, first_line_end + 1);
+            rest_of_test  := slice(test_code, first_line_end + 1, test_code.count - first_line_end - 1);
+            full_code = tprint("%1%2%3\n%4\n%5\n", hashbang_line, strict_prefix, harness_code_global, includes_string, rest_of_test);
+        } else {
+            full_code = tprint("%1%2\n%3\n%4\n", strict_prefix, harness_code_global, includes_string, test_code);
+        }
+    } else {
+        full_code = tprint("%1%2\n%3\n%4\n", strict_prefix, harness_code_global, includes_string, test_code);
+    }
     print("RUN: %\n", full_name);
     vm := run(full_code, permissions = 0, silence_console_output = true);
     defer {

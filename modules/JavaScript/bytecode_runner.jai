@@ -181,6 +181,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
     globals_data: *Value;
 
     last_value: Value;
+    base_env:   *Environment;
 
     needs_frame_init := true;
 
@@ -195,6 +196,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
             }
 
             env = allocate_environment(vm);
+            base_env = env;
 
             env.parent      = parent_env;
             env.is_captured = false;
@@ -485,6 +487,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                             set_own_property(vm, function_object, "prototype", prototype_value);
                             set_own_property(vm, prototype_object, "constructor", registers_data[instruction.dest]);
+                            set_own_property(vm, prototype_object, make_attr_name("attr_enumerable_", "constructor"), .{ type = .BOOLEAN, boolean = false });
                         }
                     }
 
@@ -815,7 +818,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     if instruction.imm == -1 {
                         prop_val := registers_data[instruction.arg2];
                         if prop_val.type == .SYMBOL {
-                            property_name = get_symbol_string_key(*prop_val);
+                            property_name = get_symbol_string_key(*prop_val, vm);
                         } else {
                             property_name = value_to_string(vm, prop_val);
                         }
@@ -913,7 +916,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             vm.current_pc       = pc_pointer;
                             registers_data[instruction.dest] = get_property_or_undefined(vm, object, property.s, has_receiver = true, receiver = value.*);
                         } else if property.type == .SYMBOL {
-                            symbol_name := get_symbol_string_key(property);
+                            symbol_name := get_symbol_string_key(property, vm);
                             vm.current_function = function;
                             vm.current_pc       = pc_pointer;
                             registers_data[instruction.dest] = get_property_or_undefined(vm, object, symbol_name, has_receiver = true, receiver = value.*);
@@ -966,17 +969,23 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                 case .COMPUTED_SET; #through;
                 case .COMPUTED_SET_GETTER; #through;
-                case .COMPUTED_SET_SETTER;
+                case .COMPUTED_SET_SETTER; #through;
+                case .COMPUTED_SET_METHOD; #through;
+                case .COMPUTED_SET_METHOD_GETTER; #through;
+                case .COMPUTED_SET_METHOD_SETTER;
                     object   := registers_data[instruction.dest].object;
                     property := *registers_data[instruction.arg1];
                     value    := registers_data[instruction.arg2];
 
                     if object {
                         prop_name := "";
+                        raw_name  := "";
                         if property.type == .STRING {
                             prop_name = property.s;
+                            raw_name  = property.s;
                         } else if property.type == .SYMBOL {
-                            prop_name = get_symbol_string_key(property);
+                            prop_name = get_symbol_string_key(property, vm);
+                            raw_name  = prop_name;
                         } else if property.type == .NUMBER {
                             index := cast(int) property.number;
                             if cast(float64) index == property.number && index >= 0 && index < 1048576 {
@@ -999,19 +1008,25 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 }
                             }
                             prop_name = abstract_to_string(vm, property.*);
+                            raw_name  = prop_name;
                             if vm.has_exception break;
                         } else {
                             prop_name = abstract_to_string(vm, property.*);
+                            raw_name  = prop_name;
                             if vm.has_exception break;
                         }
 
-                        if instruction.op_code == .COMPUTED_SET_GETTER {
+                        if instruction.op_code == .COMPUTED_SET_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_GETTER {
                             prop_name = tprint("%__getter__", prop_name);
-                        } else if instruction.op_code == .COMPUTED_SET_SETTER {
+                        } else if instruction.op_code == .COMPUTED_SET_SETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
                             prop_name = tprint("%__setter__", prop_name);
                         }
 
                         set_object_property(vm, object, prop_name, value);
+
+                        if instruction.op_code == .COMPUTED_SET_METHOD || instruction.op_code == .COMPUTED_SET_METHOD_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
+                            set_object_property(vm, object, make_attr_name("attr_enumerable_", raw_name), .{ type = .BOOLEAN, boolean = false });
+                        }
                     }
 
                     last_value = value;
@@ -1056,6 +1071,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         function             = frame.function;
                         vm.current_function  = function;
                         env                  = frame.env;
+                        base_env             = frame.env;
                         registers            = frame.registers;
                         registers_data       = frame.registers_data;
                         try_stack            = *vm.try_context_stack;
@@ -1847,26 +1863,33 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             if curr_obj.shape {
                                 for curr_obj.shape.property_names {
                                     if starts_with(it, "@@") || starts_with(it, "attr_") continue;
-                                    if curr_obj.shape.has_accessors && (ends_with(it, "__getter__") || ends_with(it, "__setter__")) continue;
+                                    prop_name := it;
+                                    if curr_obj.shape.has_accessors {
+                                        if ends_with(it, "__getter__") {
+                                            prop_name = slice(it, 0, it.count - 10);
+                                        } else if ends_with(it, "__setter__") {
+                                            prop_name = slice(it, 0, it.count - 10);
+                                        }
+                                    }
                                     if it_index >= curr_obj.fields.count continue;
                                     if curr_obj.fields[it_index].type == .UNDEFINED || curr_obj.fields[it_index].type == .EMPTY continue;
 
                                     is_enum := true;
-                                    if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
+                                    if prop_name == "cause" || prop_name == "message" || prop_name == "name" || prop_name == "length" || prop_name == "prototype" || prop_name == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
                                         is_enum = false;
                                     }
                                     if curr_obj.shape && curr_obj.shape.has_attributes {
-                                        found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", it));
+                                        found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", prop_name));
                                         if found_enum_attr && enum_attr_val.type == .BOOLEAN {
                                             is_enum = enum_attr_val.boolean;
                                         }
                                     }
                                     if !is_enum continue;
 
-                                    if !table_contains(*seen_keys, it) {
-                                        value := Value.{ type = .STRING, s = it };
+                                    if !table_contains(*seen_keys, prop_name) {
+                                        value := Value.{ type = .STRING, s = prop_name };
                                         array_add(*result.elements, value);
-                                        table_add(*seen_keys, it, true);
+                                        table_add(*seen_keys, prop_name, true);
                                     }
                                 }
                             }
@@ -2032,6 +2055,25 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         registers_data[destination_register].object      = allocate_object(vm);
                         registers_data[destination_register].object.kind = .ARRAY;
                     }
+
+                case .NEW_ITERATION_ENV;
+                    new_env := allocate_environment(vm);
+                    new_env.parent      = base_env.parent;
+                    new_env.this_value  = base_env.this_value;
+                    new_env.is_captured = false;
+                    if base_env.values.count > 0 {
+                        array_resize(*new_env.values, base_env.values.count);
+                        for i: 0..base_env.values.count-1 new_env.values[i] = base_env.values[i];
+                    }
+                    env = new_env;
+                    registers_data = env.values.data;
+
+                case .POP_ENV;
+                    if env != base_env && base_env.values.count > 0 {
+                        for i: 0..base_env.values.count-1 base_env.values[i] = env.values[i];
+                    }
+                    env = base_env;
+                    registers_data = env.values.data;
             }
         }
 
@@ -2077,6 +2119,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     function             = frame.function;
                     vm.current_function  = function;
                     env                  = frame.env;
+                    base_env             = frame.env;
                     registers            = frame.registers;
                     registers_data       = frame.registers_data;
                     try_stack            = *vm.try_context_stack;
@@ -2122,6 +2165,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 function             = frame.function;
                 vm.current_function  = function;
                 env                  = frame.env;
+                base_env             = frame.env;
                 registers            = frame.registers;
                 registers_data       = frame.registers_data;
                 try_stack            = *vm.try_context_stack;
@@ -3064,12 +3108,12 @@ abstract_to_string :: (vm: *Vm, value: Value) -> string {
 value_to_property_key :: (vm: *Vm, value: Value) -> string {
     if value.type == .STRING return value.s;
     if value.type == .SYMBOL {
-        return get_symbol_string_key(*value);
+        return get_symbol_string_key(*value, vm);
     }
     prim := to_primitive(vm, value, .STRING);
     if vm.has_exception return "";
     if prim.type == .SYMBOL {
-        return get_symbol_string_key(*prim);
+        return get_symbol_string_key(*prim, vm);
     }
     return value_to_string(vm, prim);
 }
@@ -4195,6 +4239,7 @@ Vm :: struct {
 
     current_function: *Bytecode_Function;
     current_pc:       *Instruction;
+    symbol_values_by_key: Table(string, Value);
 }
 
 Profiler :: struct {

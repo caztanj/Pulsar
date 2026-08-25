@@ -627,15 +627,25 @@ shape_lookup_property :: inline (shape: *Shape, property_name: string, imm: int 
     return -1, false;
 }
 
-get_symbol_string_key :: (symbol_value: *Value) -> string {
+get_symbol_string_key :: (symbol_value: *Value, vm: *Vm = null) -> string {
     desc := "";
     if symbol_value.symbol_object && symbol_value.symbol_object.primitive_value.type == .STRING {
         desc = symbol_value.symbol_object.primitive_value.s;
     }
+    key: string;
     if desc.count > 0 && starts_with(desc, "Symbol.") {
-        return tprint("@@%", desc);
+        key = tprint("@@%", desc);
+    } else {
+        key = tprint("@@%_%", symbol_value.symbol_object, desc);
     }
-    return tprint("@@%_%", symbol_value.symbol_object, desc);
+    if vm {
+        table_set(*vm.symbol_values_by_key, copy_string(key), symbol_value.*);
+    }
+    return key;
+}
+
+get_symbol_string_key :: (vm: *Vm, symbol_value: *Value) -> string {
+    return get_symbol_string_key(symbol_value, vm);
 }
 
 is_constructor :: (vm: *Vm, value: Value) -> bool {

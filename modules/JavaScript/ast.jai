@@ -102,6 +102,10 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             return parse_throw_statement(parser);
         } else if token.text == "while" {
             return parse_while_statement(parser);
+        } else if token.text == "do" {
+            return parse_do_while_statement(parser);
+        } else if token.text == "with" {
+            return parse_with_statement(parser);
         } else if token.text == "for" {
             return parse_for_statement(parser);
         } else if token.text == "import" {
@@ -331,6 +335,52 @@ parse_while_statement :: (parser: *Parser) -> *Ast_Node {
 
     skip_whitespace_and_comments(parser);
 
+    node.body = parse_statement(parser);
+
+    return xx node;
+}
+
+parse_do_while_statement :: (parser: *Parser) -> *Ast_Node {
+    node := new_node(parser, Ast_Do_While_Statement);
+    node.kind = .DO_WHILE_STATEMENT;
+
+    advance(parser); // consume 'do'
+
+    skip_whitespace_and_comments(parser);
+    node.body = parse_statement(parser);
+
+    skip_whitespace_and_comments(parser);
+    consume(parser, "while");
+
+    skip_whitespace_and_comments(parser);
+    consume(parser, "(");
+
+    node.condition = parse_expression(parser);
+
+    consume(parser, ")");
+
+    skip_whitespace_and_comments(parser);
+    match(parser, ";"); // Optional semicolon or ASI
+
+    return xx node;
+}
+
+parse_with_statement :: (parser: *Parser) -> *Ast_Node {
+    node := new_node(parser, Ast_With_Statement);
+    node.kind = .WITH_STATEMENT;
+
+    advance(parser); // consume 'with'
+
+    skip_whitespace_and_comments(parser);
+    consume(parser, "(");
+
+    skip_whitespace_and_comments(parser);
+    node.object = parse_expression(parser);
+
+    skip_whitespace_and_comments(parser);
+    consume(parser, ")");
+
+    skip_whitespace_and_comments(parser);
     node.body = parse_statement(parser);
 
     return xx node;
@@ -587,6 +637,49 @@ parse_variable_declaration :: (parser: *Parser) -> *Ast_Node {
     return xx variable_declaration;
 }
 
+parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
+    skip_whitespace_and_comments(parser);
+    if check(parser, "...") {
+        advance(parser);
+        spread := new_node(parser, Ast_Spread_Element);
+        spread.kind = .SPREAD_ELEMENT;
+        skip_whitespace_and_comments(parser);
+        tok := peek(parser);
+        if tok.type == .PUNCTUATION && (tok.text == "[" || tok.text == "{") {
+            spread.argument = parse_primary(parser);
+        } else {
+            parameter_token := consume(parser, .IDENTIFIER);
+            parameter := create_identifier(parameter_token);
+            spread.argument = xx parameter;
+        }
+        return xx spread;
+    }
+
+    target: *Ast_Node;
+    tok := peek(parser);
+    if tok.type == .PUNCTUATION && (tok.text == "[" || tok.text == "{") {
+        target = parse_primary(parser);
+    } else {
+        parameter_token := consume(parser, .IDENTIFIER);
+        parameter := create_identifier(parameter_token);
+        target = xx parameter;
+    }
+
+    skip_whitespace_and_comments(parser);
+    if match(parser, "=") {
+        skip_whitespace_and_comments(parser);
+        initializer := parse_assignment(parser);
+        assign := new_node(parser, Ast_Assignment_Expression);
+        assign.kind = .ASSIGNMENT_EXPRESSION;
+        assign.left = target;
+        assign.right = initializer;
+        assign.op = "=";
+        return xx assign;
+    }
+
+    return target;
+}
+
 parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Declaration {
     function_declaration := new_node(parser, Ast_Function_Declaration);
     function_declaration.kind = .FUNCTION_DECLARATION;
@@ -613,49 +706,12 @@ parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_
     if !check(parser, ")") {
         while true {
             if parser.has_error break;
-            skip_whitespace_and_comments(parser);
-
-            if check(parser, "...") {
-                advance(parser);
-
-                spread := new_node(parser, Ast_Spread_Element);
-                spread.kind = .SPREAD_ELEMENT;
-
-                skip_whitespace_and_comments(parser);
-
-                parameter_token := consume(parser, .IDENTIFIER);
-                parameter := create_identifier(parameter_token);
-
-                spread.argument = xx parameter;
-
-                array_add(*function_declaration.parameters, xx spread);
-
-                skip_whitespace_and_comments(parser);
-
-                break;
-            } else {
-                parameter_token := consume(parser, .IDENTIFIER);
-                parameter := create_identifier(parameter_token);
-
-                skip_whitespace_and_comments(parser);
-                if match(parser, "=") {
-                    skip_whitespace_and_comments(parser);
-                    initializer := parse_assignment(parser);
-                    assign := new_node(parser, Ast_Assignment_Expression);
-                    assign.kind = .ASSIGNMENT_EXPRESSION;
-                    assign.left = xx parameter;
-                    assign.right = initializer;
-                    assign.op = "=";
-                    array_add(*function_declaration.parameters, xx assign);
-                } else {
-                    array_add(*function_declaration.parameters, xx parameter);
-                }
-            }
+            param := parse_parameter_item(parser);
+            array_add(*function_declaration.parameters, param);
+            if param.kind == .SPREAD_ELEMENT break;
 
             skip_whitespace_and_comments(parser);
-
             if !match(parser, ",") break;
-
             skip_whitespace_and_comments(parser);
             if check(parser, ")") break;
         }
@@ -1242,6 +1298,7 @@ parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
 
             left = xx member;
         } else if token.type == .OPERATOR && (token.text == "++" || token.text == "--") {
+            if token.line > parser.last_token_line break;
             advance(parser);
 
             node := New(Ast_Update_Expression);
@@ -1398,17 +1455,13 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         if !check(parser, ")") {
                             while true {
-                                skip_whitespace_and_comments(parser);
-
-                                parameter_token := consume(parser, .IDENTIFIER);
-                                parameter := create_identifier(parameter_token);
-
-                                array_add(*node.parameters, xx parameter);
+                                if parser.has_error break;
+                                param := parse_parameter_item(parser);
+                                array_add(*node.parameters, param);
+                                if param.kind == .SPREAD_ELEMENT break;
 
                                 skip_whitespace_and_comments(parser);
-
                                 if !match(parser, ",") break;
-
                                 skip_whitespace_and_comments(parser);
                                 if check(parser, ")") break;
                             }
@@ -1551,17 +1604,13 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                 if !check(parser, ")") {
                     while true {
-                        skip_whitespace_and_comments(parser);
-
-                        parameter_token := consume(parser, .IDENTIFIER);
-                        parameter := create_identifier(parameter_token);
-
-                        array_add(*node.parameters, xx parameter);
+                        if parser.has_error break;
+                        param := parse_parameter_item(parser);
+                        array_add(*node.parameters, param);
+                        if param.kind == .SPREAD_ELEMENT break;
 
                         skip_whitespace_and_comments(parser);
-
                         if !match(parser, ",") break;
-
                         skip_whitespace_and_comments(parser);
                         if check(parser, ")") break;
                     }
@@ -1837,49 +1886,13 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         if !check(parser, ")") {
                             while true {
-                                skip_whitespace_and_comments(parser);
-
-                                if check(parser, "...") {
-                                    advance(parser);
-
-                                    spread := new_node(parser, Ast_Spread_Element);
-                                    spread.kind = .SPREAD_ELEMENT;
-
-                                    skip_whitespace_and_comments(parser);
-
-                                    parameter_token := consume(parser, .IDENTIFIER);
-                                    parameter := create_identifier(parameter_token);
-
-                                    spread.argument = xx parameter;
-
-                                    array_add(*func.parameters, xx spread);
-
-                                    skip_whitespace_and_comments(parser);
-
-                                    break;
-                                } else {
-                                    parameter_token := consume(parser, .IDENTIFIER);
-                                    parameter := create_identifier(parameter_token);
-
-                                    skip_whitespace_and_comments(parser);
-                                    if match(parser, "=") {
-                                        skip_whitespace_and_comments(parser);
-                                        initializer := parse_assignment(parser);
-                                        assign := new_node(parser, Ast_Assignment_Expression);
-                                        assign.kind = .ASSIGNMENT_EXPRESSION;
-                                        assign.left = xx parameter;
-                                        assign.right = initializer;
-                                        assign.op = "=";
-                                        array_add(*func.parameters, xx assign);
-                                    } else {
-                                        array_add(*func.parameters, xx parameter);
-                                    }
-                                }
+                                if parser.has_error break;
+                                param := parse_parameter_item(parser);
+                                array_add(*func.parameters, param);
+                                if param.kind == .SPREAD_ELEMENT break;
 
                                 skip_whitespace_and_comments(parser);
-
                                 if !match(parser, ",") break;
-
                                 skip_whitespace_and_comments(parser);
                                 if check(parser, ")") break;
                             }
@@ -2014,49 +2027,13 @@ parse_function_expression :: (parser: *Parser, is_async: bool = false) -> *Ast_F
 
     if !check(parser, ")") {
         while true {
-            skip_whitespace_and_comments(parser);
-
-            if check(parser, "...") {
-                advance(parser);
-
-                spread := new_node(parser, Ast_Spread_Element);
-                spread.kind = .SPREAD_ELEMENT;
-
-                skip_whitespace_and_comments(parser);
-
-                parameter_token := consume(parser, .IDENTIFIER);
-                parameter := create_identifier(parameter_token);
-
-                spread.argument = xx parameter;
-
-                array_add(*node.parameters, xx spread);
-
-                skip_whitespace_and_comments(parser);
-
-                break;
-            } else {
-                parameter_token := consume(parser, .IDENTIFIER);
-                parameter := create_identifier(parameter_token);
-
-                skip_whitespace_and_comments(parser);
-                if match(parser, "=") {
-                    skip_whitespace_and_comments(parser);
-                    initializer := parse_assignment(parser);
-                    assign := new_node(parser, Ast_Assignment_Expression);
-                    assign.kind = .ASSIGNMENT_EXPRESSION;
-                    assign.left = xx parameter;
-                    assign.right = initializer;
-                    assign.op = "=";
-                    array_add(*node.parameters, xx assign);
-                } else {
-                    array_add(*node.parameters, xx parameter);
-                }
-            }
+            if parser.has_error break;
+            param := parse_parameter_item(parser);
+            array_add(*node.parameters, param);
+            if param.kind == .SPREAD_ELEMENT break;
 
             skip_whitespace_and_comments(parser);
-
             if !match(parser, ",") break;
-
             skip_whitespace_and_comments(parser);
             if check(parser, ")") break;
         }
@@ -2608,13 +2585,38 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
     }
 
     if !node.key {
-        identifier_token := consume(parser, .IDENTIFIER);
-        identifier := create_identifier(identifier_token);
+        skip_whitespace_and_comments(parser);
+        token := peek(parser);
+        if token.text == "[" {
+            node.computed = true;
+            advance(parser); // consume [
+            skip_whitespace_and_comments(parser);
+            node.key = parse_expression(parser);
+            skip_whitespace_and_comments(parser);
+            consume(parser, "]");
+        } else if token.type == .IDENTIFIER {
+            identifier_token := consume(parser, .IDENTIFIER);
+            identifier := create_identifier(identifier_token);
 
-        node.key = xx identifier;
+            node.key = xx identifier;
 
-        if identifier.name == "constructor" && !node.is_static && node.method_kind == .METHOD {
-            node.method_kind = .CONSTRUCTOR;
+            if identifier.name == "constructor" && !node.is_static && node.method_kind == .METHOD {
+                node.method_kind = .CONSTRUCTOR;
+            }
+        } else if token.type == .STRING {
+            literal_token := advance(parser);
+            str := new_node(parser, Ast_Literal_String);
+            str.kind = .LITERAL_STRING;
+            str.value = unescape_string(slice(literal_token.text, 1, literal_token.text.count - 2));
+            node.key = xx str;
+        } else if token.type == .NUMBER {
+            literal_token := advance(parser);
+            num := new_node(parser, Ast_Literal_Number);
+            num.kind = .LITERAL_NUMBER;
+            num.value = parse_js_number_literal(literal_token.text);
+            node.key = xx num;
+        } else {
+            report_parse_error(parser, token, "Expected identifier, string, number, or '[' for class method name, but got % (%)", token.type, token.text);
         }
     }
 
@@ -2629,49 +2631,13 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
 
     if !check(parser, ")") {
         while true {
-            skip_whitespace_and_comments(parser);
-
-            if check(parser, "...") {
-                advance(parser);
-
-                spread := new_node(parser, Ast_Spread_Element);
-                spread.kind = .SPREAD_ELEMENT;
-
-                skip_whitespace_and_comments(parser);
-
-                parameter_token := consume(parser, .IDENTIFIER);
-                parameter := create_identifier(parameter_token);
-
-                spread.argument = xx parameter;
-
-                array_add(*func.parameters, xx spread);
-
-                skip_whitespace_and_comments(parser);
-
-                break;
-            } else {
-                parameter_token := consume(parser, .IDENTIFIER);
-                parameter := create_identifier(parameter_token);
-
-                skip_whitespace_and_comments(parser);
-                if match(parser, "=") {
-                    skip_whitespace_and_comments(parser);
-                    initializer := parse_assignment(parser);
-                    assign := new_node(parser, Ast_Assignment_Expression);
-                    assign.kind = .ASSIGNMENT_EXPRESSION;
-                    assign.left = xx parameter;
-                    assign.right = initializer;
-                    assign.op = "=";
-                    array_add(*func.parameters, xx assign);
-                } else {
-                    array_add(*func.parameters, xx parameter);
-                }
-            }
+            if parser.has_error break;
+            param := parse_parameter_item(parser);
+            array_add(*func.parameters, param);
+            if param.kind == .SPREAD_ELEMENT break;
 
             skip_whitespace_and_comments(parser);
-
             if !match(parser, ",") break;
-
             skip_whitespace_and_comments(parser);
             if check(parser, ")") break;
         }
@@ -2928,6 +2894,8 @@ Ast_Kind :: enum {
     FOR_IN_STATEMENT;
     BREAK_STATEMENT;
     CONTINUE_STATEMENT;
+    DO_WHILE_STATEMENT;
+    WITH_STATEMENT;
     UPDATE_EXPRESSION;
     LOGICAL_EXPRESSION;
     SWITCH_STATEMENT;
@@ -3006,6 +2974,20 @@ Ast_While_Statement :: struct {
     using base: Ast_Node;
 
     condition: *Ast_Node;
+    body:      *Ast_Node;
+}
+
+Ast_Do_While_Statement :: struct {
+    using base: Ast_Node;
+
+    body:      *Ast_Node;
+    condition: *Ast_Node;
+}
+
+Ast_With_Statement :: struct {
+    using base: Ast_Node;
+
+    object:    *Ast_Node;
     body:      *Ast_Node;
 }
 
@@ -3324,6 +3306,7 @@ Ast_Method_Definition :: struct {
     method_kind: Ast_Method_Kind;
 
     is_static: bool;
+    computed:  bool;
 }
 
 Ast_Super_Expression :: struct {
