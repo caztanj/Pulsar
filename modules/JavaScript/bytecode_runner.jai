@@ -143,6 +143,34 @@ sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Va
     }
 }
 
+clean_up_frame_environments :: (vm: *Vm, env: *Environment, base_env: *Environment) {
+    if env.is_captured {
+        env.next = vm.gc.environments;
+        if vm.gc.environments vm.gc.environments.previous = env;
+        env.previous = null;
+        vm.gc.environments       = env;
+        vm.gc.environment_count += 1;
+    } else {
+        env.next               = vm.gc.environment_pool;
+        env.previous           = null;
+        vm.gc.environment_pool = env;
+    }
+
+    if base_env && base_env != env {
+        if base_env.is_captured {
+            base_env.next = vm.gc.environments;
+            if vm.gc.environments vm.gc.environments.previous = base_env;
+            base_env.previous = null;
+            vm.gc.environments       = base_env;
+            vm.gc.environment_count += 1;
+        } else {
+            base_env.next               = vm.gc.environment_pool;
+            base_env.previous           = null;
+            vm.gc.environment_pool = base_env;
+        }
+    }
+}
+
 execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_env: *Environment, initial_callee_value: Value, $profile: bool) -> Value {
     start_frame_count := vm.call_frames.count;
 
@@ -900,13 +928,13 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                         } else {
                                             vm.current_function = function;
                                             vm.current_pc       = pc_pointer;
-                                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property), has_receiver = true, receiver = value.*);
+                                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property.*), has_receiver = true, receiver = value.*);
                                         }
                                     }
                                 } else {
                                     vm.current_function = function;
                                     vm.current_pc       = pc_pointer;
-                                    registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property), has_receiver = true, receiver = value.*);
+                                    registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property.*), has_receiver = true, receiver = value.*);
                                 }
                             } else {
                                 registers_data[instruction.dest] = .{ type = .UNDEFINED };
@@ -1016,6 +1044,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             if vm.has_exception break;
                         }
 
+                        dest_val := registers_data[instruction.dest];
+                        if (instruction.op_code == .COMPUTED_SET_METHOD || instruction.op_code == .COMPUTED_SET_METHOD_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER) && dest_val.type == .FUNCTION && raw_name == "prototype" {
+                            throw_exception(vm, "TypeError: Cannot define static method named 'prototype'");
+                            break;
+                        }
+
                         if instruction.op_code == .COMPUTED_SET_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_GETTER {
                             prop_name = tprint("%__getter__", prop_name);
                         } else if instruction.op_code == .COMPUTED_SET_SETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
@@ -1049,16 +1083,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     ret_val := registers_data[instruction.arg1];
 
                     vm.call_stack.count -= 1;
-                    if env.is_captured {
-                        env.next = vm.gc.environments;
-                        if vm.gc.environments vm.gc.environments.previous = env;
-                        env.previous = null;
-                        vm.gc.environments       = env;
-                        vm.gc.environment_count += 1;
-                    } else {
-                        env.next               = vm.gc.environment_pool;
-                        vm.gc.environment_pool = env;
-                    }
+                    clean_up_frame_environments(vm, env, base_env);
 
                     if vm.call_frames.count == start_frame_count {
                         try_stack.count = initial_try_count;
@@ -1345,7 +1370,20 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         }
                     }
 
-                    last_value = target.*;
+                case .GET_PROTOTYPE;
+                    target := *registers_data[instruction.arg1];
+                    obj := ifx target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION then target.object else null;
+                    if obj && obj.prototype {
+                        registers_data[instruction.dest] = Value.{ type = .OBJECT, object = obj.prototype };
+                    } else {
+                        registers_data[instruction.dest] = Value.{ type = .NULL };
+                    }
+                case .REQUIRE_OBJECT_COERCIBLE;
+                    val := *registers_data[instruction.arg1];
+                    if val.type == .UNDEFINED || val.type == .NULL {
+                        throw_exception(vm, "TypeError: Cannot destructure 'undefined' or 'null'");
+                        break;
+                    }
 
                 case .SUPER_CALL;
                     print("Error: super is not implemented yet.\n");
@@ -1511,16 +1549,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
 
                         vm.call_stack.count -= 1;
-                        if env.is_captured {
-                            env.next = vm.gc.environments;
-                            if vm.gc.environments vm.gc.environments.previous = env;
-                            env.previous = null;
-                            vm.gc.environments       = env;
-                            vm.gc.environment_count += 1;
-                        } else {
-                            env.next               = vm.gc.environment_pool;
-                            vm.gc.environment_pool = env;
-                        }
+                        clean_up_frame_environments(vm, env, base_env);
 
                         try_stack.count = initial_try_count;
 
@@ -1572,30 +1601,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         promise_then(vm, awaited_promise, .[resumer_value, reject_resumer_value], false);
 
                         vm.call_stack.count -= 1;
-                        if env.is_captured {
-                            env.next = vm.gc.environments;
-                            if vm.gc.environments vm.gc.environments.previous = env;
-                            env.previous = null;
-                            vm.gc.environments       = env;
-                            vm.gc.environment_count += 1;
-                        } else {
-                            env.next               = vm.gc.environment_pool;
-                            vm.gc.environment_pool = env;
-                        }
+                        clean_up_frame_environments(vm, env, base_env);
                         return .{};
                     }
 
                     vm.call_stack.count -= 1;
-                    if env.is_captured {
-                        env.next = vm.gc.environments;
-                        if vm.gc.environments vm.gc.environments.previous = env;
-                        env.previous = null;
-                        vm.gc.environments       = env;
-                        vm.gc.environment_count += 1;
-                    } else {
-                        env.next               = vm.gc.environment_pool;
-                        vm.gc.environment_pool = env;
-                    }
+                    clean_up_frame_environments(vm, env, base_env);
                     return .{};
 
                 case .IMPORT;
@@ -1851,7 +1862,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         curr_obj := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
                         while curr_obj {
                             for curr_obj.elements {
-                                if it.type == .UNDEFINED continue;
+                                if it.type == .UNDEFINED || it.type == .EMPTY continue;
+                                if curr_obj.shape && curr_obj.shape.has_attributes {
+                                    found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+                                    if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+                                }
                                 key := allocate_string(vm, tprint("%", it_index));
                                 if !table_contains(*seen_keys, key) {
                                     value := Value.{ type = .STRING, s = key };
@@ -2069,8 +2084,22 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     registers_data = env.values.data;
 
                 case .POP_ENV;
-                    if env != base_env && base_env.values.count > 0 {
-                        for i: 0..base_env.values.count-1 base_env.values[i] = env.values[i];
+                    if env != base_env {
+                        if env.is_captured {
+                            env.next = vm.gc.environments;
+                            if vm.gc.environments vm.gc.environments.previous = env;
+                            env.previous = null;
+                            vm.gc.environments       = env;
+                            vm.gc.environment_count += 1;
+                        } else {
+                            env.next               = vm.gc.environment_pool;
+                            env.previous           = null;
+                            vm.gc.environment_pool = env;
+                        }
+
+                        if base_env.values.count > 0 {
+                            for i: 0..base_env.values.count-1 base_env.values[i] = env.values[i];
+                        }
                     }
                     env = base_env;
                     registers_data = env.values.data;
@@ -2097,16 +2126,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 continue;
             } else {
                 vm.call_stack.count -= 1;
-                if env.is_captured {
-                    env.next = vm.gc.environments;
-                    if vm.gc.environments vm.gc.environments.previous = env;
-                    env.previous = null;
-                    vm.gc.environments       = env;
-                    vm.gc.environment_count += 1;
-                } else {
-                    env.next               = vm.gc.environment_pool;
-                    vm.gc.environment_pool = env;
-                }
+                clean_up_frame_environments(vm, env, base_env);
 
                 if vm.call_frames.count == start_frame_count {
                     try_stack.count = initial_try_count;
@@ -2140,17 +2160,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
             if generator generator.generator_closed = true;
 
             vm.call_stack.count -= 1;
-            if env.is_captured {
-                env.next = vm.gc.environments;
-                if vm.gc.environments vm.gc.environments.previous = env;
-                env.previous = null;
-                vm.gc.environments       = env;
-                vm.gc.environment_count += 1;
-            } else {
-                env.next               = vm.gc.environment_pool;
-                env.previous           = null;
-                vm.gc.environment_pool = env;
-            }
+            clean_up_frame_environments(vm, env, base_env);
 
             ret_val := ifx (function.flags & .TOP_LEVEL) then last_value else Value.{ type = .UNDEFINED };
 
@@ -2791,7 +2801,12 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
     vm.current_realm = eval_realm;
     defer vm.current_realm = old_realm;
 
+    state := get_temporary_storage_mark();
+    defer set_temporary_storage_mark(state);
+
     code := arguments[0].s;
+
+    is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
 
     has_error: bool;
     error_message: string;
@@ -2805,14 +2820,12 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
             return .{};
         }
 
-        ast = build_ast(code, tokens);
+        ast = build_ast(code, tokens, is_strict = is_caller_strict);
         if ast.has_error {
             throw_exception(vm, tprint("SyntaxError: %", ast.error_message));
             return .{};
         }
     }
-
-    is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
 
     old_globals_count := vm.program.globals.count;
 
@@ -3119,26 +3132,55 @@ value_to_property_key :: (vm: *Vm, value: Value) -> string {
 }
 
 
+snprintf_f64 :: (buf: *u8, size: u64, fmt: *u8, val: float64) -> s32 #c_call #foreign libc "snprintf";
+
+format_js_number :: (num: float64) -> string {
+    if isnan(num) return "NaN";
+    if isinf(num) {
+        if num > 0 return "Infinity";
+        else return "-Infinity";
+    }
+    if num == 0 return "0";
+
+    buf: [64] u8;
+    len := snprintf_f64(buf.data, 64, "%.16g", num);
+    if len <= 0 return "0";
+
+    s := copy_string(to_string(buf.data, len),, temp);
+
+    e_pos := find_index_from_left(s, "e");
+    if e_pos == -1 e_pos = find_index_from_left(s, "E");
+
+    if e_pos != -1 {
+        exp_part := slice(s, e_pos + 1, s.count - e_pos - 1);
+        mantissa := slice(s, 0, e_pos);
+        sign := "+";
+        if starts_with(exp_part, "-") {
+            sign = "-";
+            exp_part = slice(exp_part, 1, exp_part.count - 1);
+        } else if starts_with(exp_part, "+") {
+            sign = "+";
+            exp_part = slice(exp_part, 1, exp_part.count - 1);
+        }
+        while exp_part.count > 1 && exp_part[0] == #char "0" {
+            exp_part = slice(exp_part, 1, exp_part.count - 1);
+        }
+        abs_num := abs(num);
+        if abs_num >= 1.0e-6 && abs_num < 1.0e21 {
+            return tprint("%", num);
+        }
+        return tprint("%e%%", mantissa, sign, exp_part);
+    }
+
+    return s;
+}
+
 value_to_string :: (vm: *Vm, value: Value) -> string {
     if #complete value.type == {
         case .UNDEFINED; return "undefined";
         case .NULL;      return "null";
         case .STRING;    return value.s;
-        case .NUMBER;
-            if isnan(value.number) {
-                return "NaN";
-            }
-            if isinf(value.number) {
-                if value.number > 0 {
-                    return "Infinity";
-                } else {
-                    return "-Infinity";
-                }
-            }
-            if value.number == 0 {
-                return "0";
-            }
-            return tprint("%", value.number);
+        case .NUMBER;    return format_js_number(value.number);
         case .BOOLEAN;   return ifx value.boolean "true" else "false";
         case .SYMBOL;
             if value.symbol_object.primitive_value.type == .STRING {

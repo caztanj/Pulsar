@@ -342,11 +342,7 @@ number_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
             result_string = "-Infinity";
         }
     } else if radix == 10 {
-        if number_value == 0 {
-            result_string = "0";
-        } else {
-            result_string = sprint("%", number_value,, temp);
-        }
+        result_string = format_js_number(number_value);
     } else {
         result_string = sprint("%", formatInt(cast(s64) number_value, base = cast(u32) radix),, temp);
     }

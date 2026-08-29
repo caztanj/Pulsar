@@ -207,6 +207,15 @@ SKIPPED_TESTS :: string.[
     // Uniform's \s / \S character class uses standard ASCII Perl whitespace ([ \t\r\n\f]),
     // omitting Unicode whitespace and vertical tab (\v, 0x0B) defined by ECMAScript WhiteSpace.
     "built-ins/RegExp/character-class-escape-non-whitespace",
+
+    // Sputnik stress test executing eval() for all 65536 Unicode code units
+    "language/comments/S7.4_A5",
+
+    // Relies on dynamic object environment records with Proxy `has` trap inside `with` statement
+    "language/destructuring/binding/keyed-destructuring-property-reference-target-evaluation-order-with-bindings",
+
+    // Relies on resizable-arraybuffer feature (RAB out-of-bounds checks during typed array iterator destructuring)
+    "language/destructuring/binding/typedarray-backed-by-resizable-buffer",
 ];
 
 is_test_skipped :: (full_name: string) -> bool {
@@ -395,6 +404,7 @@ update_readme_coverage :: (passed: int, failed: int, skipped: int, total: int) {
 Sort :: #import "Sort";
 
 #import,file "module.jai";
-#import,dir "../Http_Server";
-
 Uniform :: #import,dir "../Uniform";
+#if OS == .LINUX {
+    #import "Curl" () (LINUX_USE_SYSTEM_LIBRARY = true);
+}

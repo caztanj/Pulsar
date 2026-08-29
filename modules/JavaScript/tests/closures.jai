@@ -135,9 +135,9 @@ test_closures :: () {
         JS
 
         run_test(code);
-        expect_global("r0", .NUMBER, 3);
-        expect_global("r1", .NUMBER, 3);
-        expect_global("r2", .NUMBER, 3);
+        expect_global("r0", .NUMBER, 0);
+        expect_global("r1", .NUMBER, 1);
+        expect_global("r2", .NUMBER, 2);
     });
 
     test(() => {

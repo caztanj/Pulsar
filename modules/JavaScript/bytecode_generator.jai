@@ -133,6 +133,7 @@ print :: (program: *Bytecode_Program) {
                 case .ADD_CONST;          print(" ADD_CONST          dest: R%, arg1: R%, imm: % (value: %)", instruction.dest, instruction.arg1, instruction.imm, program.constants[instruction.imm]);
                 case .SUB_CONST;          print(" SUB_CONST          dest: R%, arg1: R%, imm: % (value: %)", instruction.dest, instruction.arg1, instruction.imm, program.constants[instruction.imm]);
                 case .SET_PROTOTYPE;      print(" SET_PROTOTYPE      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
+                case .GET_PROTOTYPE;      print(" GET_PROTOTYPE      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .SUPER_CALL;         print(" SUPER_CALL         dest: R%, arg1: R%, arg2: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .ADD_REG_REG;        print(" ADD_REG_REG        dest: R%, arg1: R%, arg2: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .JUMP_IF_LESS_THAN;  print(" JUMP_IF_LESS_THAN  arg1: R%, arg2: R%, imm: %", instruction.arg1, instruction.arg2, instruction.imm);
@@ -150,6 +151,7 @@ print :: (program: *Bytecode_Program) {
                 case .NEW_CALL_APPLY;     print(" NEW_CALL_APPLY     dest: R%, callee: R%, args_array: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .CALL_APPLY;         print(" CALL_APPLY         dest: R%, callee: R%, this: R%, args_array: R% (imm)", instruction.dest, instruction.arg1, instruction.arg2, instruction.imm);
                 case .DYNAMIC_IMPORT;     print(" DYNAMIC_IMPORT     dest: R%, arg1: R%", instruction.dest, instruction.arg1);
+                case .REQUIRE_OBJECT_COERCIBLE; print(" REQUIRE_OBJECT_COERCIBLE arg1: R%", instruction.arg1);
             }
 
             print("\n");
@@ -370,7 +372,7 @@ collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_leve
 
         case .ARRAY_LITERAL;
             array_literal := cast(*Ast_Array_Literal) node;
-            for array_literal.elements collect_globals(generator, it);
+            for array_literal.elements if it collect_globals(generator, it);
 
         case .OBJECT_LITERAL;
             object_literal := cast(*Ast_Object_Literal) node;
@@ -940,6 +942,11 @@ emit_store :: (generator: *Bytecode_Generator, left: *Ast_Node, value_register: 
             emit_store(generator, assignment.left, value_register, is_declaration, is_const, is_var);
 
         case .ARRAY_LITERAL;
+            emit_instruction(generator, Instruction.{
+                op_code = .REQUIRE_OBJECT_COERCIBLE,
+                arg1    = value_register,
+            });
+
             array_literal := cast(*Ast_Array_Literal) left;
 
             for array_literal.elements {
@@ -989,6 +996,11 @@ emit_store :: (generator: *Bytecode_Generator, left: *Ast_Node, value_register: 
             }
 
         case .OBJECT_LITERAL;
+            emit_instruction(generator, Instruction.{
+                op_code = .REQUIRE_OBJECT_COERCIBLE,
+                arg1    = value_register,
+            });
+
             object_literal := cast(*Ast_Object_Literal) left;
 
             for object_literal.properties {
@@ -1398,6 +1410,14 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
         case .FOR_STATEMENT;
             for_statement := cast(*Ast_For_Statement) node;
 
+            is_lexical := false;
+            if for_statement.init && for_statement.init.kind == .VARIABLE_DECLARATION {
+                variable_declaration := cast(*Ast_Variable_Declaration) for_statement.init;
+                if variable_declaration.declaration_type == "let" || variable_declaration.declaration_type == "const" {
+                    is_lexical = true;
+                }
+            }
+
             if for_statement.init emit_statement(generator, for_statement.init);
 
             loop_start_index := generator.current_function.instructions.count;
@@ -1516,6 +1536,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             loop_context := Loop_Context.{
                 continue_jumps.allocator = temp,
                 break_jumps.allocator    = temp,
+                continue_target          = -1,
                 try_depth                = generator.try_depth,
                 label                    = generator.pending_label,
             };
@@ -1523,9 +1544,13 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             array_add(*generator.loop_stack, loop_context);
 
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .NEW_ITERATION_ENV });
+
             emit_statement(generator, for_statement.body);
 
             continue_target := generator.current_function.instructions.count;
+
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
 
             if for_statement.update emit_expression(generator, for_statement.update);
 
@@ -1550,8 +1575,18 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             array_reset(*loop_context_finished.break_jumps);
             array_reset(*loop_context_finished.continue_jumps);
 
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
+
         case .FOR_OF_STATEMENT;
             for_of_statement := cast(*Ast_For_Of_Statement) node;
+
+            is_lexical := false;
+            if for_of_statement.left.kind == .VARIABLE_DECLARATION {
+                variable_declaration := cast(*Ast_Variable_Declaration) for_of_statement.left;
+                if variable_declaration.declaration_type == "let" || variable_declaration.declaration_type == "const" {
+                    is_lexical = true;
+                }
+            }
 
             iterable_register := emit_expression(generator, for_of_statement.right);
 
@@ -1577,7 +1612,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             loop_context := Loop_Context.{
                 continue_jumps.allocator = temp,
                 break_jumps.allocator    = temp,
-                continue_target          = loop_start_pc,
+                continue_target          = -1,
                 try_depth                = generator.try_depth,
                 label                    = generator.pending_label,
             };
@@ -1596,6 +1631,8 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             array_add(*generator.current_function.instructions, next_instruction);
 
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .NEW_ITERATION_ENV });
+
             if for_of_statement.left.kind == .VARIABLE_DECLARATION {
                 variable_declaration := cast(*Ast_Variable_Declaration) for_of_statement.left;
                 if variable_declaration.declarations.count > 0 emit_store(generator, variable_declaration.declarations[0].identifier, value_register);
@@ -1604,6 +1641,9 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             }
 
             emit_statement(generator, for_of_statement.body);
+
+            continue_target := generator.current_function.instructions.count;
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
 
             jump_back_instruction := Instruction.{
                 op_code = .JUMP,
@@ -1621,10 +1661,12 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             generator.loop_stack.count -= 1;
 
             for loop_context_finished.break_jumps    generator.current_function.instructions[it].imm = cast(s32) end_pc;
-            for loop_context_finished.continue_jumps generator.current_function.instructions[it].imm = cast(s32) loop_start_pc;
+            for loop_context_finished.continue_jumps generator.current_function.instructions[it].imm = cast(s32) continue_target;
 
             array_reset(*loop_context_finished.break_jumps);
             array_reset(*loop_context_finished.continue_jumps);
+
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
 
             close_instruction := Instruction.{
                 op_code = .ITERATOR_CLOSE,
@@ -1635,6 +1677,14 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
         case .FOR_IN_STATEMENT;
             for_in_statement := cast(*Ast_For_In_Statement) node;
+
+            is_lexical := false;
+            if for_in_statement.left.kind == .VARIABLE_DECLARATION {
+                variable_declaration := cast(*Ast_Variable_Declaration) for_in_statement.left;
+                if variable_declaration.declaration_type == "let" || variable_declaration.declaration_type == "const" {
+                    is_lexical = true;
+                }
+            }
 
             object_register := emit_expression(generator, for_in_statement.right);
 
@@ -1670,7 +1720,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             loop_context := Loop_Context.{
                 continue_jumps.allocator = temp,
                 break_jumps.allocator    = temp,
-                continue_target          = loop_start_pc,
+                continue_target          = -1,
                 try_depth                = generator.try_depth,
                 label                    = generator.pending_label,
             };
@@ -1689,6 +1739,8 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             array_add(*generator.current_function.instructions, next_instruction);
 
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .NEW_ITERATION_ENV });
+
             if for_in_statement.left.kind == .VARIABLE_DECLARATION {
                 variable_declaration := cast(*Ast_Variable_Declaration) for_in_statement.left;
                 if variable_declaration.declarations.count > 0 emit_store(generator, variable_declaration.declarations[0].identifier, value_register);
@@ -1697,6 +1749,9 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             }
 
             emit_statement(generator, for_in_statement.body);
+
+            continue_target := generator.current_function.instructions.count;
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
 
             jump_back_instruction := Instruction.{
                 op_code = .JUMP,
@@ -1714,10 +1769,12 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             generator.loop_stack.count -= 1;
 
             for loop_context_finished.break_jumps    generator.current_function.instructions[it].imm = cast(s32) end_pc;
-            for loop_context_finished.continue_jumps generator.current_function.instructions[it].imm = cast(s32) loop_start_pc;
+            for loop_context_finished.continue_jumps generator.current_function.instructions[it].imm = cast(s32) continue_target;
 
             array_reset(*loop_context_finished.break_jumps);
             array_reset(*loop_context_finished.continue_jumps);
+
+            if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
 
             close_instruction := Instruction.{
                 op_code = .ITERATOR_CLOSE,
@@ -3203,6 +3260,7 @@ Op_Code :: enum u8 {
     NEW_CALL_APPLY;
     ARRAY_SLICE;
     SET_PROTOTYPE;
+    GET_PROTOTYPE;
     SUPER_CALL;
     ADD_CONST;
     SUB_CONST;
@@ -3224,6 +3282,7 @@ Op_Code :: enum u8 {
     COMPUTED_SET_METHOD_SETTER;
     NEW_ITERATION_ENV;
     POP_ENV;
+    REQUIRE_OBJECT_COERCIBLE;
 }
 
 Instruction :: struct {
@@ -3404,35 +3463,80 @@ emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression:
     if call_expression.callee.kind == .MEMBER_EXPRESSION {
         member_expression := cast(*Ast_Member_Expression) call_expression.callee;
 
-        this_register = emit_expression(generator, member_expression.object);
+        if member_expression.object.kind == .SUPER_EXPRESSION {
+            this_register = generator.next_register;
+            generator.next_register += 1;
+            emit_instruction(generator, Instruction.{
+                op_code = .LOAD_THIS,
+                dest    = this_register,
+            });
 
-        callee_register = generator.next_register;
-
-        generator.next_register += 1;
-
-        if member_expression.computed {
-            propery_register := emit_expression(generator, member_expression.property);
-
-            instruction := Instruction.{
-                op_code = .ARRAY_GET,
-                dest    = callee_register,
+            super_object_register := generator.next_register;
+            generator.next_register += 1;
+            emit_instruction(generator, Instruction.{
+                op_code = .GET_PROTOTYPE,
+                dest    = super_object_register,
                 arg1    = this_register,
-                arg2    = propery_register,
-            };
+            });
 
-            emit_instruction(generator, instruction);
+            callee_register = generator.next_register;
+            generator.next_register += 1;
+
+            if member_expression.computed {
+                propery_register := emit_expression(generator, member_expression.property);
+
+                instruction := Instruction.{
+                    op_code = .ARRAY_GET,
+                    dest    = callee_register,
+                    arg1    = super_object_register,
+                    arg2    = propery_register,
+                };
+
+                emit_instruction(generator, instruction);
+            } else {
+                identifier := cast(*Ast_Identifier) member_expression.property;
+                index      := get_property_index(generator, identifier.name);
+
+                instruction := Instruction.{
+                    op_code = .GET_FIELD,
+                    dest    = callee_register,
+                    arg1    = super_object_register,
+                    imm     = cast(s32) index,
+                };
+
+                emit_instruction(generator, instruction);
+            }
         } else {
-            identifier := cast(*Ast_Identifier) member_expression.property;
-            index      := get_property_index(generator, identifier.name);
+            this_register = emit_expression(generator, member_expression.object);
 
-            instruction := Instruction.{
-                op_code = .GET_FIELD,
-                dest    = callee_register,
-                arg1    = this_register,
-                imm     = cast(s32) index,
-            };
+            callee_register = generator.next_register;
 
-            emit_instruction(generator, instruction);
+            generator.next_register += 1;
+
+            if member_expression.computed {
+                propery_register := emit_expression(generator, member_expression.property);
+
+                instruction := Instruction.{
+                    op_code = .ARRAY_GET,
+                    dest    = callee_register,
+                    arg1    = this_register,
+                    arg2    = propery_register,
+                };
+
+                emit_instruction(generator, instruction);
+            } else {
+                identifier := cast(*Ast_Identifier) member_expression.property;
+                index      := get_property_index(generator, identifier.name);
+
+                instruction := Instruction.{
+                    op_code = .GET_FIELD,
+                    dest    = callee_register,
+                    arg1    = this_register,
+                    imm     = cast(s32) index,
+                };
+
+                emit_instruction(generator, instruction);
+            }
         }
     } else if call_expression.callee.kind == .FUNCTION_EXPRESSION {
         callee_register = emit_function_expression_helper(generator, cast(*Ast_Function_Expression) call_expression.callee, -1);
@@ -4090,7 +4194,22 @@ emit_object_literal_helper :: (generator: *Bytecode_Generator, object_literal: *
 }
 
 emit_member_expression_helper :: (generator: *Bytecode_Generator, member_expression: *Ast_Member_Expression, destination_register: s32) -> u16 {
-    object_register := emit_expression(generator, member_expression.object);
+    object_register: u16;
+    if member_expression.object.kind == .SUPER_EXPRESSION {
+        this_reg := allocate_register(generator, -1);
+        emit_instruction(generator, Instruction.{
+            op_code = .LOAD_THIS,
+            dest    = this_reg,
+        });
+        object_register = allocate_register(generator, -1);
+        emit_instruction(generator, Instruction.{
+            op_code = .GET_PROTOTYPE,
+            dest    = object_register,
+            arg1    = this_reg,
+        });
+    } else {
+        object_register = emit_expression(generator, member_expression.object);
+    }
 
     register := allocate_register(generator, destination_register);
 
@@ -4216,7 +4335,16 @@ emit_array_literal_helper :: (generator: *Bytecode_Generator, array_literal: *As
     emit_instruction(generator, instruction);
 
     for array_literal.elements {
-        if !it continue;
+        if !it {
+            empty_reg := allocate_register(generator, -1);
+            load_const(generator, empty_reg, .{ type = .EMPTY });
+            emit_instruction(generator, Instruction.{
+                op_code = .ARRAY_PUSH,
+                arg1    = register,
+                arg2    = empty_reg,
+            });
+            continue;
+        }
 
         if it.kind == .SPREAD_ELEMENT {
             spread_element  := cast(*Ast_Spread_Element) it;

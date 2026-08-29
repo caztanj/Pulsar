@@ -1,7 +1,36 @@
-build_ast :: (code: string, tokens: [] Token) -> *Ast_Program {
+has_use_strict_directive :: (tokens: [] Token) -> bool {
+    i := 0;
+    while i < tokens.count && (tokens[i].type == .WHITESPACE || tokens[i].type == .COMMENT) {
+        i += 1;
+    }
+    while i < tokens.count {
+        if tokens[i].type == .STRING {
+            str_text := tokens[i].text;
+            if str_text == "\"use strict\"" || str_text == "'use strict'" {
+                return true;
+            }
+            i += 1;
+            while i < tokens.count && (tokens[i].type == .WHITESPACE || tokens[i].type == .COMMENT) {
+                i += 1;
+            }
+            if i < tokens.count && tokens[i].type == .PUNCTUATION && tokens[i].text == ";" {
+                i += 1;
+            }
+            while i < tokens.count && (tokens[i].type == .WHITESPACE || tokens[i].type == .COMMENT) {
+                i += 1;
+            }
+        } else {
+            break;
+        }
+    }
+    return false;
+}
+
+build_ast :: (code: string, tokens: [] Token, is_strict: bool = false) -> *Ast_Program {
     parser := Parser.{
-        code   = code,
-        tokens = tokens,
+        code      = code,
+        tokens    = tokens,
+        is_strict = is_strict || has_use_strict_directive(tokens),
     };
 
     program := new_node(*parser, Ast_Program);
@@ -277,6 +306,18 @@ parse_block_statement :: (parser: *Parser) -> *Ast_Block_Statement {
     node.kind = .BLOCK_STATEMENT;
 
     consume(parser, "{");
+
+    old_strict := parser.is_strict;
+    if !parser.is_strict {
+        t := parser.current;
+        while t < parser.tokens.count && (parser.tokens[t].type == .WHITESPACE || parser.tokens[t].type == .COMMENT) {
+            t += 1;
+        }
+        if t < parser.tokens.count && parser.tokens[t].type == .STRING && (parser.tokens[t].text == "\"use strict\"" || parser.tokens[t].text == "'use strict'") {
+            parser.is_strict = true;
+        }
+    }
+    defer parser.is_strict = old_strict;
 
     while !is_at_end(parser) {
         skip_whitespace_and_comments(parser);
@@ -611,6 +652,13 @@ parse_variable_declaration :: (parser: *Parser) -> *Ast_Node {
             declarator.identifier = parse_primary(parser);
         } else {
             identifier_token := consume(parser, .IDENTIFIER);
+            if parser.is_strict && is_strict_future_reserved_word(identifier_token.text) {
+                report_parse_error(parser, identifier_token, tprint("SyntaxError: Reserved word '%' cannot be used as an identifier in strict mode", identifier_token.text));
+            } else if parser.is_strict && (identifier_token.text == "eval" || identifier_token.text == "arguments") {
+                report_parse_error(parser, identifier_token, tprint("SyntaxError: '%' cannot be used as a variable name in strict mode", identifier_token.text));
+            } else if is_reserved_word(identifier_token.text) {
+                report_parse_error(parser, identifier_token, tprint("SyntaxError: Reserved word '%' cannot be used as an identifier", identifier_token.text));
+            }
             identifier := create_identifier(identifier_token);
 
             declarator.identifier = xx identifier;
@@ -649,6 +697,13 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
             spread.argument = parse_primary(parser);
         } else {
             parameter_token := consume(parser, .IDENTIFIER);
+            if parser.is_strict && is_strict_future_reserved_word(parameter_token.text) {
+                report_parse_error(parser, parameter_token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name in strict mode", parameter_token.text));
+            } else if parser.is_strict && (parameter_token.text == "eval" || parameter_token.text == "arguments") {
+                report_parse_error(parser, parameter_token, tprint("SyntaxError: Parameter name '%' is not allowed in strict mode", parameter_token.text));
+            } else if is_reserved_word(parameter_token.text) {
+                report_parse_error(parser, parameter_token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", parameter_token.text));
+            }
             parameter := create_identifier(parameter_token);
             spread.argument = xx parameter;
         }
@@ -661,6 +716,13 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
         target = parse_primary(parser);
     } else {
         parameter_token := consume(parser, .IDENTIFIER);
+        if parser.is_strict && is_strict_future_reserved_word(parameter_token.text) {
+            report_parse_error(parser, parameter_token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name in strict mode", parameter_token.text));
+        } else if parser.is_strict && (parameter_token.text == "eval" || parameter_token.text == "arguments") {
+            report_parse_error(parser, parameter_token, tprint("SyntaxError: Parameter name '%' is not allowed in strict mode", parameter_token.text));
+        } else if is_reserved_word(parameter_token.text) {
+            report_parse_error(parser, parameter_token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", parameter_token.text));
+        }
         parameter := create_identifier(parameter_token);
         target = xx parameter;
     }
@@ -695,6 +757,13 @@ parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_
     }
 
     identifier_token := consume(parser, .IDENTIFIER);
+    if parser.is_strict && is_strict_future_reserved_word(identifier_token.text) {
+        report_parse_error(parser, identifier_token, tprint("SyntaxError: Reserved word '%' cannot be used as a function name in strict mode", identifier_token.text));
+    } else if parser.is_strict && (identifier_token.text == "eval" || identifier_token.text == "arguments") {
+        report_parse_error(parser, identifier_token, tprint("SyntaxError: '%' cannot be used as a function name in strict mode", identifier_token.text));
+    } else if is_reserved_word(identifier_token.text) {
+        report_parse_error(parser, identifier_token, tprint("SyntaxError: Reserved word '%' cannot be used as a function name", identifier_token.text));
+    }
     identifier := create_identifier(identifier_token);
 
     function_declaration.identifier = identifier;
@@ -855,6 +924,21 @@ is_reserved_word :: (name: string) -> bool {
     return false;
 }
 
+is_strict_future_reserved_word :: (name: string) -> bool {
+    if name == {
+        case "implements"; return true;
+        case "interface";  return true;
+        case "let";        return true;
+        case "package";    return true;
+        case "private";    return true;
+        case "protected";  return true;
+        case "public";     return true;
+        case "static";     return true;
+        case "yield";      return true;
+    }
+    return false;
+}
+
 validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node, is_async: bool = false, is_generator: bool = false) {
     for p: parameters {
         if !p continue;
@@ -950,6 +1034,12 @@ validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body
                     return;
                 }
 
+                if is_strict_future_reserved_word(param_name) {
+                    tok := Token.{ line = p.line, column = p.column, text = param_name };
+                    report_parse_error(parser, tok, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name in strict mode", param_name));
+                    return;
+                }
+
                 if table_contains(*seen_names, param_name) {
                     tok := Token.{ line = p.line, column = p.column, text = param_name };
                     report_parse_error(parser, tok, tprint("SyntaxError: Duplicate parameter name '%' not allowed in strict mode", param_name));
@@ -1018,6 +1108,13 @@ parse_assignment :: (parser: *Parser) -> *Ast_Node {
 
     if token.type == .OPERATOR && (token.text == "=" || token.text == "+=" || token.text == "-=" || token.text == "*=" || token.text == "/=" || token.text == "%=" || token.text == "**=" || token.text == "<<=" || token.text == ">>=" || token.text == ">>>=" || token.text == "&=" || token.text == "|=" || token.text == "^=" || token.text == "&&=" || token.text == "||=" || token.text == "??=") {
         advance(parser);
+
+        if parser.is_strict && left.kind == .IDENTIFIER {
+            id := cast(*Ast_Identifier) left;
+            if id.name == "eval" || id.name == "arguments" {
+                report_parse_error(parser, Token.{ line = id.line, column = id.column, text = id.name }, tprint("SyntaxError: Cannot assign to '%' in strict mode", id.name));
+            }
+        }
 
         node := New(Ast_Assignment_Expression);
 
@@ -1546,6 +1643,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
         advance(parser);
 
+        if parser.is_strict && is_strict_future_reserved_word(token.text) {
+            report_parse_error(parser, token, tprint("SyntaxError: Reserved word '%' cannot be used as an identifier in strict mode", token.text));
+        }
+
         node := New(Ast_Identifier);
 
         node.kind   = .IDENTIFIER;
@@ -1672,6 +1773,14 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
             while true {
                 if parser.has_error break;
                 skip_whitespace_and_comments(parser);
+
+                if check(parser, "]") break;
+
+                if check(parser, ",") {
+                    array_add(*node.elements, null);
+                    advance(parser);
+                    continue;
+                }
 
                 if check(parser, "...") {
                     advance(parser);
@@ -2143,6 +2252,7 @@ Parser :: struct {
     error_message: string;
 
     allow_in: bool = true;
+    is_strict: bool = false;
 }
 
 can_insert_semicolon :: (parser: *Parser) -> bool {
@@ -2599,6 +2709,10 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
             identifier := create_identifier(identifier_token);
 
             node.key = xx identifier;
+
+            if identifier.name == "prototype" && node.is_static {
+                report_parse_error(parser, identifier_token, "Classes may not have a static property named 'prototype'");
+            }
 
             if identifier.name == "constructor" && !node.is_static && node.method_kind == .METHOD {
                 node.method_kind = .CONSTRUCTOR;
@@ -3472,7 +3586,12 @@ parse_js_number_literal :: (text: string) -> float64 {
         return cast(float64) val;
     }
 
-    res, success, rem := string_to_float64(s);
-    if !success || trim_ecma_whitespace(rem).count > 0 return not_a_number_value;
+    strtod :: (nptr: *u8, endptr: **u8) -> float64 #c_call #foreign libc;
+
+    c_str := temp_c_string(s);
+    endptr: *u8;
+    res := strtod(c_str, *endptr);
+    rem := to_string(endptr);
+    if trim_ecma_whitespace(rem).count > 0 return not_a_number_value;
     return res;
 }

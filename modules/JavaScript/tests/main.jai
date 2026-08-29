@@ -411,3 +411,6 @@ has_error := false;
 #import,dir "../../Http_Server";
 
 Uniform :: #import,dir "../../Uniform";
+#if OS == .LINUX {
+    #import "Curl" () (LINUX_USE_SYSTEM_LIBRARY = true);
+}

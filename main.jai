@@ -101,3 +101,6 @@ EXIT_CODE_JS_ERROR           :: 3;
 #import "Command_Line";
 #import "File";
 #import "JavaScript";
+#if OS == .LINUX {
+    #import "Curl" () (LINUX_USE_SYSTEM_LIBRARY = true);
+}

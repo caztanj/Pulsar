@@ -165,20 +165,27 @@ object_set_prototype :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 }
 
 object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if arguments.count == 0 return .{ type = .ARRAY, object = allocate_object(vm) };
-
-    argument := arguments[0];
-
-    if argument.type != .OBJECT && argument.type != .ARRAY return .{ type = .ARRAY, object = allocate_object(vm) };
-
-    object := argument.object;
-
     result := allocate_object(vm);
     result.kind      = .ARRAY;
     result.prototype = vm.array_prototype;
 
+    if arguments.count == 0 return .{ type = .ARRAY, object = result };
+
+    argument := arguments[0];
+
+    if argument.type != .OBJECT && argument.type != .ARRAY && argument.type != .FUNCTION && argument.type != .NATIVE_FUNCTION && argument.type != .GENERATOR {
+        return .{ type = .ARRAY, object = result };
+    }
+
+    object := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
+    if !object return .{ type = .ARRAY, object = result };
+
     for object.elements {
-        if it.type == .UNDEFINED continue;
+        if it.type == .UNDEFINED || it.type == .EMPTY continue;
+        if object.shape && object.shape.has_attributes {
+            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+        }
         value := Value.{
             type = .STRING,
             s    = tprint("%", it_index),
@@ -214,20 +221,27 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 }
 
 object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if arguments.count == 0 return .{ type = .ARRAY, object = allocate_object(vm) };
-
-    argument := arguments[0];
-
-    if argument.type != .OBJECT && argument.type != .ARRAY return .{ type = .ARRAY, object = allocate_object(vm) };
-
-    object := argument.object;
-
     result := allocate_object(vm);
     result.kind      = .ARRAY;
     result.prototype = vm.array_prototype;
 
+    if arguments.count == 0 return .{ type = .ARRAY, object = result };
+
+    argument := arguments[0];
+
+    if argument.type != .OBJECT && argument.type != .ARRAY && argument.type != .FUNCTION && argument.type != .NATIVE_FUNCTION && argument.type != .GENERATOR {
+        return .{ type = .ARRAY, object = result };
+    }
+
+    object := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
+    if !object return .{ type = .ARRAY, object = result };
+
     for object.elements {
-        if it.type == .EMPTY continue;
+        if it.type == .UNDEFINED || it.type == .EMPTY continue;
+        if object.shape && object.shape.has_attributes {
+            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+        }
         array_add(*result.elements, it);
     }
 
@@ -253,20 +267,27 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
 }
 
 object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if arguments.count == 0 return .{ type = .ARRAY, object = allocate_object(vm) };
-
-    argument := arguments[0];
-
-    if argument.type != .OBJECT && argument.type != .ARRAY return .{ type = .ARRAY, object = allocate_object(vm) };
-
-    object := argument.object;
-
     result := allocate_object(vm);
     result.kind      = .ARRAY;
     result.prototype = vm.array_prototype;
 
+    if arguments.count == 0 return .{ type = .ARRAY, object = result };
+
+    argument := arguments[0];
+
+    if argument.type != .OBJECT && argument.type != .ARRAY && argument.type != .FUNCTION && argument.type != .NATIVE_FUNCTION && argument.type != .GENERATOR {
+        return .{ type = .ARRAY, object = result };
+    }
+
+    object := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
+    if !object return .{ type = .ARRAY, object = result };
+
     for object.elements {
-        if it.type == .UNDEFINED continue;
+        if it.type == .UNDEFINED || it.type == .EMPTY continue;
+        if object.shape && object.shape.has_attributes {
+            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+        }
 
         entry := allocate_object(vm);
         entry.kind      = .ARRAY;
