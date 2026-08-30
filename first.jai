@@ -15,7 +15,7 @@ build :: () {
     test262      := array_find(arguments, "test262");
     test262_full := array_find(arguments, "test262-full");
     release      := array_find(arguments, "release");
-    debug_memory := array_find(arguments, "debug_memory");
+    debug_memory := array_find(arguments, "debug-memory");
 
     if      test                    options.output_executable_name = "pulsar_tests";
     else if test262 || test262_full options.output_executable_name = "pulsar_test262";
