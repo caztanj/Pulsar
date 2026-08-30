@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_string :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "String", string_constructor, *vm.string_prototype, length = 1.0);
     if !object return;
@@ -31,6 +33,8 @@ init_vm_string :: (vm: *Vm) {
     add_static_method(vm, object, "fromCharCode",  string_from_char_code);
     add_static_method(vm, object, "fromCodePoint", string_from_code_point);
 }
+
+#scope_file
 
 string_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     string_value := "";
@@ -149,13 +153,13 @@ string_repeat :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
     count := 0;
 
     if arguments.count > 0 {
-        count_f := value_to_number(arguments[0]);
-        if isinf(count_f) || count_f < 0 {
+        count_float := value_to_number(arguments[0]);
+        if isinf(count_float) || count_float < 0 {
             throw_exception(vm, "RangeError: Invalid count value");
             return .{};
         }
-        if isnan(count_f) then count_f = 0;
-        count = cast(int) count_f;
+        if isnan(count_float) then count_float = 0;
+        count = cast(int) count_float;
     }
 
     if count == 0 || this.s.count == 0 {
@@ -274,27 +278,27 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if arguments.count < 2 return this;
 
     if arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
-        regexp_obj := arguments[0].object;
-        flags_value := get_property_or_undefined(vm, regexp_obj, "flags");
+        regexp_object := arguments[0].object;
+        flags_value := get_property_or_undefined(vm, regexp_object, "flags");
         flags := ifx flags_value.type == .STRING then flags_value.s else "";
         is_global := contains(flags, "g");
 
-        is_fn_replace := false;
-        replace_val_str := "";
+        is_function_replace := false;
+        replace_value_string := "";
         if arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION {
-            is_fn_replace = true;
+            is_function_replace = true;
         } else {
-            replace_val_str = value_to_string(vm, arguments[1]);
+            replace_value_string = value_to_string(vm, arguments[1]);
         }
 
         builder: String_Builder;
         builder.allocator = temp;
 
-        last_pos := 0;
+        last_position := 0;
         last_index := 0;
 
         while last_index <= this.s.count {
-            matched, captures := Uniform.match(this.s, regexp_obj.regexp, .UNANCHORED, last_index);
+            matched, captures := Uniform.match(this.s, regexp_object.regexp, .UNANCHORED, last_index);
             defer array_free(captures);
 
             if !matched break;
@@ -304,40 +308,40 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
                 match_index = cast(int)(captures[0].data - this.s.data);
             }
 
-            match_len := ifx captures.count > 0 then captures[0].count else 0;
+            match_length := ifx captures.count > 0 then captures[0].count else 0;
 
-            append(*builder, slice(this.s, last_pos, match_index - last_pos));
+            append(*builder, slice(this.s, last_position, match_index - last_position));
 
-            if is_fn_replace {
-                fn_args: [..] Value;
-                fn_args.allocator = temp;
-                for cap: captures {
-                    array_add(*fn_args, Value.{ type = .STRING, s = cap });
+            if is_function_replace {
+                function_arguments: [..] Value;
+                function_arguments.allocator = temp;
+                for captured_string: captures {
+                    array_add(*function_arguments, Value.{ type = .STRING, s = captured_string });
                 }
-                array_add(*fn_args, Value.{ type = .NUMBER, number = cast(float64) match_index });
-                array_add(*fn_args, this);
-                fn_res := call_value(vm, .{}, arguments[1], fn_args);
+                array_add(*function_arguments, Value.{ type = .NUMBER, number = cast(float64) match_index });
+                array_add(*function_arguments, this);
+                function_result := call_value(vm, .{}, arguments[1], function_arguments);
                 if vm.has_exception return .{};
-                append(*builder, value_to_string(vm, fn_res));
+                append(*builder, value_to_string(vm, function_result));
             } else {
-                append(*builder, replace_val_str);
+                append(*builder, replace_value_string);
             }
 
-            last_pos = match_index + match_len;
+            last_position = match_index + match_length;
 
             if !is_global break;
 
-            if match_len == 0 {
+            if match_length == 0 {
                 if match_index >= this.s.count break;
                 append(*builder, slice(this.s, match_index, 1));
-                last_pos = match_index + 1;
-                last_index = last_pos;
+                last_position = match_index + 1;
+                last_index = last_position;
             } else {
-                last_index = match_index + match_len;
+                last_index = match_index + match_length;
             }
         }
 
-        append(*builder, slice(this.s, last_pos, this.s.count - last_pos));
+        append(*builder, slice(this.s, last_position, this.s.count - last_position));
 
         result := allocate_string_from_builder(vm, *builder);
         return .{ type = .STRING, s = result };
@@ -484,24 +488,24 @@ string_concat :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
         throw_exception(vm, "TypeError: String.prototype.concat called on null or undefined");
         return .{};
     }
-    this_str := abstract_to_string(vm, this);
+    this_string := abstract_to_string(vm, this);
     if vm.has_exception return .{};
 
     builder: String_Builder;
-    append(*builder, this_str);
+    append(*builder, this_string);
 
-    for arg: arguments {
-        arg_str := abstract_to_string(vm, arg);
+    for argument: arguments {
+        argument_string := abstract_to_string(vm, argument);
         if vm.has_exception {
             free_buffers(*builder);
             return .{};
         }
-        append(*builder, arg_str);
+        append(*builder, argument_string);
     }
 
-    res := allocate_string_from_builder(vm, *builder);
+    result_string := allocate_string_from_builder(vm, *builder);
     free_buffers(*builder);
-    return .{ type = .STRING, s = res };
+    return .{ type = .STRING, s = result_string };
 }
 
 string_char_code_at :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -516,41 +520,41 @@ string_from_char_code :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
     if arguments.count == 0 return .{ type = .STRING, s = "" };
 
     if arguments.count <= 4 {
-        stack_buf: [16] u8;
-        buf_len: s64 = 0;
-        for arg: arguments {
-            num: float64 = ---;
-            if arg.type == .NUMBER num = arg.number;
-            else num = value_to_number(arg);
+        stack_buffer: [16] u8;
+        buffer_length: s64 = 0;
+        for argument: arguments {
+            number_value: float64 = ---;
+            if argument.type == .NUMBER number_value = argument.number;
+            else number_value = value_to_number(argument);
 
-            if isnan(num) || isinf(num) then num = 0;
-            code_unit := cast(u16) ((cast(s64) num) & 0xFFFF);
+            if isnan(number_value) || isinf(number_value) then number_value = 0;
+            code_unit := cast(u16) ((cast(s64) number_value) & 0xFFFF);
             if code_unit < 0x80 {
-                stack_buf[buf_len] = cast(u8) code_unit;
-                buf_len += 1;
+                stack_buffer[buffer_length] = cast(u8) code_unit;
+                buffer_length += 1;
             } else if code_unit < 0x800 {
-                stack_buf[buf_len]     = cast(u8) (0xC0 | (code_unit >> 6));
-                stack_buf[buf_len + 1] = cast(u8) (0x80 | (code_unit & 0x3F));
-                buf_len += 2;
+                stack_buffer[buffer_length]     = cast(u8) (0xC0 | (code_unit >> 6));
+                stack_buffer[buffer_length + 1] = cast(u8) (0x80 | (code_unit & 0x3F));
+                buffer_length += 2;
             } else {
-                stack_buf[buf_len]     = cast(u8) (0xE0 | (code_unit >> 12));
-                stack_buf[buf_len + 1] = cast(u8) (0x80 | ((code_unit >> 6) & 0x3F));
-                stack_buf[buf_len + 2] = cast(u8) (0x80 | (code_unit & 0x3F));
-                buf_len += 3;
+                stack_buffer[buffer_length]     = cast(u8) (0xE0 | (code_unit >> 12));
+                stack_buffer[buffer_length + 1] = cast(u8) (0x80 | ((code_unit >> 6) & 0x3F));
+                stack_buffer[buffer_length + 2] = cast(u8) (0x80 | (code_unit & 0x3F));
+                buffer_length += 3;
             }
         }
-        res := allocate_string(vm, string.{buf_len, stack_buf.data});
-        return .{ type = .STRING, s = res };
+        result_string := allocate_string(vm, string.{buffer_length, stack_buffer.data});
+        return .{ type = .STRING, s = result_string };
     }
 
     builder: String_Builder;
-    for arg: arguments {
-        num: float64 = ---;
-        if arg.type == .NUMBER num = arg.number;
-        else num = value_to_number(arg);
+    for argument: arguments {
+        number_value: float64 = ---;
+        if argument.type == .NUMBER number_value = argument.number;
+        else number_value = value_to_number(argument);
 
-        if isnan(num) || isinf(num) then num = 0;
-        code_unit := cast(u16) ((cast(s64) num) & 0xFFFF);
+        if isnan(number_value) || isinf(number_value) then number_value = 0;
+        code_unit := cast(u16) ((cast(s64) number_value) & 0xFFFF);
         if code_unit < 0x80 {
             append(*builder, cast(u8) code_unit);
         } else if code_unit < 0x800 {
@@ -562,38 +566,38 @@ string_from_char_code :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
             append(*builder, cast(u8) (0x80 | (code_unit & 0x3F)));
         }
     }
-    res := allocate_string_from_builder(vm, *builder);
+    result_string := allocate_string_from_builder(vm, *builder);
     free_buffers(*builder);
-    return .{ type = .STRING, s = res };
+    return .{ type = .STRING, s = result_string };
 }
 
 string_from_code_point :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     builder: String_Builder;
-    for arg: arguments {
-        num := value_to_number(arg);
-        if isnan(num) || isinf(num) || num < 0 || num > 0x10FFFF || (num != floor(num)) {
+    for argument: arguments {
+        number_value := value_to_number(argument);
+        if isnan(number_value) || isinf(number_value) || number_value < 0 || number_value > 0x10FFFF || (number_value != floor(number_value)) {
             throw_exception(vm, "RangeError: Invalid code point");
             free_buffers(*builder);
             return .{};
         }
-        cp := cast(u32) num;
-        if cp < 0x80 {
-            append(*builder, cast(u8) cp);
-        } else if cp < 0x800 {
-            append(*builder, cast(u8) (0xC0 | (cp >> 6)));
-            append(*builder, cast(u8) (0x80 | (cp & 0x3F)));
-        } else if cp < 0x10000 {
-            append(*builder, cast(u8) (0xE0 | (cp >> 12)));
-            append(*builder, cast(u8) (0x80 | ((cp >> 6) & 0x3F)));
-            append(*builder, cast(u8) (0x80 | (cp & 0x3F)));
-        } else if cp <= 0x10FFFF {
-            append(*builder, cast(u8) (0xF0 | (cp >> 18)));
-            append(*builder, cast(u8) (0x80 | ((cp >> 12) & 0x3F)));
-            append(*builder, cast(u8) (0x80 | ((cp >> 6) & 0x3F)));
-            append(*builder, cast(u8) (0x80 | (cp & 0x3F)));
+        code_point := cast(u32) number_value;
+        if code_point < 0x80 {
+            append(*builder, cast(u8) code_point);
+        } else if code_point < 0x800 {
+            append(*builder, cast(u8) (0xC0 | (code_point >> 6)));
+            append(*builder, cast(u8) (0x80 | (code_point & 0x3F)));
+        } else if code_point < 0x10000 {
+            append(*builder, cast(u8) (0xE0 | (code_point >> 12)));
+            append(*builder, cast(u8) (0x80 | ((code_point >> 6) & 0x3F)));
+            append(*builder, cast(u8) (0x80 | (code_point & 0x3F)));
+        } else if code_point <= 0x10FFFF {
+            append(*builder, cast(u8) (0xF0 | (code_point >> 18)));
+            append(*builder, cast(u8) (0x80 | ((code_point >> 12) & 0x3F)));
+            append(*builder, cast(u8) (0x80 | ((code_point >> 6) & 0x3F)));
+            append(*builder, cast(u8) (0x80 | (code_point & 0x3F)));
         }
     }
-    res := allocate_string_from_builder(vm, *builder);
+    result_string := allocate_string_from_builder(vm, *builder);
     free_buffers(*builder);
-    return .{ type = .STRING, s = res };
+    return .{ type = .STRING, s = result_string };
 }

@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_weak_ref :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "WeakRef", weak_ref_constructor, *vm.weak_ref_prototype, length = 1.0);
     if !object return;
@@ -13,6 +15,8 @@ init_vm_weak_ref :: (vm: *Vm) {
     }
 }
 
+#scope_file
+
 weak_ref_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
         throw_exception(vm, "TypeError: Constructor WeakRef requires 'new'");
@@ -24,12 +28,12 @@ weak_ref_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.weak_ref_prototype);
+    ok, prototype := get_prototype_from_constructor(vm, this, vm.weak_ref_prototype);
     if !ok return .{};
 
     object := allocate_object(vm);
     object.kind = .WEAK_REF;
-    object.prototype = proto;
+    object.prototype = prototype;
 
     return .{ type = .OBJECT, object = object };
 }

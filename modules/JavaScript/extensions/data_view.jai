@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_data_view :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "DataView", data_view_constructor, *vm.data_view_prototype, length = 1.0);
     if !object return;
@@ -7,6 +9,8 @@ init_vm_data_view :: (vm: *Vm) {
     add_instance_method(vm, prototype, "byteOffset__getter__", data_view_byte_offset_getter);
     add_instance_method(vm, prototype, "getUint8",             data_view_get_uint8);
 }
+
+#scope_file
 
 abstract_to_index :: (vm: *Vm, value: Value, error_message: string) -> int, error: bool {
     if value.type == .UNDEFINED return 0, false;

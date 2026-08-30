@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_number :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Number", number_constructor, *vm.number_prototype, length = 1.0);
     if object {
@@ -35,33 +37,35 @@ init_vm_number :: (vm: *Vm) {
         vm.current_realm.globals[nan_index].number = not_a_number_value;
     }
 
-    parse_int_val: Value;
-    parse_float_val: Value;
+    parse_int_value: Value;
+    parse_float_value: Value;
 
     add_global_object(vm, "parseInt",   number_parse_int,   length = 2.0, has_prototype = false);
-    found_pi, pi_idx := get_global_index(vm, "parseInt");
-    if found_pi parse_int_val = vm.current_realm.globals[pi_idx];
+    found_parse_int, parse_int_index := get_global_index(vm, "parseInt");
+    if found_parse_int parse_int_value = vm.current_realm.globals[parse_int_index];
 
     add_global_object(vm, "parseFloat", number_parse_float, length = 1.0, has_prototype = false);
-    found_pf, pf_idx := get_global_index(vm, "parseFloat");
-    if found_pf parse_float_val = vm.current_realm.globals[pf_idx];
+    found_parse_float, parse_float_index := get_global_index(vm, "parseFloat");
+    if found_parse_float parse_float_value = vm.current_realm.globals[parse_float_index];
 
     add_global_object(vm, "isNaN",      global_is_nan,       length = 1.0, has_prototype = false);
     add_global_object(vm, "isFinite",   global_is_finite,    length = 1.0, has_prototype = false);
 
     if object {
-        add_static_property(vm, object, "parseInt",   parse_int_val,   writable = true, enumerable = false, configurable = true);
-        add_static_property(vm, object, "parseFloat", parse_float_val, writable = true, enumerable = false, configurable = true);
+        add_static_property(vm, object, "parseInt",   parse_int_value,   writable = true, enumerable = false, configurable = true);
+        add_static_property(vm, object, "parseFloat", parse_float_value, writable = true, enumerable = false, configurable = true);
     }
 }
+
+#scope_file
 
 global_is_finite :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
 
-    num := abstract_to_number(vm, arguments[0]);
+    number_value := abstract_to_number(vm, arguments[0]);
     if vm.has_exception return .{};
 
-    is_finite := num != positive_infinity_value && num != negative_infinity_value && num == num;
+    is_finite := number_value != positive_infinity_value && number_value != negative_infinity_value && number_value == number_value;
 
     return .{ type = .BOOLEAN, boolean = is_finite };
 }
@@ -69,11 +73,11 @@ global_is_finite :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 global_is_nan :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = true };
 
-    num := abstract_to_number(vm, arguments[0]);
+    number_value := abstract_to_number(vm, arguments[0]);
     if vm.has_exception return .{};
 
-    u := (cast(*u64) *num).*;
-    is_nan_value := (u & 0x7FF0000000000000) == 0x7FF0000000000000 && (u & 0x000FFFFFFFFFFFFF) != 0;
+    bit_representation := (cast(*u64) *number_value).*;
+    is_nan_value := (bit_representation & 0x7FF0000000000000) == 0x7FF0000000000000 && (bit_representation & 0x000FFFFFFFFFFFFF) != 0;
 
     return .{ type = .BOOLEAN, boolean = is_nan_value };
 }
@@ -82,27 +86,27 @@ number_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     number_value: float64 = 0.0;
 
     if arguments.count > 0 {
-        arg := arguments[0];
-        prim := to_primitive(vm, arg, .NUMBER);
+        argument := arguments[0];
+        primitive_value := to_primitive(vm, argument, .NUMBER);
         if vm.has_exception return .{};
 
-        if prim.type == .BIGINT {
-            number_value = cast(float64) prim.bigint_val;
+        if primitive_value.type == .BIGINT {
+            number_value = cast(float64) primitive_value.bigint_val;
         } else {
-            number_value = abstract_to_number(vm, prim);
+            number_value = abstract_to_number(vm, primitive_value);
             if vm.has_exception return .{};
         }
     }
 
     if is_new {
-        ok, proto := get_prototype_from_constructor(vm, this, vm.number_prototype, "Number");
+        ok, prototype := get_prototype_from_constructor(vm, this, vm.number_prototype, "Number");
         if !ok return .{};
 
         number_object := allocate_object(vm);
 
         number_object.kind            = .NUMBER_WRAPPER;
         number_object.primitive_value = .{ type = .NUMBER, number = number_value };
-        number_object.prototype       = proto;
+        number_object.prototype       = prototype;
 
         return .{ type = .OBJECT, object = number_object };
     }
@@ -147,9 +151,9 @@ number_is_nan_static :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
     if value.type != .NUMBER return .{ type = .BOOLEAN, boolean = false };
 
-    u := (cast(*u64) *value.number).*;
+    bit_representation := (cast(*u64) *value.number).*;
 
-    is_nan_value := (u & 0x7FF0000000000000) == 0x7FF0000000000000 && (u & 0x000FFFFFFFFFFFFF) != 0;
+    is_nan_value := (bit_representation & 0x7FF0000000000000) == 0x7FF0000000000000 && (bit_representation & 0x000FFFFFFFFFFFFF) != 0;
 
     return .{ type = .BOOLEAN, boolean = is_nan_value };
 }
@@ -205,14 +209,14 @@ javascript_parse_float :: (input_string: string) -> float64 {
         return not_a_number_value;
     }
 
-    val, success, _ := string_to_float64(rest);
+    parsed_value, success, _ := string_to_float64(rest);
     if !success return not_a_number_value;
 
-    if val == 0.0 {
+    if parsed_value == 0.0 {
         return ifx sign < 0 then -0.0 else 0.0;
     }
 
-    return sign * val;
+    return sign * parsed_value;
 }
 
 number_parse_float :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -347,8 +351,8 @@ number_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         result_string = sprint("%", formatInt(cast(s64) number_value, base = cast(u32) radix),, temp);
     }
 
-    alloc_str := allocate_string(vm, result_string);
-    return .{ type = .STRING, s = alloc_str };
+    allocated_string := allocate_string(vm, result_string);
+    return .{ type = .STRING, s = allocated_string };
 }
 
 number_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

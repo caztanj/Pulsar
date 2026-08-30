@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_typed_arrays :: (vm: *Vm) {
     init_typed_array(vm, "Uint8Array",        .UINT8_ARRAY,         *vm.uint8_array_prototype,         typed_array_constructor_uint8);
     init_typed_array(vm, "Int8Array",         .INT8_ARRAY,          *vm.int8_array_prototype,          typed_array_constructor_int8);
@@ -11,6 +13,8 @@ init_vm_typed_arrays :: (vm: *Vm) {
     init_typed_array(vm, "BigInt64Array",     .BIGINT64_ARRAY,      *vm.bigint64_array_prototype,      typed_array_constructor_bigint64);
     init_typed_array(vm, "BigUint64Array",    .BIGUINT64_ARRAY,     *vm.biguint64_array_prototype,     typed_array_constructor_biguint64);
 }
+
+#scope_file
 
 init_typed_array :: (vm: *Vm, name: string, kind: Gc_Object_Kind, prototype_pointer: **Gc_Object, constructor: Native_Function) {
     object, prototype := add_global_object(vm, name, constructor, prototype_pointer, length = 3.0);
@@ -81,22 +85,22 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
     length := 0;
 
     if arguments.count > 0 {
-        arg := arguments[0];
-        if arg.type == .NUMBER {
-            length_f := arg.number;
-            if isnan(length_f) {
+        first_argument := arguments[0];
+        if first_argument.type == .NUMBER {
+            length_float := first_argument.number;
+            if isnan(length_float) {
                 length = 0;
-            } else if length_f < 0 || length_f > 104857600 {
+            } else if length_float < 0 || length_float > 104857600 {
                 throw_exception(vm, "RangeError: Invalid typed array length");
                 return .{};
             } else {
-                length = cast(int) length_f;
+                length = cast(int) length_float;
             }
             buffer := cast(*u8) alloc(length * element_size);
             memset(buffer, 0, length * element_size);
             object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
-        } else if arg.type == .OBJECT && arg.object != null && (arg.object.kind == .ARRAY_BUFFER || arg.object.kind == .SHARED_ARRAY_BUFFER) {
-            ab := arg.object;
+        } else if first_argument.type == .OBJECT && first_argument.object != null && (first_argument.object.kind == .ARRAY_BUFFER || first_argument.object.kind == .SHARED_ARRAY_BUFFER) {
+            array_buffer := first_argument.object;
             byte_offset := 0;
             if arguments.count > 1 && arguments[1].type == .NUMBER {
                 byte_offset = cast(int) arguments[1].number;
@@ -109,7 +113,7 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
                 explicit_length = cast(int) value_to_number(arguments[2]);
                 if explicit_length < 0 explicit_length = 0;
             }
-            object.viewed_array_buffer = ab;
+            object.viewed_array_buffer = array_buffer;
             object.viewed_byte_offset = byte_offset;
             if has_explicit_length {
                 object.viewed_fixed_length = explicit_length;
@@ -117,31 +121,31 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
                 object.viewed_fixed_length = -1;
             }
             object.primitive_value = .{ type = .STRING, s = string.{ 0, null } };
-        } else if arg.type == .ARRAY || (arg.type == .OBJECT && (arg.object.kind == .ARRAY || is_typed_array(arg.object.kind))) {
-            if is_typed_array(arg.object.kind) {
-                length = get_typed_array_length(arg.object);
+        } else if first_argument.type == .ARRAY || (first_argument.type == .OBJECT && (first_argument.object.kind == .ARRAY || is_typed_array(first_argument.object.kind))) {
+            if is_typed_array(first_argument.object.kind) {
+                length = get_typed_array_length(first_argument.object);
                 buffer := cast(*u8) alloc(length * element_size);
                 object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
-                for i: 0..length-1 {
-                    set_typed_array_element(object, i, get_typed_array_element(arg.object, i));
+                for element_index: 0..length-1 {
+                    set_typed_array_element(object, element_index, get_typed_array_element(first_argument.object, element_index));
                 }
             } else {
-                length = arg.object.elements.count;
+                length = first_argument.object.elements.count;
                 buffer := cast(*u8) alloc(length * element_size);
                 object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
                 if kind == .BIGINT64_ARRAY {
-                    for i: 0..length-1 {
-                        elem := arg.object.elements[i];
-                        (cast(*s64) buffer)[i] = ifx elem.type == .BIGINT then elem.bigint_val else cast(s64) value_to_number(elem);
+                    for element_index: 0..length-1 {
+                        element_value := first_argument.object.elements[element_index];
+                        (cast(*s64) buffer)[element_index] = ifx element_value.type == .BIGINT then element_value.bigint_val else cast(s64) value_to_number(element_value);
                     }
                 } else if kind == .BIGUINT64_ARRAY {
-                    for i: 0..length-1 {
-                        elem := arg.object.elements[i];
-                        (cast(*u64) buffer)[i] = ifx elem.type == .BIGINT then cast,no_check(u64) elem.bigint_val else cast,no_check(u64) cast,no_check(s64) value_to_number(elem);
+                    for element_index: 0..length-1 {
+                        element_value := first_argument.object.elements[element_index];
+                        (cast(*u64) buffer)[element_index] = ifx element_value.type == .BIGINT then cast,no_check(u64) element_value.bigint_val else cast,no_check(u64) cast,no_check(s64) value_to_number(element_value);
                     }
                 } else {
-                    for i: 0..length-1 {
-                        set_typed_array_element(object, i, value_to_number(arg.object.elements[i]));
+                    for element_index: 0..length-1 {
+                        set_typed_array_element(object, element_index, value_to_number(first_argument.object.elements[element_index]));
                     }
                 }
             }
@@ -161,33 +165,33 @@ typed_array_set :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
         offset := 0;
 
         if arguments.count > 1 && arguments[1].type == .NUMBER {
-            offset_f := arguments[1].number;
-            if isnan(offset_f) {
+            offset_float := arguments[1].number;
+            if isnan(offset_float) {
                 offset = 0;
-            } else if offset_f < 0 || offset_f > 104857600 {
+            } else if offset_float < 0 || offset_float > 104857600 {
                 throw_exception(vm, "RangeError: Invalid typed array offset");
                 return .{};
             } else {
-                offset = cast(int) offset_f;
+                offset = cast(int) offset_float;
             }
         }
 
         if offset < 0 return .{};
 
-        dst_len := get_typed_array_length(this.object);
+        destination_length := get_typed_array_length(this.object);
 
         if source.type == .ARRAY || (source.type == .OBJECT && (source.object.kind == .ARRAY || is_typed_array(source.object.kind))) {
             if is_typed_array(source.object.kind) {
-                copy_len := get_typed_array_length(source.object);
-                if offset + copy_len > dst_len copy_len = dst_len - offset;
-                for i: 0..copy_len-1 {
-                    set_typed_array_element(this.object, offset + i, get_typed_array_element(source.object, i));
+                copy_length := get_typed_array_length(source.object);
+                if offset + copy_length > destination_length copy_length = destination_length - offset;
+                for element_index: 0..copy_length-1 {
+                    set_typed_array_element(this.object, offset + element_index, get_typed_array_element(source.object, element_index));
                 }
             } else {
-                copy_len := source.object.elements.count;
-                if offset + copy_len > dst_len copy_len = dst_len - offset;
-                for i: 0..copy_len-1 {
-                    set_typed_array_element(this.object, offset + i, value_to_number(source.object.elements[i]));
+                copy_length := source.object.elements.count;
+                if offset + copy_length > destination_length copy_length = destination_length - offset;
+                for element_index: 0..copy_length-1 {
+                    set_typed_array_element(this.object, offset + element_index, value_to_number(source.object.elements[element_index]));
                 }
             }
         }
@@ -197,57 +201,57 @@ typed_array_set :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
 
 typed_array_subarray :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type == .OBJECT && is_typed_array(this.object.kind) && this.object {
-        src_obj := this.object;
+        source_object := this.object;
 
-        total_length := get_typed_array_length(src_obj);
+        total_length := get_typed_array_length(source_object);
         start := 0;
         end   := total_length;
 
         if arguments.count > 0 {
-            begin_arg := arguments[0];
-            begin_num: float64;
+            begin_argument := arguments[0];
+            begin_number: float64;
 
-            if begin_arg.type == .NUMBER {
-                begin_num = begin_arg.number;
-            } else if begin_arg.type == .UNDEFINED {
-                begin_num = 0;
+            if begin_argument.type == .NUMBER {
+                begin_number = begin_argument.number;
+            } else if begin_argument.type == .UNDEFINED {
+                begin_number = 0;
             } else {
-                begin_num = abstract_to_number(vm, begin_arg);
+                begin_number = abstract_to_number(vm, begin_argument);
                 if vm.has_exception return .{};
 
-                if is_detached_buffer(src_obj) {
+                if is_detached_buffer(source_object) {
                     throw_exception(vm, "TypeError: ArrayBuffer was detached during argument evaluation");
                     return .{};
                 }
             }
 
-            if !isnan(begin_num) {
-                start = cast(int) begin_num;
+            if !isnan(begin_number) {
+                start = cast(int) begin_number;
                 if start < 0 start = max(0, total_length + start);
                 if start > total_length start = total_length;
             }
         }
 
         if arguments.count > 1 {
-            end_arg := arguments[1];
-            end_num: float64;
+            end_argument := arguments[1];
+            end_number: float64;
 
-            if end_arg.type == .NUMBER {
-                end_num = end_arg.number;
-            } else if end_arg.type == .UNDEFINED {
-                end_num = cast(float64) total_length;
+            if end_argument.type == .NUMBER {
+                end_number = end_argument.number;
+            } else if end_argument.type == .UNDEFINED {
+                end_number = cast(float64) total_length;
             } else {
-                end_num = abstract_to_number(vm, end_arg);
+                end_number = abstract_to_number(vm, end_argument);
                 if vm.has_exception return .{};
 
-                if is_detached_buffer(src_obj) {
+                if is_detached_buffer(source_object) {
                     throw_exception(vm, "TypeError: ArrayBuffer was detached during argument evaluation");
                     return .{};
                 }
             }
 
-            if !isnan(end_num) {
-                end = cast(int) end_num;
+            if !isnan(end_number) {
+                end = cast(int) end_number;
                 if end < 0 end = max(0, total_length + end);
                 if end > total_length end = total_length;
             } else {
@@ -259,17 +263,17 @@ typed_array_subarray :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
         length := end - start;
 
-        byte_count := src_obj.primitive_value.s.count;
+        byte_count := source_object.primitive_value.s.count;
         element_size := 1;
         if total_length > 0 element_size = byte_count / total_length;
 
         object := allocate_object(vm);
-        object.kind = src_obj.kind;
-        object.prototype = src_obj.prototype;
+        object.kind = source_object.kind;
+        object.prototype = source_object.prototype;
 
         buffer := cast(*u8) alloc(length * element_size);
-        if length > 0 && src_obj.primitive_value.s.data != null {
-            memcpy(buffer, src_obj.primitive_value.s.data + start * element_size, length * element_size);
+        if length > 0 && source_object.primitive_value.s.data != null {
+            memcpy(buffer, source_object.primitive_value.s.data + start * element_size, length * element_size);
         }
 
         object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
@@ -304,8 +308,8 @@ typed_array_fill :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         if start > end start = end;
         length := end - start;
 
-        for i: start..end-1 {
-            set_typed_array_element(this.object, i, value);
+        for element_index: start..end-1 {
+            set_typed_array_element(this.object, element_index, value);
         }
 
         return this;
@@ -321,10 +325,10 @@ typed_array_join :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         builder: String_Builder;
         builder.allocator = temp;
 
-        len := get_typed_array_length(this.object);
-        for i: 0..len-1 {
-            if i > 0 append(*builder, separator);
-            append(*builder, tprint("%", get_typed_array_element(this.object, i)));
+        length := get_typed_array_length(this.object);
+        for element_index: 0..length-1 {
+            if element_index > 0 append(*builder, separator);
+            append(*builder, tprint("%", get_typed_array_element(this.object, element_index)));
         }
 
         return .{ type = .STRING, s = builder_to_string(*builder,, allocator = temp) };
@@ -335,35 +339,35 @@ typed_array_join :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
 typed_array_index_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type == .OBJECT && is_typed_array(this.object.kind) && this.object && arguments.count > 0 {
         search_element := value_to_number(arguments[0]);
-        len := get_typed_array_length(this.object);
+        length := get_typed_array_length(this.object);
 
         start := 0;
         if arguments.count > 1 && arguments[1].type == .NUMBER {
             start = cast(int) arguments[1].number;
-            if start < 0 start = max(0, len + start);
-            if start > len start = len;
+            if start < 0 start = max(0, length + start);
+            if start > length start = length;
         }
 
-        for i: start..len-1 {
-            if get_typed_array_element(this.object, i) == search_element return .{ type = .NUMBER, number = cast(float64) i };
+        for element_index: start..length-1 {
+            if get_typed_array_element(this.object, element_index) == search_element return .{ type = .NUMBER, number = cast(float64) element_index };
         }
     }
     return .{ type = .NUMBER, number = -1.0 };
 }
 
 typed_array_includes :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    index_val := typed_array_index_of(vm, this, arguments, is_new);
-    if index_val.number >= 0 return .{ type = .BOOLEAN, boolean = true };
+    index_value := typed_array_index_of(vm, this, arguments, is_new);
+    if index_value.number >= 0 return .{ type = .BOOLEAN, boolean = true };
     return .{ type = .BOOLEAN, boolean = false };
 }
 
 typed_array_reverse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type == .OBJECT && is_typed_array(this.object.kind) && this.object {
-        len := get_typed_array_length(this.object);
-        for i: 0..(len / 2)-1 {
-            temp := get_typed_array_element(this.object, i);
-            set_typed_array_element(this.object, i, get_typed_array_element(this.object, len - 1 - i));
-            set_typed_array_element(this.object, len - 1 - i, temp);
+        length := get_typed_array_length(this.object);
+        for element_index: 0..(length / 2)-1 {
+            temporary_value := get_typed_array_element(this.object, element_index);
+            set_typed_array_element(this.object, element_index, get_typed_array_element(this.object, length - 1 - element_index));
+            set_typed_array_element(this.object, length - 1 - element_index, temporary_value);
         }
         return this;
     }
@@ -381,17 +385,17 @@ typed_array_map :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
         buffer := cast(*u8) alloc(length * element_size);
         object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
 
-        func := arguments[0];
-        args: [3] Value;
-        args[2] = this;
+        callback := arguments[0];
+        call_arguments: [3] Value;
+        call_arguments[2] = this;
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
-        for i: 0..length-1 {
-            args[0] = .{ type = .NUMBER, number = get_typed_array_element(this.object, i) };
-            args[1] = .{ type = .NUMBER, number = cast(float64) i };
-            result := call_value(vm, this_argument, func, args);
-            set_typed_array_element(object, i, value_to_number(result));
+        for element_index: 0..length-1 {
+            call_arguments[0] = .{ type = .NUMBER, number = get_typed_array_element(this.object, element_index) };
+            call_arguments[1] = .{ type = .NUMBER, number = cast(float64) element_index };
+            result := call_value(vm, this_argument, callback, call_arguments);
+            set_typed_array_element(object, element_index, value_to_number(result));
         }
 
         return .{ type = .OBJECT, object = object };
@@ -404,28 +408,28 @@ typed_array_filter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
         length := get_typed_array_length(this.object);
         element_size := this.object.primitive_value.s.count / max(1, length);
 
-        func := arguments[0];
-        args: [3] Value;
-        args[2] = this;
+        callback := arguments[0];
+        call_arguments: [3] Value;
+        call_arguments[2] = this;
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         temp_buffer := cast(*u8) alloc(length * element_size);
         defer free(temp_buffer);
 
-        temp_obj: Gc_Object;
-        temp_obj.kind = this.object.kind;
-        temp_obj.primitive_value = .{ type = .STRING, s = string.{ length * element_size, temp_buffer } };
+        temporary_object: Gc_Object;
+        temporary_object.kind = this.object.kind;
+        temporary_object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, temp_buffer } };
 
         filtered_length := 0;
 
-        for i: 0..length-1 {
-            args[0] = .{ type = .NUMBER, number = get_typed_array_element(this.object, i) };
-            args[1] = .{ type = .NUMBER, number = cast(float64) i };
+        for element_index: 0..length-1 {
+            call_arguments[0] = .{ type = .NUMBER, number = get_typed_array_element(this.object, element_index) };
+            call_arguments[1] = .{ type = .NUMBER, number = cast(float64) element_index };
 
-            result := call_value(vm, this_argument, func, args);
+            result := call_value(vm, this_argument, callback, call_arguments);
             if is_truthy(result) {
-                set_typed_array_element(*temp_obj, filtered_length, get_typed_array_element(this.object, i));
+                set_typed_array_element(*temporary_object, filtered_length, get_typed_array_element(this.object, element_index));
                 filtered_length += 1;
             }
         }
@@ -450,8 +454,8 @@ typed_array_reduce :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
             return .{};
         }
 
-        func := arguments[0];
-        args: [4] Value;
+        callback := arguments[0];
+        call_arguments: [4] Value;
 
         start_index := 0;
         accumulator: Value;
@@ -463,12 +467,12 @@ typed_array_reduce :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
             start_index = 1;
         }
 
-        for i: start_index..length-1 {
-            args[0] = accumulator;
-            args[1] = .{ type = .NUMBER, number = get_typed_array_element(this.object, i) };
-            args[2] = .{ type = .NUMBER, number = cast(float64) i };
-            args[3] = this;
-            accumulator = call_value(vm, .{ type = .UNDEFINED }, func, args);
+        for element_index: start_index..length-1 {
+            call_arguments[0] = accumulator;
+            call_arguments[1] = .{ type = .NUMBER, number = get_typed_array_element(this.object, element_index) };
+            call_arguments[2] = .{ type = .NUMBER, number = cast(float64) element_index };
+            call_arguments[3] = this;
+            accumulator = call_value(vm, .{ type = .UNDEFINED }, callback, call_arguments);
         }
 
         return accumulator;
@@ -480,16 +484,16 @@ typed_array_for_each :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
     if this.type == .OBJECT && is_typed_array(this.object.kind) && this.object && arguments.count > 0 && arguments[0].type == .FUNCTION {
         length := get_typed_array_length(this.object);
 
-        func := arguments[0];
-        args: [3] Value;
-        args[2] = this;
+        callback := arguments[0];
+        call_arguments: [3] Value;
+        call_arguments[2] = this;
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
-        for i: 0..length-1 {
-            args[0] = .{ type = .NUMBER, number = get_typed_array_element(this.object, i) };
-            args[1] = .{ type = .NUMBER, number = cast(float64) i };
-            call_value(vm, this_argument, func, args);
+        for element_index: 0..length-1 {
+            call_arguments[0] = .{ type = .NUMBER, number = get_typed_array_element(this.object, element_index) };
+            call_arguments[1] = .{ type = .NUMBER, number = cast(float64) element_index };
+            call_value(vm, this_argument, callback, call_arguments);
         }
     }
     return .{ type = .UNDEFINED };

@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_boolean :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Boolean", boolean_constructor, *vm.boolean_prototype, length = 1.0);
     if !object return;
@@ -9,6 +11,7 @@ init_vm_boolean :: (vm: *Vm) {
     add_instance_method(vm, prototype, "valueOf",  boolean_value_of);
 }
 
+#scope_file
 
 boolean_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     result_boolean := false;

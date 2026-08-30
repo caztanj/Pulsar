@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_http :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "HttpServer", http_server_constructor_javascript, length = 1.0);
     if !object return;
@@ -6,6 +8,8 @@ init_vm_http :: (vm: *Vm) {
     add_instance_method(vm, prototype, "sendResponse", http_server_send_response_javascript);
     add_instance_method(vm, prototype, "shutdown",     http_server_shutdown_javascript);
 }
+
+#scope_file
 
 http_server_constructor_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !(vm.permissions & .NETWORK) {
@@ -75,7 +79,7 @@ http_server_send_response_javascript :: (vm: *Vm, this: Value, arguments: [] Val
     javascript_request  := arguments[0];
     javascript_response := arguments[1];
 
-    success, safe_response := js_to_response(vm, javascript_request, javascript_response);
+    success, safe_response := convert_javascript_to_response(vm, javascript_request, javascript_response);
     if !success return .{};
 
     lock(*wrapper.response_mutex);
@@ -217,38 +221,38 @@ run_http_event_handler :: (vm: *Vm, data: *void) {
     wrapper    := cast(*Http_Server_Wrapper) safe_event.server_wrapper;
 
     if safe_event.type == "request" && wrapper && wrapper.request_callback.type != .UNDEFINED {
-        js_request := allocate_object(vm);
+        javascript_request := allocate_object(vm);
 
         uri := allocate_string(vm, safe_event.request_uri);
         method := allocate_string(vm, safe_event.request_method);
         body := allocate_string(vm, safe_event.request_body);
 
-        set_object_property(vm, js_request, "uri",        .{ type = .STRING, s = uri });
-        set_object_property(vm, js_request, "method",     .{ type = .STRING, s = method });
-        set_object_property(vm, js_request, "body",       .{ type = .STRING, s = body });
-        set_object_property(vm, js_request, "_client_id", .{ type = .NUMBER, number = cast(float64) safe_event.client_id });
+        set_object_property(vm, javascript_request, "uri",        .{ type = .STRING, s = uri });
+        set_object_property(vm, javascript_request, "method",     .{ type = .STRING, s = method });
+        set_object_property(vm, javascript_request, "body",       .{ type = .STRING, s = body });
+        set_object_property(vm, javascript_request, "_client_id", .{ type = .NUMBER, number = cast(float64) safe_event.client_id });
 
-        js_headers := allocate_object(vm);
+        javascript_headers := allocate_object(vm);
 
         for header: safe_event.request_headers {
             value := allocate_string(vm, header.value);
-            set_object_property(vm, js_headers, header.key, .{ type = .STRING, s = value });
+            set_object_property(vm, javascript_headers, header.key, .{ type = .STRING, s = value });
             free(header.value);
         }
 
-        set_object_property(vm, js_request, "headers", .{ type = .OBJECT, object = js_headers });
+        set_object_property(vm, javascript_request, "headers", .{ type = .OBJECT, object = javascript_headers });
 
-        js_response := allocate_object(vm);
+        javascript_response := allocate_object(vm);
 
-        set_object_property(vm, js_response, "status", .{ type = .NUMBER, number = 200 });
-        body_str := allocate_string(vm, "");
-        set_object_property(vm, js_response, "body",   .{ type = .STRING, s = body_str });
+        set_object_property(vm, javascript_response, "status", .{ type = .NUMBER, number = 200 });
+        body_string := allocate_string(vm, "");
+        set_object_property(vm, javascript_response, "body",   .{ type = .STRING, s = body_string });
 
-        js_result_headers := allocate_object(vm);
+        javascript_result_headers := allocate_object(vm);
 
-        set_object_property(vm, js_response, "headers", .{ type = .OBJECT, object = js_result_headers });
+        set_object_property(vm, javascript_response, "headers", .{ type = .OBJECT, object = javascript_result_headers });
 
-        arguments: [2] Value = .[ .{ type = .OBJECT, object = js_request }, .{ type = .OBJECT, object = js_response } ];
+        arguments: [2] Value = .[ .{ type = .OBJECT, object = javascript_request }, .{ type = .OBJECT, object = javascript_response } ];
         call_value(vm, .{}, wrapper.request_callback, arguments);
     }
 
@@ -263,23 +267,23 @@ run_http_event_handler :: (vm: *Vm, data: *void) {
     free(safe_event);
 }
 
-js_to_response :: (vm: *Vm, js_request: Value, js_response: Value) -> (bool, Safe_Response) {
-    if js_request.type != .OBJECT || js_response.type != .OBJECT return false, .{};
+convert_javascript_to_response :: (vm: *Vm, javascript_request: Value, javascript_response: Value) -> (bool, Safe_Response) {
+    if javascript_request.type != .OBJECT || javascript_response.type != .OBJECT return false, .{};
 
-    found, client_id_value := lookup_property(vm, js_request.object, "_client_id");
+    found, client_id_value := lookup_property(vm, javascript_request.object, "_client_id");
     if !found || client_id_value.type != .NUMBER return false, .{};
 
     response: Safe_Response;
     response.client_id = cast(Socket) client_id_value.number;
 
-    status_found, status_value := lookup_property(vm, js_response.object, "status");
+    status_found, status_value := lookup_property(vm, javascript_response.object, "status");
     if status_found && status_value.type == .NUMBER response.status = cast(u16) status_value.number;
     else                                          response.status = 200;
 
-    body_found, body_value := lookup_property(vm, js_response.object, "body");
+    body_found, body_value := lookup_property(vm, javascript_response.object, "body");
     if body_found && body_value.type == .STRING response.body = copy_string(body_value.s);
 
-    headers_found, headers_value := lookup_property(vm, js_response.object, "headers");
+    headers_found, headers_value := lookup_property(vm, javascript_response.object, "headers");
     if headers_found && headers_value.type == .OBJECT {
         headers_object := headers_value.object;
         if headers_object.shape {

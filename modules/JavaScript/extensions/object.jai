@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_object :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Object", object_constructor, *vm.object_prototype, length = 1.0);
     if !object return;
@@ -30,10 +32,10 @@ init_vm_object :: (vm: *Vm) {
 
 object_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if is_new && (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION || (this.type == .OBJECT && this.object && this.object.kind == .PROXY)) && this.object != vm.current_native_callee.object {
-        ok, proto := get_prototype_from_constructor(vm, this, vm.object_prototype, "Object");
+        ok, prototype := get_prototype_from_constructor(vm, this, vm.object_prototype, "Object");
         if !ok return .{};
         object := allocate_object(vm);
-        object.prototype = proto;
+        object.prototype = prototype;
         return .{ type = .OBJECT, object = object };
     }
 
@@ -85,33 +87,94 @@ object_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     return .{ type = .OBJECT, object = object };
 }
 
+object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if this.type == .UNDEFINED return .{ type = .STRING, s = "[object Undefined]" };
+    if this.type == .NULL      return .{ type = .STRING, s = "[object Null]" };
+
+    target_object: *Gc_Object;
+    builtin_tag := "Object";
+
+    ok, is_array := is_array_value(vm, this);
+    if !ok return .{};
+
+    if is_array {
+        builtin_tag = "Array";
+        if this.type == .OBJECT || this.type == .ARRAY target_object = this.object;
+    } else if this.type == .NUMBER {
+        builtin_tag = "Number";
+    } else if this.type == .STRING {
+        builtin_tag = "String";
+    } else if this.type == .BOOLEAN {
+        builtin_tag = "Boolean";
+    } else if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
+        builtin_tag = "Function";
+        target_object = this.object;
+    } else if this.type == .GENERATOR {
+        builtin_tag = "Generator";
+        target_object = this.generator_object;
+    } else if this.type == .SYMBOL {
+        builtin_tag = "Symbol";
+    } else if this.type == .BIGINT {
+        builtin_tag = "BigInt";
+    } else if this.type == .OBJECT && this.object {
+        target_object = this.object;
+        kind := target_object.kind;
+        if kind == .DATE || target_object == vm.date_prototype                                     builtin_tag = "Date";
+        else if kind == .REGEXP || target_object == vm.regexp_prototype                           builtin_tag = "RegExp";
+        else if kind == .BOOLEAN_WRAPPER || target_object == vm.boolean_prototype                 builtin_tag = "Boolean";
+        else if kind == .NUMBER_WRAPPER || target_object == vm.number_prototype                   builtin_tag = "Number";
+        else if kind == .STRING_WRAPPER || target_object == vm.string_prototype                   builtin_tag = "String";
+        else if kind == .BIGINT_WRAPPER || target_object == vm.bigint_prototype                   builtin_tag = "BigInt";
+        else if is_error_object(vm, target_object) || target_object == vm.error_prototype         builtin_tag = "Error";
+        else if kind == .PROMISE                                                                  builtin_tag = "Promise";
+        else if kind == .MAP || target_object == vm.map_prototype                                 builtin_tag = "Map";
+        else if kind == .SET || target_object == vm.set_prototype                                 builtin_tag = "Set";
+        else if kind == .WEAK_MAP || target_object == vm.weak_map_prototype                       builtin_tag = "WeakMap";
+        else if kind == .WEAK_SET || target_object == vm.weak_set_prototype                       builtin_tag = "WeakSet";
+        else if kind == .MAP_ITERATOR                                                             builtin_tag = "Map Iterator";
+        else if kind == .SET_ITERATOR                                                             builtin_tag = "Set Iterator";
+    }
+
+    if target_object {
+        found_tag, tag_value := lookup_property(vm, target_object, "@@Symbol.toStringTag");
+        if vm.has_exception return .{};
+        if found_tag && tag_value.type == .STRING {
+            return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", tag_value.s)) };
+        }
+    }
+
+    return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", builtin_tag)) };
+}
+
+#scope_file
+
 object_is_prototype_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
 
-    arg := arguments[0];
-    arg_obj: *Gc_Object;
-    if arg.type == {
-        case .OBJECT;          arg_obj = arg.object;
-        case .ARRAY;           arg_obj = arg.object;
-        case .FUNCTION;        arg_obj = arg.object;
-        case .NATIVE_FUNCTION; arg_obj = arg.object;
-        case .GENERATOR;       arg_obj = arg.generator_object;
+    argument := arguments[0];
+    argument_object: *Gc_Object;
+    if argument.type == {
+        case .OBJECT;          argument_object = argument.object;
+        case .ARRAY;           argument_object = argument.object;
+        case .FUNCTION;        argument_object = argument.object;
+        case .NATIVE_FUNCTION; argument_object = argument.object;
+        case .GENERATOR;       argument_object = argument.generator_object;
     }
-    if !arg_obj return .{ type = .BOOLEAN, boolean = false };
+    if !argument_object return .{ type = .BOOLEAN, boolean = false };
 
-    this_obj: *Gc_Object;
+    this_object: *Gc_Object;
     if this.type == {
-        case .OBJECT;          this_obj = this.object;
-        case .ARRAY;           this_obj = this.object;
-        case .FUNCTION;        this_obj = this.object;
-        case .NATIVE_FUNCTION; this_obj = this.object;
-        case .GENERATOR;       this_obj = this.generator_object;
+        case .OBJECT;          this_object = this.object;
+        case .ARRAY;           this_object = this.object;
+        case .FUNCTION;        this_object = this.object;
+        case .NATIVE_FUNCTION; this_object = this.object;
+        case .GENERATOR;       this_object = this.generator_object;
     }
-    if !this_obj return .{ type = .BOOLEAN, boolean = false };
+    if !this_object return .{ type = .BOOLEAN, boolean = false };
 
-    current := arg_obj.prototype;
+    current := argument_object.prototype;
     while current {
-        if current == this_obj return .{ type = .BOOLEAN, boolean = true };
+        if current == this_object return .{ type = .BOOLEAN, boolean = true };
         current = current.prototype;
     }
 
@@ -183,8 +246,8 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     for object.elements {
         if it.type == .UNDEFINED || it.type == .EMPTY continue;
         if object.shape && object.shape.has_attributes {
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
         }
         value := Value.{
             type = .STRING,
@@ -201,8 +264,8 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             if object.shape.has_attributes {
-                found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
-                if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+                found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
+                if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
             }
 
             if it_index >= object.fields.count continue;
@@ -239,8 +302,8 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
     for object.elements {
         if it.type == .UNDEFINED || it.type == .EMPTY continue;
         if object.shape && object.shape.has_attributes {
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
         }
         array_add(*result.elements, it);
     }
@@ -252,8 +315,8 @@ object_values :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             if object.shape.has_attributes {
-                found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
-                if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+                found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
+                if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
             }
 
             if it_index >= object.fields.count continue;
@@ -285,8 +348,8 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     for object.elements {
         if it.type == .UNDEFINED || it.type == .EMPTY continue;
         if object.shape && object.shape.has_attributes {
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
         }
 
         entry := allocate_object(vm);
@@ -311,8 +374,8 @@ object_entries :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
             if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
 
             if object.shape.has_attributes {
-                found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
-                if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+                found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
+                if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
             }
 
             if it_index >= object.fields.count continue;
@@ -379,24 +442,24 @@ object_get_prototype_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: b
 
     target_value := arguments[0];
 
-    target_obj: *Gc_Object;
+    target_object: *Gc_Object;
     if target_value.type == {
-        case .OBJECT;          target_obj = target_value.object;
-        case .ARRAY;           target_obj = target_value.object;
-        case .FUNCTION;        target_obj = target_value.object;
-        case .NATIVE_FUNCTION; target_obj = target_value.object;
-        case .GENERATOR;       target_obj = target_value.generator_object;
+        case .OBJECT;          target_object = target_value.object;
+        case .ARRAY;           target_object = target_value.object;
+        case .FUNCTION;        target_object = target_value.object;
+        case .NATIVE_FUNCTION; target_object = target_value.object;
+        case .GENERATOR;       target_object = target_value.generator_object;
     }
-    if !target_obj return .{ type = .UNDEFINED };
+    if !target_object return .{ type = .UNDEFINED };
 
-    prototype := target_obj.prototype;
+    prototype := target_object.prototype;
 
     if !prototype return .{ type = .NULL };
 
     if prototype.realm {
-        for g: prototype.realm.globals {
-            if (g.type == .NATIVE_FUNCTION || g.type == .FUNCTION) && g.object == prototype {
-                return g;
+        for global_value: prototype.realm.globals {
+            if (global_value.type == .NATIVE_FUNCTION || global_value.type == .FUNCTION) && global_value.object == prototype {
+                return global_value;
             }
         }
     }
@@ -419,23 +482,23 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
         found, value := lookup_property(vm, descriptor_value.object, "value");
         found_get, get_value := lookup_property(vm, descriptor_value.object, "get");
         found_set, set_value := lookup_property(vm, descriptor_value.object, "set");
-        found_enum, enum_value := lookup_property(vm, descriptor_value.object, "enumerable");
-        found_writ, writ_value := lookup_property(vm, descriptor_value.object, "writable");
-        found_config, config_value := lookup_property(vm, descriptor_value.object, "configurable");
+        found_enumerable, enumerable_value := lookup_property(vm, descriptor_value.object, "enumerable");
+        found_writable, writable_value := lookup_property(vm, descriptor_value.object, "writable");
+        found_configurable, configurable_value := lookup_property(vm, descriptor_value.object, "configurable");
 
         // Validate non-configurable redefinition
         if target_value.object.shape && target_value.object.shape.has_attributes {
-            found_existing_config, existing_config_val := lookup_property(vm, target_value.object, make_attr_name("attr_configurable_", name));
-            if found_existing_config && existing_config_val.type == .BOOLEAN && !existing_config_val.boolean {
-                if found_config && is_truthy(config_value) {
+            found_existing_configurable, existing_configurable_value := lookup_property(vm, target_value.object, make_attr_name("attr_configurable_", name));
+            if found_existing_configurable && existing_configurable_value.type == .BOOLEAN && !existing_configurable_value.boolean {
+                if found_configurable && is_truthy(configurable_value) {
                     throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                     return .{};
                 }
 
-                if found_enum {
-                    found_existing_enum, existing_enum_val := lookup_property(vm, target_value.object, make_attr_name("attr_enumerable_", name));
-                    existing_enum := ifx found_existing_enum && existing_enum_val.type == .BOOLEAN then existing_enum_val.boolean else true;
-                    if is_truthy(enum_value) != existing_enum {
+                if found_enumerable {
+                    found_existing_enumerable, existing_enumerable_value := lookup_property(vm, target_value.object, make_attr_name("attr_enumerable_", name));
+                    existing_enumerable := ifx found_existing_enumerable && existing_enumerable_value.type == .BOOLEAN then existing_enumerable_value.boolean else true;
+                    if is_truthy(enumerable_value) != existing_enumerable {
                         throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                         return .{};
                     }
@@ -443,13 +506,13 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
 
                 has_existing_accessor := false;
                 if target_value.object.shape.has_accessors {
-                    _, found_g := shape_lookup_property(target_value.object.shape, tprint("%__getter__", name), -1);
-                    _, found_s := shape_lookup_property(target_value.object.shape, tprint("%__setter__", name), -1);
-                    has_existing_accessor = found_g || found_s;
+                    _, found_getter := shape_lookup_property(target_value.object.shape, tprint("%__getter__", name), -1);
+                    _, found_setter := shape_lookup_property(target_value.object.shape, tprint("%__setter__", name), -1);
+                    has_existing_accessor = found_getter || found_setter;
                 }
 
                 if has_existing_accessor {
-                    if found || found_writ {
+                    if found || found_writable {
                         throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                         return .{};
                     }
@@ -458,16 +521,16 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                         throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                         return .{};
                     }
-                    found_existing_writ, existing_writ_val := lookup_property(vm, target_value.object, make_attr_name("attr_writable_", name));
-                    existing_writ := ifx found_existing_writ && existing_writ_val.type == .BOOLEAN then existing_writ_val.boolean else true;
-                    if !existing_writ {
-                        if found_writ && is_truthy(writ_value) {
+                    found_existing_writable, existing_writable_value := lookup_property(vm, target_value.object, make_attr_name("attr_writable_", name));
+                    existing_writable := ifx found_existing_writable && existing_writable_value.type == .BOOLEAN then existing_writable_value.boolean else true;
+                    if !existing_writable {
+                        if found_writable && is_truthy(writable_value) {
                             throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                             return .{};
                         }
                         if found {
-                            found_curr, curr_val := lookup_property(vm, target_value.object, name);
-                            if found_curr && !values_strict_equal(curr_val, value) {
+                            found_current, current_value := lookup_property(vm, target_value.object, name);
+                            if found_current && !values_strict_equal(current_value, value) {
                                 throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                                 return .{};
                             }
@@ -482,13 +545,13 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
 
         if found_get || found_set {
             name_copy := name;
-            parsed_idx, is_num := parse_int(*name_copy);
-            if is_num && parsed_idx >= 0 {
-                if parsed_idx < target_value.object.elements.count {
-                    target_value.object.elements[parsed_idx] = .{ type = .EMPTY };
+            parsed_index, is_number := parse_int(*name_copy);
+            if is_number && parsed_index >= 0 {
+                if parsed_index < target_value.object.elements.count {
+                    target_value.object.elements[parsed_index] = .{ type = .EMPTY };
                 }
-                if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_parameter_count {
-                    if parsed_idx == 0 && target_value.object.mapped_parameter_count == 1 {
+                if target_value.object.mapped_registers_data && parsed_index < target_value.object.mapped_parameter_count {
+                    if parsed_index == 0 && target_value.object.mapped_parameter_count == 1 {
                         target_value.object.mapped_registers_data = null;
                         target_value.object.mapped_parameter_count = 0;
                     }
@@ -504,20 +567,20 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
             }
         }
 
-        if found_enum {
-            is_enum := is_truthy(enum_value);
-            set_own_property(vm, target_value.object, make_attr_name("attr_enumerable_", name), Value.{ type = .BOOLEAN, boolean = is_enum });
+        if found_enumerable {
+            is_enumerable := is_truthy(enumerable_value);
+            set_own_property(vm, target_value.object, make_attr_name("attr_enumerable_", name), Value.{ type = .BOOLEAN, boolean = is_enumerable });
         }
 
-        if found_writ {
-            is_writ := is_truthy(writ_value);
-            set_own_property(vm, target_value.object, make_attr_name("attr_writable_", name), Value.{ type = .BOOLEAN, boolean = is_writ });
-            if !is_writ {
+        if found_writable {
+            is_writable := is_truthy(writable_value);
+            set_own_property(vm, target_value.object, make_attr_name("attr_writable_", name), Value.{ type = .BOOLEAN, boolean = is_writable });
+            if !is_writable {
                 name_copy := name;
-                parsed_idx, is_num := parse_int(*name_copy);
-                if is_num && parsed_idx >= 0 {
-                    if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_parameter_count {
-                        if parsed_idx == 0 && target_value.object.mapped_parameter_count == 1 {
+                parsed_index, is_number := parse_int(*name_copy);
+                if is_number && parsed_index >= 0 {
+                    if target_value.object.mapped_registers_data && parsed_index < target_value.object.mapped_parameter_count {
+                        if parsed_index == 0 && target_value.object.mapped_parameter_count == 1 {
                             target_value.object.mapped_registers_data = null;
                             target_value.object.mapped_parameter_count = 0;
                         }
@@ -526,9 +589,9 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
             }
         }
 
-        if found_config {
-            is_config := is_truthy(config_value);
-            set_own_property(vm, target_value.object, make_attr_name("attr_configurable_", name), Value.{ type = .BOOLEAN, boolean = is_config });
+        if found_configurable {
+            is_configurable := is_truthy(configurable_value);
+            set_own_property(vm, target_value.object, make_attr_name("attr_configurable_", name), Value.{ type = .BOOLEAN, boolean = is_configurable });
         }
     }
 
@@ -560,42 +623,42 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
 
     has_getter := false;
     has_setter := false;
-    getter_val: Value;
-    setter_val: Value;
+    getter_value: Value;
+    setter_value: Value;
 
     if object.shape && object.shape.has_accessors {
         getter_name := tprint("%__getter__", name);
         offset_pointer := table_find_pointer(*object.shape.property_offsets, getter_name);
         if offset_pointer && offset_pointer.* < object.fields.count && object.fields[offset_pointer.*].type != .EMPTY {
             has_getter = true;
-            getter_val = object.fields[offset_pointer.*];
+            getter_value = object.fields[offset_pointer.*];
         }
 
         setter_name := tprint("%__setter__", name);
-        offset_pointer_s := table_find_pointer(*object.shape.property_offsets, setter_name);
-        if offset_pointer_s && offset_pointer_s.* < object.fields.count && object.fields[offset_pointer_s.*].type != .EMPTY {
+        offset_pointer_setter := table_find_pointer(*object.shape.property_offsets, setter_name);
+        if offset_pointer_setter && offset_pointer_setter.* < object.fields.count && object.fields[offset_pointer_setter.*].type != .EMPTY {
             has_setter = true;
-            setter_val = object.fields[offset_pointer_s.*];
+            setter_value = object.fields[offset_pointer_setter.*];
         }
     }
 
     if has_getter || has_setter {
         descriptor := allocate_object(vm);
-        set_object_property(vm, descriptor, "get",          ifx has_getter then getter_val else .{ type = .UNDEFINED });
-        set_object_property(vm, descriptor, "set",          ifx has_setter then setter_val else .{ type = .UNDEFINED });
+        set_object_property(vm, descriptor, "get",          ifx has_getter then getter_value else .{ type = .UNDEFINED });
+        set_object_property(vm, descriptor, "set",          ifx has_setter then setter_value else .{ type = .UNDEFINED });
 
         enumerable   := false;
         configurable := true;
 
         if object.shape && object.shape.has_attributes {
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN {
-                enumerable = enum_attr_val.boolean;
+            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
+            if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN {
+                enumerable = enumerable_attribute_value.boolean;
             }
 
-            found_config_attr, config_attr_val := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
-            if found_config_attr && config_attr_val.type == .BOOLEAN {
-                configurable = config_attr_val.boolean;
+            found_configurable_attribute, configurable_attribute_value := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
+            if found_configurable_attribute && configurable_attribute_value.type == .BOOLEAN {
+                configurable = configurable_attribute_value.boolean;
             }
         }
 
@@ -617,11 +680,11 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
             has_property = true;
             property_value = .{ type = .NUMBER, number = cast(float64) get_typed_array_length(object) };
         } else if object.kind == .GLOBAL_PROXY {
-            found_global, global_idx := get_global_index(vm, name);
+            found_global, global_index := get_global_index(vm, name);
             target_realm := ifx object.realm then object.realm else vm.current_realm;
-            if found_global && target_realm.globals[global_idx].type != .EMPTY {
+            if found_global && target_realm.globals[global_index].type != .EMPTY {
                 has_property = true;
-                property_value = target_realm.globals[global_idx];
+                property_value = target_realm.globals[global_index];
             }
         }
     }
@@ -656,19 +719,19 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
         }
 
         if object.shape && object.shape.has_attributes {
-            found_enum_attr, enum_attr_val := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
-            if found_enum_attr && enum_attr_val.type == .BOOLEAN {
-                enumerable = enum_attr_val.boolean;
+            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
+            if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN {
+                enumerable = enumerable_attribute_value.boolean;
             }
 
-            found_writ_attr, writ_attr_val := lookup_property(vm, object, make_attr_name("attr_writable_", name));
-            if found_writ_attr && writ_attr_val.type == .BOOLEAN {
-                writable = writ_attr_val.boolean;
+            found_writable_attribute, writable_attribute_value := lookup_property(vm, object, make_attr_name("attr_writable_", name));
+            if found_writable_attribute && writable_attribute_value.type == .BOOLEAN {
+                writable = writable_attribute_value.boolean;
             }
 
-            found_config_attr, config_attr_val := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
-            if found_config_attr && config_attr_val.type == .BOOLEAN {
-                configurable = config_attr_val.boolean;
+            found_configurable_attribute, configurable_attribute_value := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
+            if found_configurable_attribute && configurable_attribute_value.type == .BOOLEAN {
+                configurable = configurable_attribute_value.boolean;
             }
         }
 
@@ -713,8 +776,8 @@ object_seal :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 
 object_is_extensible :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
-    arg := arguments[0];
-    if arg.type == .OBJECT || arg.type == .ARRAY || arg.type == .FUNCTION || arg.type == .NATIVE_FUNCTION {
+    argument := arguments[0];
+    if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION {
         return .{ type = .BOOLEAN, boolean = true };
     }
     return .{ type = .BOOLEAN, boolean = false };
@@ -722,20 +785,20 @@ object_is_extensible :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
 
 object_is :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 return .{ type = .BOOLEAN, boolean = arguments.count == 0 };
-    a := arguments[0];
-    b := arguments[1];
+    first_value := arguments[0];
+    second_value := arguments[1];
 
-    if a.type == .NUMBER && b.type == .NUMBER {
-        if isnan(a.number) && isnan(b.number) return .{ type = .BOOLEAN, boolean = true };
-        if a.number == 0.0 && b.number == 0.0 {
-            a_bits := cast(*u64)(*a.number);
-            b_bits := cast(*u64)(*b.number);
-            return .{ type = .BOOLEAN, boolean = a_bits.* == b_bits.* };
+    if first_value.type == .NUMBER && second_value.type == .NUMBER {
+        if isnan(first_value.number) && isnan(second_value.number) return .{ type = .BOOLEAN, boolean = true };
+        if first_value.number == 0.0 && second_value.number == 0.0 {
+            first_bits := cast(*u64)(*first_value.number);
+            second_bits := cast(*u64)(*second_value.number);
+            return .{ type = .BOOLEAN, boolean = first_bits.* == second_bits.* };
         }
-        return .{ type = .BOOLEAN, boolean = a.number == b.number };
+        return .{ type = .BOOLEAN, boolean = first_value.number == second_value.number };
     }
 
-    return .{ type = .BOOLEAN, boolean = values_strict_equal(a, b) };
+    return .{ type = .BOOLEAN, boolean = values_strict_equal(first_value, second_value) };
 }
 
 object_has_own_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -762,9 +825,9 @@ object_has_own_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: b
     if is_typed_array(object.kind) && name == "length" return .{ type = .BOOLEAN, boolean = true };
 
     if object.kind == .GLOBAL_PROXY {
-        found_global, global_idx := get_global_index(vm, name);
+        found_global, global_index := get_global_index(vm, name);
         target_realm := ifx object.realm then object.realm else vm.current_realm;
-        if found_global && target_realm.globals[global_idx].type != .EMPTY {
+        if found_global && target_realm.globals[global_index].type != .EMPTY {
             return .{ type = .BOOLEAN, boolean = true };
         }
     }
@@ -783,65 +846,6 @@ is_error_object :: (vm: *Vm, object: *Gc_Object) -> bool {
     return false;
 }
 
-object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .UNDEFINED return .{ type = .STRING, s = "[object Undefined]" };
-    if this.type == .NULL      return .{ type = .STRING, s = "[object Null]" };
-
-    obj: *Gc_Object;
-    builtin_tag := "Object";
-
-    ok, is_arr := is_array_value(vm, this);
-    if !ok return .{};
-
-    if is_arr {
-        builtin_tag = "Array";
-        if this.type == .OBJECT || this.type == .ARRAY obj = this.object;
-    } else if this.type == .NUMBER {
-        builtin_tag = "Number";
-    } else if this.type == .STRING {
-        builtin_tag = "String";
-    } else if this.type == .BOOLEAN {
-        builtin_tag = "Boolean";
-    } else if this.type == .FUNCTION || this.type == .NATIVE_FUNCTION {
-        builtin_tag = "Function";
-        obj = this.object;
-    } else if this.type == .GENERATOR {
-        builtin_tag = "Generator";
-        obj = this.generator_object;
-    } else if this.type == .SYMBOL {
-        builtin_tag = "Symbol";
-    } else if this.type == .BIGINT {
-        builtin_tag = "BigInt";
-    } else if this.type == .OBJECT && this.object {
-        obj = this.object;
-        kind := obj.kind;
-        if kind == .DATE || obj == vm.date_prototype                                     builtin_tag = "Date";
-        else if kind == .REGEXP || obj == vm.regexp_prototype                           builtin_tag = "RegExp";
-        else if kind == .BOOLEAN_WRAPPER || obj == vm.boolean_prototype                 builtin_tag = "Boolean";
-        else if kind == .NUMBER_WRAPPER || obj == vm.number_prototype                   builtin_tag = "Number";
-        else if kind == .STRING_WRAPPER || obj == vm.string_prototype                   builtin_tag = "String";
-        else if kind == .BIGINT_WRAPPER || obj == vm.bigint_prototype                   builtin_tag = "BigInt";
-        else if is_error_object(vm, obj) || obj == vm.error_prototype                   builtin_tag = "Error";
-        else if kind == .PROMISE                                                        builtin_tag = "Promise";
-        else if kind == .MAP || obj == vm.map_prototype                                 builtin_tag = "Map";
-        else if kind == .SET || obj == vm.set_prototype                                 builtin_tag = "Set";
-        else if kind == .WEAK_MAP || obj == vm.weak_map_prototype                       builtin_tag = "WeakMap";
-        else if kind == .WEAK_SET || obj == vm.weak_set_prototype                       builtin_tag = "WeakSet";
-        else if kind == .MAP_ITERATOR                                                   builtin_tag = "Map Iterator";
-        else if kind == .SET_ITERATOR                                                   builtin_tag = "Set Iterator";
-    }
-
-    if obj {
-        found_tag, tag_val := lookup_property(vm, obj, "@@Symbol.toStringTag");
-        if vm.has_exception return .{};
-        if found_tag && tag_val.type == .STRING {
-            return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", tag_val.s)) };
-        }
-    }
-
-    return .{ type = .STRING, s = allocate_string(vm, tprint("[object %]", builtin_tag)) };
-}
-
 object_to_locale_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if this.type == .UNDEFINED {
         throw_exception(vm, "TypeError: Cannot convert undefined to object");
@@ -852,33 +856,33 @@ object_to_locale_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: b
         return .{};
     }
 
-    target_obj: *Gc_Object;
+    target_object: *Gc_Object;
     if this.type == {
-        case .OBJECT;          target_obj = this.object;
-        case .ARRAY;           target_obj = this.object;
-        case .FUNCTION;        target_obj = this.object;
-        case .NATIVE_FUNCTION; target_obj = this.object;
-        case .GENERATOR;       target_obj = this.generator_object;
-        case .NUMBER;          target_obj = vm.number_prototype;
-        case .BOOLEAN;         target_obj = vm.boolean_prototype;
-        case .STRING;          target_obj = vm.string_prototype;
-        case .BIGINT;          target_obj = vm.bigint_prototype;
-        case .SYMBOL;          target_obj = vm.symbol_prototype;
+        case .OBJECT;          target_object = this.object;
+        case .ARRAY;           target_object = this.object;
+        case .FUNCTION;        target_object = this.object;
+        case .NATIVE_FUNCTION; target_object = this.object;
+        case .GENERATOR;       target_object = this.generator_object;
+        case .NUMBER;          target_object = vm.number_prototype;
+        case .BOOLEAN;         target_object = vm.boolean_prototype;
+        case .STRING;          target_object = vm.string_prototype;
+        case .BIGINT;          target_object = vm.bigint_prototype;
+        case .SYMBOL;          target_object = vm.symbol_prototype;
     }
 
-    if !target_obj {
+    if !target_object {
         throw_exception(vm, "TypeError: Cannot convert to object");
         return .{};
     }
 
-    found, to_string_fn := lookup_property(vm, target_obj, "toString", has_receiver = true, receiver = this);
+    found, to_string_function := lookup_property(vm, target_object, "toString", has_receiver = true, receiver = this);
     if vm.has_exception return .{};
-    if !found || (to_string_fn.type != .FUNCTION && to_string_fn.type != .NATIVE_FUNCTION && !(to_string_fn.type == .OBJECT && to_string_fn.object && to_string_fn.object.kind == .PROXY)) {
+    if !found || (to_string_function.type != .FUNCTION && to_string_function.type != .NATIVE_FUNCTION && !(to_string_function.type == .OBJECT && to_string_function.object && to_string_function.object.kind == .PROXY)) {
         throw_exception(vm, "TypeError: toString is not a function");
         return .{};
     }
 
-    return call_value(vm, this, to_string_fn, .[]);
+    return call_value(vm, this, to_string_function, .[]);
 }
 
 object_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -896,39 +900,39 @@ object_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     }
 
     if this.type == .BOOLEAN {
-        obj := allocate_object(vm);
-        obj.kind = .BOOLEAN_WRAPPER;
-        obj.primitive_value = this;
-        obj.prototype = vm.boolean_prototype;
-        return .{ type = .OBJECT, object = obj };
+        object := allocate_object(vm);
+        object.kind = .BOOLEAN_WRAPPER;
+        object.primitive_value = this;
+        object.prototype = vm.boolean_prototype;
+        return .{ type = .OBJECT, object = object };
     }
     if this.type == .NUMBER {
-        obj := allocate_object(vm);
-        obj.kind = .NUMBER_WRAPPER;
-        obj.primitive_value = this;
-        obj.prototype = vm.number_prototype;
-        return .{ type = .OBJECT, object = obj };
+        object := allocate_object(vm);
+        object.kind = .NUMBER_WRAPPER;
+        object.primitive_value = this;
+        object.prototype = vm.number_prototype;
+        return .{ type = .OBJECT, object = object };
     }
     if this.type == .STRING {
-        obj := allocate_object(vm);
-        obj.kind = .STRING_WRAPPER;
-        obj.primitive_value = this;
-        obj.prototype = vm.string_prototype;
-        return .{ type = .OBJECT, object = obj };
+        object := allocate_object(vm);
+        object.kind = .STRING_WRAPPER;
+        object.primitive_value = this;
+        object.prototype = vm.string_prototype;
+        return .{ type = .OBJECT, object = object };
     }
     if this.type == .BIGINT {
-        obj := allocate_object(vm);
-        obj.kind = .BIGINT_WRAPPER;
-        obj.primitive_value = this;
-        obj.prototype = vm.bigint_prototype;
-        return .{ type = .OBJECT, object = obj };
+        object := allocate_object(vm);
+        object.kind = .BIGINT_WRAPPER;
+        object.primitive_value = this;
+        object.prototype = vm.bigint_prototype;
+        return .{ type = .OBJECT, object = object };
     }
     if this.type == .SYMBOL {
-        obj := allocate_object(vm);
-        obj.kind = .SYMBOL;
-        obj.primitive_value = this;
-        obj.prototype = vm.symbol_prototype;
-        return .{ type = .OBJECT, object = obj };
+        object := allocate_object(vm);
+        object.kind = .SYMBOL;
+        object.primitive_value = this;
+        object.prototype = vm.symbol_prototype;
+        return .{ type = .OBJECT, object = object };
     }
 
     return this;
@@ -942,12 +946,12 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
     name := value_to_property_key(vm, arguments[0]);
     if vm.has_exception return .{};
 
-    obj := this.object;
-    if !obj return .{ type = .BOOLEAN, boolean = false };
+    target_object := this.object;
+    if !target_object return .{ type = .BOOLEAN, boolean = false };
 
     found := false;
-    if obj.shape {
-        for obj.shape.property_names {
+    if target_object.shape {
+        for target_object.shape.property_names {
             if it == name {
                 found = true;
                 break;
@@ -957,19 +961,19 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
 
     if !found {
         parsed_index, success := string_to_int(name);
-        if success && parsed_index >= 0 && parsed_index < obj.elements.count && obj.elements[parsed_index].type != .EMPTY {
+        if success && parsed_index >= 0 && parsed_index < target_object.elements.count && target_object.elements[parsed_index].type != .EMPTY {
             found = true;
-        } else if is_typed_array(obj.kind) {
-            len := get_typed_array_length(obj);
-            if success && parsed_index >= 0 && parsed_index < len {
+        } else if is_typed_array(target_object.kind) {
+            length := get_typed_array_length(target_object);
+            if success && parsed_index >= 0 && parsed_index < length {
                 found = true;
             }
         }
     }
 
-    if obj.kind == .GLOBAL_PROXY {
-        found_global, global_idx := get_global_index(vm, name);
-        if found_global && vm.current_realm.globals[global_idx].type != .EMPTY {
+    if target_object.kind == .GLOBAL_PROXY {
+        found_global, global_index := get_global_index(vm, name);
+        if found_global && vm.current_realm.globals[global_index].type != .EMPTY {
             found = true;
         }
     }
@@ -977,13 +981,13 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
     if !found return .{ type = .BOOLEAN, boolean = false };
 
     enumerable := true;
-    if name == "cause" || name == "message" || name == "name" || name == "length" || name == "prototype" || name == "constructor" || starts_with(name, "@@") || obj.kind == .GLOBAL_PROXY {
+    if name == "cause" || name == "message" || name == "name" || name == "length" || name == "prototype" || name == "constructor" || starts_with(name, "@@") || target_object.kind == .GLOBAL_PROXY {
         enumerable = false;
     }
 
-    found_enum_attr, enum_attr_val := lookup_property(vm, obj, tprint("attr_enumerable_%", name));
-    if found_enum_attr && enum_attr_val.type == .BOOLEAN {
-        enumerable = enum_attr_val.boolean;
+    found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, target_object, tprint("attr_enumerable_%", name));
+    if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN {
+        enumerable = enumerable_attribute_value.boolean;
     }
 
     return .{ type = .BOOLEAN, boolean = enumerable };
@@ -1018,18 +1022,18 @@ object_get_own_property_names :: (vm: *Vm, this: Value, arguments: [] Value, is_
     if target_object.shape {
         for target_object.shape.property_names {
             if starts_with(it, "@@") || starts_with(it, "attr_") continue;
-            prop_name := it;
+            property_name := it;
             if target_object.shape.has_accessors {
                 if ends_with(it, "__getter__") {
-                    prop_name = slice(it, 0, it.count - 10);
+                    property_name = slice(it, 0, it.count - 10);
                 } else if ends_with(it, "__setter__") {
-                    prop_name = slice(it, 0, it.count - 10);
+                    property_name = slice(it, 0, it.count - 10);
                 }
             }
             if it_index < target_object.fields.count && target_object.fields[it_index].type != .EMPTY {
-                if !table_contains(*seen_names, prop_name) {
-                    array_add(*array_object.elements, Value.{ type = .STRING, s = allocate_string(vm, prop_name) });
-                    table_add(*seen_names, prop_name, true);
+                if !table_contains(*seen_names, property_name) {
+                    array_add(*array_object.elements, Value.{ type = .STRING, s = allocate_string(vm, property_name) });
+                    table_add(*seen_names, property_name, true);
                 }
             }
         }
@@ -1058,13 +1062,13 @@ object_get_own_property_symbols :: (vm: *Vm, this: Value, arguments: [] Value, i
         for target_object.shape.property_names {
             if starts_with(it, "@@") {
                 if it_index < target_object.fields.count && target_object.fields[it_index].type != .EMPTY {
-                    found, sym_val := table_find(*vm.symbol_values_by_key, it);
+                    found, symbol_value := table_find(*vm.symbol_values_by_key, it);
                     if found {
-                        array_add(*array_object.elements, sym_val);
+                        array_add(*array_object.elements, symbol_value);
                     } else if starts_with(it, "@@Symbol.") {
                         symbol_name := slice(it, 9, it.count - 9);
-                        found_sym, sym_val2 := lookup_property(vm, vm.current_realm.globals[get_or_add_global_index(vm, "Symbol")].object, symbol_name);
-                        if found_sym array_add(*array_object.elements, sym_val2);
+                        found_symbol, symbol_value_2 := lookup_property(vm, vm.current_realm.globals[get_or_add_global_index(vm, "Symbol")].object, symbol_name);
+                        if found_symbol array_add(*array_object.elements, symbol_value_2);
                     } else {
                         symbol_object := allocate_object(vm);
                         symbol_object.kind = .SYMBOL;

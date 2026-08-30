@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_bigint :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "BigInt", bigint_constructor, *vm.bigint_prototype, length = 1.0);
     if !object return;
@@ -6,6 +8,108 @@ init_vm_bigint :: (vm: *Vm) {
     add_instance_method(vm, prototype, "valueOf",  bigint_value_of);
     set_object_property(vm, prototype, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "BigInt" });
 }
+
+parse_string_to_bigint :: (string_input: string) -> s64, bool {
+    trimmed_string := trim(string_input);
+    if trimmed_string.count == 0 return 0, true;
+
+    if trimmed_string.count >= 2 && trimmed_string[0] == "0" {
+        character := trimmed_string[1];
+        if character == "b" || character == "B" {
+            digits := trimmed_string;
+            digits.data  += 2;
+            digits.count -= 2;
+
+            if digits.count == 0 return 0, false;
+
+            result: u64 = 0;
+
+            for digit_index: 0..digits.count-1 {
+                character := digits[digit_index];
+
+                if character < "0" || character > "1" return 0, false;
+
+                result = result * 2 + (cast(u64) (character - "0"));
+            }
+
+            return cast,no_check(s64) result, true;
+        } else if character == "o" || character == "O" {
+            digits := trimmed_string;
+            digits.data  += 2;
+            digits.count -= 2;
+
+            if digits.count == 0 return 0, false;
+
+            result: u64 = 0;
+
+            for digit_index: 0..digits.count-1 {
+                character := digits[digit_index];
+
+                if character < "0" || character > "7" return 0, false;
+
+                result = result * 8 + (cast(u64) (character - "0"));
+            }
+
+            return cast,no_check(s64) result, true;
+        } else if character == "x" || character == "X" {
+            digits := trimmed_string;
+            digits.data  += 2;
+            digits.count -= 2;
+
+            if digits.count == 0 return 0, false;
+
+            result: u64 = 0;
+
+            for digit_index: 0..digits.count-1 {
+                character := digits[digit_index];
+
+                digit: u64 = 255;
+
+                if      character >= "0" && character <= "9" digit = cast(u64) (character - "0");
+                else if character >= "a" && character <= "f" digit = cast(u64) (10 + character - "a");
+                else if character >= "A" && character <= "F" digit = cast(u64) (10 + character - "A");
+
+                if digit >= 16 return 0, false;
+
+                result = result * 16 + digit;
+            }
+
+            return cast,no_check(s64) result, true;
+        }
+    }
+
+    digits := trimmed_string;
+
+    sign: s64 = 1;
+
+    if digits[0] == "+" {
+        digits.data  += 1;
+        digits.count -= 1;
+    } else if digits[0] == "-" {
+        sign = -1;
+
+        digits.data  += 1;
+        digits.count -= 1;
+    }
+
+    if digits.count == 0 return 0, false;
+
+    result: u64 = 0;
+
+    for digit_index: 0..digits.count-1 {
+        character := digits[digit_index];
+
+        if character < "0" || character > "9" return 0, false;
+
+        result = result * 10 + (cast(u64) (character - "0"));
+    }
+
+    final_value := (cast,no_check(s64) result) * sign;
+
+    return final_value, true;
+}
+
+#scope_file
 
 bigint_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if is_new {
@@ -81,11 +185,11 @@ format_bigint_radix :: (vm: *Vm, number: s64, radix: int) -> string {
     buffer: [65] u8;
 
     index     := 65;
-    radix_u64 := cast(u64) radix;
+    radix_unsigned_64 := cast(u64) radix;
 
     while unsigned_number > 0 {
-        remainder := unsigned_number % radix_u64;
-        unsigned_number /= radix_u64;
+        remainder := unsigned_number % radix_unsigned_64;
+        unsigned_number /= radix_unsigned_64;
         index -= 1;
         buffer[index] = digits[remainder];
     }
@@ -131,104 +235,4 @@ bigint_value_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
     if error return .{};
 
     return value;
-}
-
-parse_string_to_bigint :: (string_input: string) -> s64, bool {
-    trimmed_string := trim(string_input);
-    if trimmed_string.count == 0 return 0, true;
-
-    if trimmed_string.count >= 2 && trimmed_string[0] == "0" {
-        character := trimmed_string[1];
-        if character == "b" || character == "B" {
-            digits := trimmed_string;
-            digits.data  += 2;
-            digits.count -= 2;
-
-            if digits.count == 0 return 0, false;
-
-            result: u64 = 0;
-
-            for i: 0..digits.count-1 {
-                character := digits[i];
-
-                if character < "0" || character > "1" return 0, false;
-
-                result = result * 2 + (cast(u64) (character - "0"));
-            }
-
-            return cast,no_check(s64) result, true;
-        } else if character == "o" || character == "O" {
-            digits := trimmed_string;
-            digits.data  += 2;
-            digits.count -= 2;
-
-            if digits.count == 0 return 0, false;
-
-            result: u64 = 0;
-
-            for i: 0..digits.count-1 {
-                character := digits[i];
-
-                if character < "0" || character > "7" return 0, false;
-
-                result = result * 8 + (cast(u64) (character - "0"));
-            }
-
-            return cast,no_check(s64) result, true;
-        } else if character == "x" || character == "X" {
-            digits := trimmed_string;
-            digits.data  += 2;
-            digits.count -= 2;
-
-            if digits.count == 0 return 0, false;
-
-            result: u64 = 0;
-
-            for i: 0..digits.count-1 {
-                character := digits[i];
-
-                digit: u64 = 255;
-
-                if      character >= "0" && character <= "9" digit = cast(u64) (character - "0");
-                else if character >= "a" && character <= "f" digit = cast(u64) (10 + character - "a");
-                else if character >= "A" && character <= "F" digit = cast(u64) (10 + character - "A");
-
-                if digit >= 16 return 0, false;
-
-                result = result * 16 + digit;
-            }
-
-            return cast,no_check(s64) result, true;
-        }
-    }
-
-    digits := trimmed_string;
-
-    sign: s64 = 1;
-
-    if digits[0] == "+" {
-        digits.data  += 1;
-        digits.count -= 1;
-    } else if digits[0] == "-" {
-        sign = -1;
-
-        digits.data  += 1;
-        digits.count -= 1;
-    }
-
-    if digits.count == 0 return 0, false;
-
-    result: u64 = 0;
-
-    for i: 0..digits.count-1 {
-        character := digits[i];
-
-        if character < "0" || character > "9" return 0, false;
-
-        result = result * 10 + (cast(u64) (character - "0"));
-    }
-
-    final_value := (cast,no_check(s64) result) * sign;
-
-    return final_value, true;
 }

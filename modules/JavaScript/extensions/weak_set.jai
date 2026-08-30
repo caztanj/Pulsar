@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_weak_set :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "WeakSet", weak_set_constructor, *vm.weak_set_prototype, length = 0.0);
     if !object return;
@@ -9,18 +11,20 @@ init_vm_weak_set :: (vm: *Vm) {
     add_instance_method(vm, prototype, "add",    weak_set_add,    length = 1.0);
 }
 
+#scope_file
+
 weak_set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
         throw_exception(vm, "TypeError: Constructor WeakSet requires 'new'");
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.weak_set_prototype, "WeakSet");
+    ok, prototype := get_prototype_from_constructor(vm, this, vm.weak_set_prototype, "WeakSet");
     if !ok return .{};
 
     object := allocate_object(vm);
     object.kind = .WEAK_SET;
-    object.prototype = proto;
+    object.prototype = prototype;
 
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
         iterable := arguments[0];
@@ -40,36 +44,36 @@ weak_set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         }
 
         if iterable.type == .OBJECT || iterable.type == .ARRAY {
-            found_iter, iter_fn := lookup_property(vm, iterable.object, "@@Symbol.iterator");
+            found_iterator, iterator_function := lookup_property(vm, iterable.object, "@@Symbol.iterator");
             if vm.has_exception return .{};
-            if found_iter && (iter_fn.type == .FUNCTION || iter_fn.type == .NATIVE_FUNCTION) {
-                iterator := call_value(vm, iterable, iter_fn, .[]);
+            if found_iterator && (iterator_function.type == .FUNCTION || iterator_function.type == .NATIVE_FUNCTION) {
+                iterator := call_value(vm, iterable, iterator_function, .[]);
                 if vm.has_exception return .{};
                 if iterator.type != .OBJECT && iterator.type != .ARRAY return .{};
 
-                found_next, next_fn := lookup_property(vm, iterator.object, "next");
+                found_next, next_function := lookup_property(vm, iterator.object, "next");
                 if vm.has_exception return .{};
-                if !found_next || (next_fn.type != .FUNCTION && next_fn.type != .NATIVE_FUNCTION) {
+                if !found_next || (next_function.type != .FUNCTION && next_function.type != .NATIVE_FUNCTION) {
                     throw_exception(vm, "TypeError: Iterator next is not callable");
                     return .{};
                 }
 
                 while true {
-                    next_res := call_value(vm, iterator, next_fn, .[]);
+                    next_result := call_value(vm, iterator, next_function, .[]);
                     if vm.has_exception return .{};
-                    if next_res.type != .OBJECT && next_res.type != .ARRAY {
+                    if next_result.type != .OBJECT && next_result.type != .ARRAY {
                         throw_exception(vm, "TypeError: Iterator result is not an object");
                         return .{};
                     }
 
-                    found_done, done_val := lookup_property(vm, next_res.object, "done");
+                    found_done, done_value := lookup_property(vm, next_result.object, "done");
                     if vm.has_exception return .{};
-                    if found_done && is_truthy(done_val) break;
+                    if found_done && is_truthy(done_value) break;
 
-                    found_value, item_val := lookup_property(vm, next_res.object, "value");
+                    found_value, item_value := lookup_property(vm, next_result.object, "value");
                     if vm.has_exception return .{};
                     if found_value {
-                        call_value(vm, Value.{ type = .OBJECT, object = object }, adder, .[item_val]);
+                        call_value(vm, Value.{ type = .OBJECT, object = object }, adder, .[item_value]);
                         if vm.has_exception {
                             iterator_close(vm, iterator);
                             return .{};

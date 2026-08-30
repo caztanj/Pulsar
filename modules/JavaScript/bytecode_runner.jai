@@ -867,7 +867,7 @@ Call_Frame :: struct {
 }
 
 Timer :: struct {
-    id: int;
+    timer_id: int;
     callback: Value;
     arguments: [..] Value;
     trigger_time: float64;

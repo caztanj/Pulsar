@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_weak_map :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "WeakMap", weak_map_constructor, *vm.weak_map_prototype, length = 0.0);
     if !object return;
@@ -37,18 +39,20 @@ iterator_close :: (vm: *Vm, iterator: Value) {
     }
 }
 
+#scope_file
+
 weak_map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
         throw_exception(vm, "TypeError: Constructor WeakMap requires 'new'");
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.weak_map_prototype, "WeakMap");
+    ok, prototype := get_prototype_from_constructor(vm, this, vm.weak_map_prototype, "WeakMap");
     if !ok return .{};
 
     object := allocate_object(vm);
     object.kind = .WEAK_MAP;
-    object.prototype = proto;
+    object.prototype = prototype;
 
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
         iterable := arguments[0];
@@ -59,41 +63,41 @@ weak_map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
             return .{};
         }
 
-        iterator_obj: *Gc_Object;
+        iterator_object: *Gc_Object;
         if iterable.type == .OBJECT || iterable.type == .ARRAY || iterable.type == .FUNCTION || iterable.type == .NATIVE_FUNCTION || iterable.type == .SYMBOL {
-            iterator_obj = iterable.object;
+            iterator_object = iterable.object;
         } else if iterable.type == .GENERATOR {
-            iterator_obj = iterable.generator_object;
+            iterator_object = iterable.generator_object;
         } else if iterable.type == .STRING {
-            iterator_obj = vm.string_prototype;
+            iterator_object = vm.string_prototype;
         } else if iterable.type == .NUMBER {
-            iterator_obj = vm.number_prototype;
+            iterator_object = vm.number_prototype;
         } else if iterable.type == .BOOLEAN {
-            iterator_obj = vm.boolean_prototype;
+            iterator_object = vm.boolean_prototype;
         } else {
             throw_exception(vm, "TypeError: iterable is not an object");
             return .{};
         }
 
-        found_method, method := lookup_property(vm, iterator_obj, "@@Symbol.iterator");
+        found_method, method := lookup_property(vm, iterator_object, "@@Symbol.iterator");
         if vm.has_exception return .{};
 
         if !found_method || method.type == .UNDEFINED || method.type == .NULL {
-            if iterable.type == .ARRAY && iterator_obj && iterator_obj.kind == .ARRAY {
-                for iterator_obj.elements {
+            if iterable.type == .ARRAY && iterator_object && iterator_object.kind == .ARRAY {
+                for iterator_object.elements {
                     if it.type != .OBJECT && it.type != .ARRAY {
                         throw_exception(vm, "TypeError: Iterator value is not an entry object");
                         return .{};
                     }
-                    found_0, k := lookup_property(vm, it.object, "0");
+                    found_0, entry_key := lookup_property(vm, it.object, "0");
                     if vm.has_exception return .{};
-                    if !found_0 k = .{ type = .UNDEFINED };
+                    if !found_0 entry_key = .{ type = .UNDEFINED };
 
-                    found_1, v := lookup_property(vm, it.object, "1");
+                    found_1, entry_value := lookup_property(vm, it.object, "1");
                     if vm.has_exception return .{};
-                    if !found_1 v = .{ type = .UNDEFINED };
+                    if !found_1 entry_value = .{ type = .UNDEFINED };
 
-                    call_value(vm, Value.{ type = .OBJECT, object = object }, adder, .[k, v]);
+                    call_value(vm, Value.{ type = .OBJECT, object = object }, adder, .[entry_key, entry_value]);
                     if vm.has_exception return .{};
                 }
                 return .{ type = .OBJECT, object = object };
@@ -160,21 +164,21 @@ weak_map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                 return .{};
             }
 
-            found_k, key := lookup_property(vm, value.object, "0");
+            found_entry_key, key := lookup_property(vm, value.object, "0");
             if vm.has_exception {
                 iterator_close(vm, iterator);
                 return .{};
             }
-            if !found_k key = .{ type = .UNDEFINED };
+            if !found_entry_key key = .{ type = .UNDEFINED };
 
-            found_v, val := lookup_property(vm, value.object, "1");
+            found_entry_value, entry_value := lookup_property(vm, value.object, "1");
             if vm.has_exception {
                 iterator_close(vm, iterator);
                 return .{};
             }
-            if !found_v val = .{ type = .UNDEFINED };
+            if !found_entry_value entry_value = .{ type = .UNDEFINED };
 
-            call_value(vm, Value.{ type = .OBJECT, object = object }, adder, .[key, val]);
+            call_value(vm, Value.{ type = .OBJECT, object = object }, adder, .[key, entry_value]);
             if vm.has_exception {
                 iterator_close(vm, iterator);
                 return .{};

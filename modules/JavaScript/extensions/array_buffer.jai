@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_array_buffer :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "ArrayBuffer", array_buffer_constructor, *vm.array_buffer_prototype, length = 1.0);
     if object {
@@ -14,6 +16,8 @@ init_vm_array_buffer :: (vm: *Vm) {
         add_instance_method(vm, shared_array_buffer_prototype, "byteLength__getter__", array_buffer_byte_length_getter);
     }
 }
+
+#scope_file
 
 array_buffer_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {

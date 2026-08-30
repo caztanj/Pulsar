@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_reflect :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Reflect");
     if !object return;
@@ -7,6 +9,8 @@ init_vm_reflect :: (vm: *Vm) {
     add_static_method(vm, object, "construct", reflect_construct);
 }
 
+#scope_file
+
 reflect_construct :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count < 2 {
         throw_exception(vm, "TypeError: Reflect.construct requires at least 2 arguments");
@@ -14,7 +18,7 @@ reflect_construct :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     }
 
     target := arguments[0];
-    args_list := arguments[1];
+    arguments_list := arguments[1];
 
     new_target := target;
     if arguments.count >= 3 {
@@ -31,18 +35,18 @@ reflect_construct :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
         return .{};
     }
 
-    extracted_args: [..] Value;
-    extracted_args.allocator = temp;
+    extracted_arguments: [..] Value;
+    extracted_arguments.allocator = temp;
 
-    if args_list.type == .OBJECT || args_list.type == .ARRAY {
-        if args_list.object {
-            for args_list.object.elements {
-                if it.type != .EMPTY array_add(*extracted_args, it);
+    if arguments_list.type == .OBJECT || arguments_list.type == .ARRAY {
+        if arguments_list.object {
+            for arguments_list.object.elements {
+                if it.type != .EMPTY array_add(*extracted_arguments, it);
             }
         }
     }
 
-    result := call_value(vm, new_target, target, extracted_args, true);
+    result := call_value(vm, new_target, target, extracted_arguments, true);
 
     return result;
 }

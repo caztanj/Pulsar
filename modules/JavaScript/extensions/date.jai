@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_date :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Date", date_constructor, *vm.date_prototype, length = 7.0);
     if !object return;
@@ -22,6 +24,8 @@ init_vm_date :: (vm: *Vm) {
     add_static_method(vm, object, "parse", date_parse);
     add_static_method(vm, object, "UTC",   date_utc);
 }
+
+#scope_file
 
 is_leap_year :: (year: int) -> bool {
     return (year % 4 == 0) && (year % 100 != 0 || year % 400 == 0);
@@ -463,17 +467,6 @@ get_apollo_from_millis :: (milliseconds: float64) -> Apollo_Time {
     return APOLLO_TIME_FOR_JAN_1_1970 + difference;
 }
 
-Date_Components :: struct {
-    year: int;
-    month: int;       // 0..11
-    day: int;         // 1..31
-    day_of_week: int; // 0..6 (Sun=0, Mon=1, ...)
-    hour: int;        // 0..23
-    minute: int;      // 0..59
-    second: int;      // 0..59
-    millisecond: int; // 0..999
-}
-
 millis_to_components :: (milliseconds: float64) -> Date_Components {
     components: Date_Components;
 
@@ -627,9 +620,9 @@ date_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     year_string  := format_year_string(components.year);
 
     formatted_string := sprint("% % % % %:%:% GMT", day_string, month_string, formatInt(components.day, minimum_digits = 2), year_string, formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2),, temp);
-    alloc_str := allocate_string(vm, formatted_string);
+    allocated_string := allocate_string(vm, formatted_string);
 
-    return .{ type = .STRING, s = alloc_str };
+    return .{ type = .STRING, s = allocated_string };
 }
 
 date_to_iso_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -644,9 +637,9 @@ date_to_iso_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     year_string := format_year_string(components.year);
 
     formatted_string := sprint("%-%-%T%:%:%.%Z", year_string, formatInt(components.month + 1, minimum_digits = 2), formatInt(components.day, minimum_digits = 2), formatInt(components.hour, minimum_digits = 2), formatInt(components.minute, minimum_digits = 2), formatInt(components.second, minimum_digits = 2), formatInt(components.millisecond, minimum_digits = 3),, temp);
-    alloc_str := allocate_string(vm, formatted_string);
+    allocated_string := allocate_string(vm, formatted_string);
 
-    return .{ type = .STRING, s = alloc_str };
+    return .{ type = .STRING, s = allocated_string };
 }
 
 date_to_primitive :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -710,5 +703,17 @@ date_to_primitive :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     return .{};
 }
 
+Date_Components :: struct {
+    year: int;
+    month: int;       // 0..11
+    day: int;         // 1..31
+    day_of_week: int; // 0..6 (Sun=0, Mon=1, ...)
+    hour: int;        // 0..23
+    minute: int;      // 0..59
+    second: int;      // 0..59
+    millisecond: int; // 0..999
+}
+
 MONTH_NAMES :: string.["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 DAY_NAMES   :: string.["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

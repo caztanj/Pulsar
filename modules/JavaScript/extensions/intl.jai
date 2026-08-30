@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_intl :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Intl");
     if !object return;
@@ -29,6 +31,8 @@ init_vm_intl :: (vm: *Vm) {
     add_static_method(vm, date_time_format_object, "supportedLocalesOf", intl_supported_locales_of);
     set_object_property(vm, object, "DateTimeFormat", date_time_format_value);
 }
+
+#scope_file
 
 intl_supported_locales_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     array := allocate_object(vm);

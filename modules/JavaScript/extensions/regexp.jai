@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_regexp :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "RegExp", regexp_constructor, *vm.regexp_prototype, length = 2.0);
     if !object return;
@@ -29,38 +31,40 @@ is_regexp :: (vm: *Vm, argument: Value) -> bool {
     return argument.object.kind == .REGEXP;
 }
 
-is_braced_quantifier :: (pattern: string, index: int) -> is_quant: bool, len: int, min_val: int, max_val: int, has_error: bool {
+#scope_file
+
+is_braced_quantifier :: (pattern: string, index: int) -> is_quantifier: bool, length: int, min_value: int, max_value: int, has_error: bool {
     if index >= pattern.count || pattern[index] != #char "{" return false, 0, 0, 0, false;
-    j := index + 1;
-    if j >= pattern.count || !(pattern[j] >= #char "0" && pattern[j] <= #char "9") return false, 0, 0, 0, false;
+    inner_index := index + 1;
+    if inner_index >= pattern.count || !(pattern[inner_index] >= #char "0" && pattern[inner_index] <= #char "9") return false, 0, 0, 0, false;
 
-    min_val := 0;
-    while j < pattern.count && pattern[j] >= #char "0" && pattern[j] <= #char "9" {
-        min_val = min_val * 10 + (pattern[j] - #char "0");
-        j += 1;
+    min_value := 0;
+    while inner_index < pattern.count && pattern[inner_index] >= #char "0" && pattern[inner_index] <= #char "9" {
+        min_value = min_value * 10 + (pattern[inner_index] - #char "0");
+        inner_index += 1;
     }
 
-    if j < pattern.count && pattern[j] == #char "}" {
-        len := (j + 1) - index;
-        return true, len, min_val, min_val, false;
+    if inner_index < pattern.count && pattern[inner_index] == #char "}" {
+        length := (inner_index + 1) - index;
+        return true, length, min_value, min_value, false;
     }
 
-    if j < pattern.count && pattern[j] == #char "," {
-        j += 1;
-        if j < pattern.count && pattern[j] == #char "}" {
-            len := (j + 1) - index;
-            return true, len, min_val, -1, false;
+    if inner_index < pattern.count && pattern[inner_index] == #char "," {
+        inner_index += 1;
+        if inner_index < pattern.count && pattern[inner_index] == #char "}" {
+            length := (inner_index + 1) - index;
+            return true, length, min_value, -1, false;
         }
-        if j < pattern.count && pattern[j] >= #char "0" && pattern[j] <= #char "9" {
-            max_val := 0;
-            while j < pattern.count && pattern[j] >= #char "0" && pattern[j] <= #char "9" {
-                max_val = max_val * 10 + (pattern[j] - #char "0");
-                j += 1;
+        if inner_index < pattern.count && pattern[inner_index] >= #char "0" && pattern[inner_index] <= #char "9" {
+            max_value := 0;
+            while inner_index < pattern.count && pattern[inner_index] >= #char "0" && pattern[inner_index] <= #char "9" {
+                max_value = max_value * 10 + (pattern[inner_index] - #char "0");
+                inner_index += 1;
             }
-            if j < pattern.count && pattern[j] == #char "}" {
-                len := (j + 1) - index;
-                has_error := (min_val > max_val);
-                return true, len, min_val, max_val, has_error;
+            if inner_index < pattern.count && pattern[inner_index] == #char "}" {
+                length := (inner_index + 1) - index;
+                has_error := (min_value > max_value);
+                return true, length, min_value, max_value, has_error;
             }
         }
     }
@@ -70,18 +74,18 @@ is_braced_quantifier :: (pattern: string, index: int) -> is_quant: bool, len: in
 
 validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -> bool {
     valid_flags := "gimsuyvd";
-    for i: 0..flags.count-1 {
-        c := flags[i];
+    for flag_index: 0..flags.count-1 {
+        character := flags[flag_index];
         found := false;
-        for j: 0..valid_flags.count-1 {
-            if valid_flags[j] == c { found = true; break; }
+        for search_index: 0..valid_flags.count-1 {
+            if valid_flags[search_index] == character { found = true; break; }
         }
         if !found {
             throw_exception(vm, tprint("SyntaxError: Invalid regular expression flags: %", flags));
             return false;
         }
-        for j: i+1..flags.count-1 {
-            if flags[j] == c {
+        for duplicate_index: flag_index+1..flags.count-1 {
+            if flags[duplicate_index] == character {
                 throw_exception(vm, tprint("SyntaxError: Duplicate regular expression flag: %", flags));
                 return false;
             }
@@ -94,54 +98,54 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
     // Validate modifier groups (?ims-ims:...)
     {
         in_class := false;
-        i := 0;
-        while i < pattern.count {
-            if pattern[i] == #char "\\" {
-                i += 2;
+        pattern_index := 0;
+        while pattern_index < pattern.count {
+            if pattern[pattern_index] == #char "\\" {
+                pattern_index += 2;
                 continue;
             }
-            if pattern[i] == #char "[" && !in_class {
+            if pattern[pattern_index] == #char "[" && !in_class {
                 in_class = true;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
-            if pattern[i] == #char "]" && in_class {
+            if pattern[pattern_index] == #char "]" && in_class {
                 in_class = false;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
             if in_class {
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
 
-            if pattern[i] == #char "(" && i + 1 < pattern.count && pattern[i + 1] == #char "?" {
-                j := i + 2;
-                if j < pattern.count {
-                    c := pattern[j];
-                    if c == #char "=" || c == #char "!" || c == #char ":" || c == #char "<" {
-                        i += 2;
+            if pattern[pattern_index] == #char "(" && pattern_index + 1 < pattern.count && pattern[pattern_index + 1] == #char "?" {
+                inner_index := pattern_index + 2;
+                if inner_index < pattern.count {
+                    character := pattern[inner_index];
+                    if character == #char "=" || character == #char "!" || character == #char ":" || character == #char "<" {
+                        pattern_index += 2;
                         continue;
                     }
-                    add_flags_start := j;
-                    while j < pattern.count && pattern[j] != #char "-" && pattern[j] != #char ":" && pattern[j] != #char ")" {
-                        j += 1;
+                    add_flags_start := inner_index;
+                    while inner_index < pattern.count && pattern[inner_index] != #char "-" && pattern[inner_index] != #char ":" && pattern[inner_index] != #char ")" {
+                        inner_index += 1;
                     }
-                    add_flags := slice(pattern, add_flags_start, j - add_flags_start);
+                    add_flags := slice(pattern, add_flags_start, inner_index - add_flags_start);
 
                     has_remove := false;
                     remove_flags := "";
-                    if j < pattern.count && pattern[j] == #char "-" {
+                    if inner_index < pattern.count && pattern[inner_index] == #char "-" {
                         has_remove = true;
-                        j += 1;
-                        remove_flags_start := j;
-                        while j < pattern.count && pattern[j] != #char ":" && pattern[j] != #char ")" {
-                            j += 1;
+                        inner_index += 1;
+                        remove_flags_start := inner_index;
+                        while inner_index < pattern.count && pattern[inner_index] != #char ":" && pattern[inner_index] != #char ")" {
+                            inner_index += 1;
                         }
-                        remove_flags = slice(pattern, remove_flags_start, j - remove_flags_start);
+                        remove_flags = slice(pattern, remove_flags_start, inner_index - remove_flags_start);
                     }
 
-                    if j >= pattern.count || pattern[j] != #char ":" {
+                    if inner_index >= pattern.count || pattern[inner_index] != #char ":" {
                         throw_exception(vm, "SyntaxError: Invalid modifier group syntax in regular expression");
                         return false;
                     }
@@ -151,14 +155,14 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
                         return false;
                     }
 
-                    for a_idx: 0..add_flags.count-1 {
-                        fc := add_flags[a_idx];
-                        if fc != #char "i" && fc != #char "m" && fc != #char "s" {
+                    for attribute_index: 0..add_flags.count-1 {
+                        flag_character := add_flags[attribute_index];
+                        if flag_character != #char "i" && flag_character != #char "m" && flag_character != #char "s" {
                             throw_exception(vm, "SyntaxError: Invalid modifier flag in regular expression");
                             return false;
                         }
-                        for a_idx2: a_idx+1..add_flags.count-1 {
-                            if add_flags[a_idx2] == fc {
+                        for attribute_index_2: attribute_index+1..add_flags.count-1 {
+                            if add_flags[attribute_index_2] == flag_character {
                                 throw_exception(vm, "SyntaxError: Duplicate modifier flag in regular expression");
                                 return false;
                             }
@@ -166,20 +170,20 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
                     }
 
                     if has_remove {
-                        for r_idx: 0..remove_flags.count-1 {
-                            fc := remove_flags[r_idx];
-                            if fc != #char "i" && fc != #char "m" && fc != #char "s" {
+                        for realm_index: 0..remove_flags.count-1 {
+                            flag_character := remove_flags[realm_index];
+                            if flag_character != #char "i" && flag_character != #char "m" && flag_character != #char "s" {
                                 throw_exception(vm, "SyntaxError: Invalid modifier flag in regular expression");
                                 return false;
                             }
-                            for r_idx2: r_idx+1..remove_flags.count-1 {
-                                if remove_flags[r_idx2] == fc {
+                            for realm_index_2: realm_index+1..remove_flags.count-1 {
+                                if remove_flags[realm_index_2] == flag_character {
                                     throw_exception(vm, "SyntaxError: Duplicate modifier flag in regular expression");
                                     return false;
                                 }
                             }
-                            for a_idx: 0..add_flags.count-1 {
-                                if add_flags[a_idx] == fc {
+                            for attribute_index: 0..add_flags.count-1 {
+                                if add_flags[attribute_index] == flag_character {
                                     throw_exception(vm, "SyntaxError: Modifier flag cannot be both added and removed in regular expression");
                                     return false;
                                 }
@@ -187,12 +191,12 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
                         }
                     }
 
-                    i = j + 1;
+                    pattern_index = inner_index + 1;
                     continue;
                 }
             }
 
-            i += 1;
+            pattern_index += 1;
         }
     }
 
@@ -201,10 +205,10 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
         in_class := false;
         can_quantify := false;
         is_quantified := false;
-        i := 0;
-        while i < pattern.count {
-            if pattern[i] == #char "\\" {
-                i += 2;
+        pattern_index := 0;
+        while pattern_index < pattern.count {
+            if pattern[pattern_index] == #char "\\" {
+                pattern_index += 2;
                 if !in_class {
                     can_quantify = true;
                     is_quantified = false;
@@ -212,78 +216,78 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
                 continue;
             }
 
-            if pattern[i] == #char "[" && !in_class {
+            if pattern[pattern_index] == #char "[" && !in_class {
                 in_class = true;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
 
-            if pattern[i] == #char "]" && in_class {
+            if pattern[pattern_index] == #char "]" && in_class {
                 in_class = false;
                 can_quantify = true;
                 is_quantified = false;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
 
             if in_class {
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
 
-            if pattern[i] == #char "(" {
-                if i + 1 < pattern.count && pattern[i + 1] == #char "?" {
-                    i += 2;
+            if pattern[pattern_index] == #char "(" {
+                if pattern_index + 1 < pattern.count && pattern[pattern_index + 1] == #char "?" {
+                    pattern_index += 2;
                 } else {
-                    i += 1;
+                    pattern_index += 1;
                 }
                 can_quantify = false;
                 is_quantified = false;
                 continue;
             }
 
-            if pattern[i] == #char ")" {
+            if pattern[pattern_index] == #char ")" {
                 can_quantify = true;
                 is_quantified = false;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
 
-            if pattern[i] == #char "|" {
+            if pattern[pattern_index] == #char "|" {
                 can_quantify = false;
                 is_quantified = false;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
 
-            if pattern[i] == #char "*" || pattern[i] == #char "+" {
+            if pattern[pattern_index] == #char "*" || pattern[pattern_index] == #char "+" {
                 if !can_quantify {
-                    throw_exception(vm, tprint("SyntaxError: Invalid regular expression quantifier '%' without target", pattern[i]));
+                    throw_exception(vm, tprint("SyntaxError: Invalid regular expression quantifier '%' without target", pattern[pattern_index]));
                     return false;
                 }
-                i += 1;
-                if i < pattern.count && pattern[i] == #char "?" i += 1;
+                pattern_index += 1;
+                if pattern_index < pattern.count && pattern[pattern_index] == #char "?" pattern_index += 1;
                 can_quantify = false;
                 is_quantified = true;
                 continue;
             }
 
-            if pattern[i] == #char "?" {
+            if pattern[pattern_index] == #char "?" {
                 if !can_quantify {
                     throw_exception(vm, "SyntaxError: Invalid regular expression quantifier '?' without target");
                     return false;
                 }
-                i += 1;
-                if i < pattern.count && pattern[i] == #char "?" i += 1;
+                pattern_index += 1;
+                if pattern_index < pattern.count && pattern[pattern_index] == #char "?" pattern_index += 1;
                 can_quantify = false;
                 is_quantified = true;
                 continue;
             }
 
-            if pattern[i] == #char "{" {
-                is_quant, qlen, min_v, max_v, err := is_braced_quantifier(pattern, i);
-                if is_quant {
-                    if err {
+            if pattern[pattern_index] == #char "{" {
+                is_quantifier, quantifier_length, min_value, max_value, error_message := is_braced_quantifier(pattern, pattern_index);
+                if is_quantifier {
+                    if error_message {
                         throw_exception(vm, "SyntaxError: Invalid regular expression quantifier: numbers out of order in {}");
                         return false;
                     }
@@ -291,8 +295,8 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
                         throw_exception(vm, "SyntaxError: Invalid regular expression quantifier '{}' without target");
                         return false;
                     }
-                    i += qlen;
-                    if i < pattern.count && pattern[i] == #char "?" i += 1;
+                    pattern_index += quantifier_length;
+                    if pattern_index < pattern.count && pattern[pattern_index] == #char "?" pattern_index += 1;
                     can_quantify = false;
                     is_quantified = true;
                     continue;
@@ -303,124 +307,86 @@ validate_regexp_pattern_and_flags :: (vm: *Vm, pattern: string, flags: string) -
                     }
                     can_quantify = true;
                     is_quantified = false;
-                    i += 1;
+                    pattern_index += 1;
                     continue;
                 }
             }
 
             can_quantify = true;
             is_quantified = false;
-            i += 1;
+            pattern_index += 1;
         }
     }
-
-parse_unicode_class_atom :: (pattern: string, i: int) -> is_atom: bool, is_class_escape: bool, next_i: int {
-    if i >= pattern.count || pattern[i] == #char "]" return false, false, i;
-
-    if pattern[i] == #char "\\" {
-        if i + 1 >= pattern.count return false, false, i;
-        c := pattern[i + 1];
-        if c == #char "d" || c == #char "D" || c == #char "s" || c == #char "S" || c == #char "w" || c == #char "W" {
-            return true, true, i + 2;
-        }
-        if c == #char "p" || c == #char "P" {
-            j := i + 2;
-            if j < pattern.count && pattern[j] == #char "{" {
-                while j < pattern.count && pattern[j] != #char "}" j += 1;
-                if j < pattern.count j += 1;
-            }
-            return true, true, j;
-        }
-        if c == #char "u" && i + 2 < pattern.count && pattern[i + 2] == #char "{" {
-            j := i + 3;
-            while j < pattern.count && pattern[j] != #char "}" j += 1;
-            if j < pattern.count j += 1;
-            return true, false, j;
-        }
-        if c == #char "u" {
-            return true, false, min(i + 6, pattern.count);
-        }
-        if c == #char "x" {
-            return true, false, min(i + 4, pattern.count);
-        }
-        if c == #char "c" {
-            return true, false, min(i + 3, pattern.count);
-        }
-        return true, false, i + 2;
-    }
-
-    return true, false, i + 1;
-}
 
     if is_unicode {
         // Validate character class ranges
         {
-            i := 0;
-            while i < pattern.count {
-                if pattern[i] == #char "\\" {
-                    i += 2;
+            pattern_index := 0;
+            while pattern_index < pattern.count {
+                if pattern[pattern_index] == #char "\\" {
+                    pattern_index += 2;
                     continue;
                 }
-                if pattern[i] == #char "[" {
-                    i += 1;
-                    if i < pattern.count && pattern[i] == #char "^" i += 1;
+                if pattern[pattern_index] == #char "[" {
+                    pattern_index += 1;
+                    if pattern_index < pattern.count && pattern[pattern_index] == #char "^" pattern_index += 1;
 
                     has_prev_atom := false;
                     prev_is_class_escape := false;
 
-                    while i < pattern.count && pattern[i] != #char "]" {
-                        if pattern[i] == #char "-" && has_prev_atom {
-                            is_atom, next_is_class_esc, after_atom_i := parse_unicode_class_atom(pattern, i + 1);
+                    while pattern_index < pattern.count && pattern[pattern_index] != #char "]" {
+                        if pattern[pattern_index] == #char "-" && has_prev_atom {
+                            is_atom, next_is_class_escape, after_atom_index := parse_unicode_class_atom(pattern, pattern_index + 1);
                             if is_atom {
-                                if prev_is_class_escape || next_is_class_esc {
+                                if prev_is_class_escape || next_is_class_escape {
                                     throw_exception(vm, "SyntaxError: Invalid regular expression: Character class escape not allowed in range in unicode regular expression");
                                     return false;
                                 }
-                                i = after_atom_i;
+                                pattern_index = after_atom_index;
                                 has_prev_atom = false;
                                 prev_is_class_escape = false;
                                 continue;
                             }
                         }
 
-                        is_atom, is_class_esc, next_i := parse_unicode_class_atom(pattern, i);
+                        is_atom, is_class_escape, next_index := parse_unicode_class_atom(pattern, pattern_index);
                         if !is_atom break;
-                        i = next_i;
+                        pattern_index = next_index;
                         has_prev_atom = true;
-                        prev_is_class_escape = is_class_esc;
+                        prev_is_class_escape = is_class_escape;
                     }
 
-                    if i < pattern.count && pattern[i] == #char "]" {
-                        i += 1;
+                    if pattern_index < pattern.count && pattern[pattern_index] == #char "]" {
+                        pattern_index += 1;
                     }
                     continue;
                 }
-                i += 1;
+                pattern_index += 1;
             }
         }
 
         capture_groups := 0;
         in_class := false;
-        i := 0;
-        while i < pattern.count {
-            if pattern[i] == #char "\\" {
-                i += 2;
+        pattern_index := 0;
+        while pattern_index < pattern.count {
+            if pattern[pattern_index] == #char "\\" {
+                pattern_index += 2;
                 continue;
             }
-            if pattern[i] == #char "[" && !in_class {
+            if pattern[pattern_index] == #char "[" && !in_class {
                 in_class = true;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
-            if pattern[i] == #char "]" && in_class {
+            if pattern[pattern_index] == #char "]" && in_class {
                 in_class = false;
-                i += 1;
+                pattern_index += 1;
                 continue;
             }
-            if !in_class && pattern[i] == #char "(" {
-                if i + 1 < pattern.count && pattern[i + 1] == #char "?" {
-                    if i + 2 < pattern.count && pattern[i + 2] == #char "<" {
-                        if i + 3 < pattern.count && pattern[i + 3] != #char "=" && pattern[i + 3] != #char "!" {
+            if !in_class && pattern[pattern_index] == #char "(" {
+                if pattern_index + 1 < pattern.count && pattern[pattern_index + 1] == #char "?" {
+                    if pattern_index + 2 < pattern.count && pattern[pattern_index + 2] == #char "<" {
+                        if pattern_index + 3 < pattern.count && pattern[pattern_index + 3] != #char "=" && pattern[pattern_index + 3] != #char "!" {
                             capture_groups += 1;
                         }
                     }
@@ -428,65 +394,65 @@ parse_unicode_class_atom :: (pattern: string, i: int) -> is_atom: bool, is_class
                     capture_groups += 1;
                 }
             }
-            i += 1;
+            pattern_index += 1;
         }
 
         in_class = false;
-        i = 0;
-        while i < pattern.count {
-            if pattern[i] == #char "\\" {
-                if i + 1 >= pattern.count {
+        pattern_index = 0;
+        while pattern_index < pattern.count {
+            if pattern[pattern_index] == #char "\\" {
+                if pattern_index + 1 >= pattern.count {
                     throw_exception(vm, "SyntaxError: Incomplete escape sequence in regular expression");
                     return false;
                 }
-                next_c := pattern[i + 1];
-                if next_c == #char "0" {
-                    if i + 2 < pattern.count && pattern[i + 2] >= #char "0" && pattern[i + 2] <= #char "9" {
-                        throw_exception(vm, tprint("SyntaxError: Invalid octal escape '\\0%' in unicode regular expression", pattern[i + 2]));
+                next_character := pattern[pattern_index + 1];
+                if next_character == #char "0" {
+                    if pattern_index + 2 < pattern.count && pattern[pattern_index + 2] >= #char "0" && pattern[pattern_index + 2] <= #char "9" {
+                        throw_exception(vm, tprint("SyntaxError: Invalid octal escape '\0%' in unicode regular expression", pattern[pattern_index + 2]));
                         return false;
                     }
-                    i += 2;
+                    pattern_index += 2;
                     continue;
-                } else if next_c >= #char "1" && next_c <= #char "9" {
+                } else if next_character >= #char "1" && next_character <= #char "9" {
                     if in_class {
                         throw_exception(vm, "SyntaxError: Invalid decimal escape in character class in unicode regular expression");
                         return false;
                     }
-                    num := 0;
-                    j := i + 1;
-                    while j < pattern.count && pattern[j] >= #char "0" && pattern[j] <= #char "9" {
-                        num = num * 10 + (pattern[j] - #char "0");
-                        j += 1;
+                    number_value := 0;
+                    inner_index := pattern_index + 1;
+                    while inner_index < pattern.count && pattern[inner_index] >= #char "0" && pattern[inner_index] <= #char "9" {
+                        number_value = number_value * 10 + (pattern[inner_index] - #char "0");
+                        inner_index += 1;
                     }
-                    if num > capture_groups {
-                        throw_exception(vm, tprint("SyntaxError: Invalid backreference \\% in unicode regular expression", num));
+                    if number_value > capture_groups {
+                        throw_exception(vm, tprint("SyntaxError: Invalid backreference \% in unicode regular expression", number_value));
                         return false;
                     }
-                    i = j;
+                    pattern_index = inner_index;
                     continue;
-                } else if next_c == #char "c" {
-                    if i + 2 >= pattern.count {
+                } else if next_character == #char "c" {
+                    if pattern_index + 2 >= pattern.count {
                         throw_exception(vm, "SyntaxError: \\c must be followed by a control letter in unicode regular expression");
                         return false;
                     }
-                    ctrl := pattern[i + 2];
-                    if !((ctrl >= #char "a" && ctrl <= #char "z") || (ctrl >= #char "A" && ctrl <= #char "Z")) {
-                        throw_exception(vm, tprint("SyntaxError: Invalid control letter '\\c%' in unicode regular expression", ctrl));
+                    control_character := pattern[pattern_index + 2];
+                    if !((control_character >= #char "a" && control_character <= #char "z") || (control_character >= #char "A" && control_character <= #char "Z")) {
+                        throw_exception(vm, tprint("SyntaxError: Invalid control letter '\\c%' in unicode regular expression", control_character));
                         return false;
                     }
-                    i += 3;
+                    pattern_index += 3;
                     continue;
                 }
-                i += 2;
+                pattern_index += 2;
                 continue;
             }
 
-            if pattern[i] == #char "[" && !in_class {
+            if pattern[pattern_index] == #char "[" && !in_class {
                 in_class = true;
-            } else if pattern[i] == #char "]" && in_class {
+            } else if pattern[pattern_index] == #char "]" && in_class {
                 in_class = false;
             }
-            i += 1;
+            pattern_index += 1;
         }
     }
 
@@ -497,9 +463,42 @@ parse_unicode_class_atom :: (pattern: string, i: int) -> is_atom: bool, is_class
     return true;
 }
 
-Group_Scope :: struct {
-    current_alt_names: [..] string;
-    all_alt_names:     [..] string;
+parse_unicode_class_atom :: (pattern: string, index: int) -> is_atom: bool, is_class_escape: bool, next_index: int {
+    if index >= pattern.count || pattern[index] == #char "]" return false, false, index;
+
+    if pattern[index] == #char "\\" {
+        if index + 1 >= pattern.count return false, false, index;
+        character := pattern[index + 1];
+        if character == #char "d" || character == #char "D" || character == #char "s" || character == #char "S" || character == #char "w" || character == #char "W" {
+            return true, true, index + 2;
+        }
+        if character == #char "p" || character == #char "P" {
+            inner_index := index + 2;
+            if inner_index < pattern.count && pattern[inner_index] == #char "{" {
+                while inner_index < pattern.count && pattern[inner_index] != #char "}" inner_index += 1;
+                if inner_index < pattern.count inner_index += 1;
+            }
+            return true, true, inner_index;
+        }
+        if character == #char "u" && index + 2 < pattern.count && pattern[index + 2] == #char "{" {
+            inner_index := index + 3;
+            while inner_index < pattern.count && pattern[inner_index] != #char "}" inner_index += 1;
+            if inner_index < pattern.count inner_index += 1;
+            return true, false, inner_index;
+        }
+        if character == #char "u" {
+            return true, false, min(index + 6, pattern.count);
+        }
+        if character == #char "x" {
+            return true, false, min(index + 4, pattern.count);
+        }
+        if character == #char "c" {
+            return true, false, min(index + 3, pattern.count);
+        }
+        return true, false, index + 2;
+    }
+
+    return true, false, index + 1;
 }
 
 validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
@@ -512,51 +511,51 @@ validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
     array_add(*scopes, initial_scope);
 
     in_class := false;
-    i := 0;
-    while i < pattern.count {
-        if pattern[i] == #char "\\" {
-            i += 2;
+    pattern_index := 0;
+    while pattern_index < pattern.count {
+        if pattern[pattern_index] == #char "\\" {
+            pattern_index += 2;
             continue;
         }
 
-        if pattern[i] == #char "[" && !in_class {
+        if pattern[pattern_index] == #char "[" && !in_class {
             in_class = true;
-            i += 1;
+            pattern_index += 1;
             continue;
         }
-        if pattern[i] == #char "]" && in_class {
+        if pattern[pattern_index] == #char "]" && in_class {
             in_class = false;
-            i += 1;
+            pattern_index += 1;
             continue;
         }
         if in_class {
-            i += 1;
+            pattern_index += 1;
             continue;
         }
 
-        if pattern[i] == #char "(" {
-            if i + 1 < pattern.count && pattern[i+1] == #char "?" {
-                if i + 2 < pattern.count && pattern[i+2] == #char "<" {
-                    if i + 3 < pattern.count && pattern[i+3] != #char "=" && pattern[i+3] != #char "!" {
+        if pattern[pattern_index] == #char "(" {
+            if pattern_index + 1 < pattern.count && pattern[pattern_index + 1] == #char "?" {
+                if pattern_index + 2 < pattern.count && pattern[pattern_index + 2] == #char "<" {
+                    if pattern_index + 3 < pattern.count && pattern[pattern_index + 3] != #char "=" && pattern[pattern_index + 3] != #char "!" {
                         // Named capture: (?<name>...
-                        j := i + 3;
-                        name_start := j;
-                        while j < pattern.count && pattern[j] != #char ">" {
-                            j += 1;
+                        inner_index := pattern_index + 3;
+                        name_start := inner_index;
+                        while inner_index < pattern.count && pattern[inner_index] != #char ">" {
+                            inner_index += 1;
                         }
-                        if j >= pattern.count {
+                        if inner_index >= pattern.count {
                             throw_exception(vm, "SyntaxError: Invalid regular expression: Unclosed named capture group name");
                             return false;
                         }
-                        name := slice(pattern, name_start, j - name_start);
+                        name := slice(pattern, name_start, inner_index - name_start);
                         if name.count == 0 {
                             throw_exception(vm, "SyntaxError: Invalid regular expression: Empty capture group name");
                             return false;
                         }
 
                         // Check if name exists in current alternative of this scope or any ancestor scope
-                        for s_idx: 0..scopes.count-1 {
-                            for scopes[s_idx].current_alt_names {
+                        for source_index: 0..scopes.count-1 {
+                            for scopes[source_index].current_alt_names {
                                 if it == name {
                                     throw_exception(vm, tprint("SyntaxError: Duplicate capture group name '<%>' in the same alternative", name));
                                     return false;
@@ -565,8 +564,8 @@ validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
                         }
 
                         // Add to current scope's current alt
-                        curr := *scopes[scopes.count - 1];
-                        array_add(*curr.current_alt_names, name);
+                        current_scope := *scopes[scopes.count - 1];
+                        array_add(*current_scope.current_alt_names, name);
 
                         // Push new scope for the contents of (?<name>...)
                         new_scope: Group_Scope;
@@ -574,7 +573,7 @@ validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
                         new_scope.all_alt_names.allocator = temp;
                         array_add(*scopes, new_scope);
 
-                        i = j + 1;
+                        pattern_index = inner_index + 1;
                         continue;
                     }
                 }
@@ -585,45 +584,45 @@ validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
             new_scope.current_alt_names.allocator = temp;
             new_scope.all_alt_names.allocator = temp;
             array_add(*scopes, new_scope);
-            i += 1;
+            pattern_index += 1;
             continue;
         }
 
-        if pattern[i] == #char "|" {
+        if pattern[pattern_index] == #char "|" {
             if scopes.count > 0 {
-                curr := *scopes[scopes.count - 1];
-                for name: curr.current_alt_names {
+                current_scope := *scopes[scopes.count - 1];
+                for name: current_scope.current_alt_names {
                     found := false;
-                    for curr.all_alt_names if it == name { found = true; break; }
-                    if !found array_add(*curr.all_alt_names, name);
+                    for current_scope.all_alt_names if it == name { found = true; break; }
+                    if !found array_add(*current_scope.all_alt_names, name);
                 }
-                curr.current_alt_names.count = 0;
+                current_scope.current_alt_names.count = 0;
             }
-            i += 1;
+            pattern_index += 1;
             continue;
         }
 
-        if pattern[i] == #char ")" {
+        if pattern[pattern_index] == #char ")" {
             if scopes.count > 1 {
-                top := scopes[scopes.count - 1];
-                for name: top.current_alt_names {
+                top_scope := scopes[scopes.count - 1];
+                for name: top_scope.current_alt_names {
                     found := false;
-                    for top.all_alt_names if it == name { found = true; break; }
-                    if !found array_add(*top.all_alt_names, name);
+                    for top_scope.all_alt_names if it == name { found = true; break; }
+                    if !found array_add(*top_scope.all_alt_names, name);
                 }
                 scopes.count -= 1;
                 parent := *scopes[scopes.count - 1];
-                for name: top.all_alt_names {
+                for name: top_scope.all_alt_names {
                     found := false;
                     for parent.current_alt_names if it == name { found = true; break; }
                     if !found array_add(*parent.current_alt_names, name);
                 }
             }
-            i += 1;
+            pattern_index += 1;
             continue;
         }
 
-        i += 1;
+        pattern_index += 1;
     }
 
     return true;
@@ -631,14 +630,14 @@ validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
 
 preprocess_pattern_for_uniform :: (pattern: string) -> compiled_pattern: string, was_allocated: bool {
     has_transforms := false;
-    for i: 0..pattern.count-2 {
-        if pattern[i] == #char "\\" && pattern[i+1] == #char "c" {
+    for pattern_index: 0..pattern.count-2 {
+        if pattern[pattern_index] == #char "\\" && pattern[pattern_index+1] == #char "c" {
             has_transforms = true;
             break;
         }
-        if pattern[i] == #char "(" && pattern[i+1] == #char "?" {
-            if i + 2 < pattern.count && pattern[i+2] == #char "<" {
-                if i + 3 < pattern.count && pattern[i+3] != #char "=" && pattern[i+3] != #char "!" {
+        if pattern[pattern_index] == #char "(" && pattern[pattern_index+1] == #char "?" {
+            if pattern_index + 2 < pattern.count && pattern[pattern_index+2] == #char "<" {
+                if pattern_index + 3 < pattern.count && pattern[pattern_index+3] != #char "=" && pattern[pattern_index+3] != #char "!" {
                     has_transforms = true;
                     break;
                 }
@@ -648,48 +647,48 @@ preprocess_pattern_for_uniform :: (pattern: string) -> compiled_pattern: string,
     if !has_transforms return pattern, false;
 
     builder: String_Builder;
-    i := 0;
-    while i < pattern.count {
-        if pattern[i] == #char "\\" {
-            if i + 1 < pattern.count && pattern[i+1] == #char "c" {
-                if i + 2 < pattern.count {
-                    ctrl := pattern[i+2];
-                    if (ctrl >= #char "a" && ctrl <= #char "z") || (ctrl >= #char "A" && ctrl <= #char "Z") {
-                        code := ctrl % 32;
+    pattern_index := 0;
+    while pattern_index < pattern.count {
+        if pattern[pattern_index] == #char "\\" {
+            if pattern_index + 1 < pattern.count && pattern[pattern_index+1] == #char "c" {
+                if pattern_index + 2 < pattern.count {
+                    control_character := pattern[pattern_index+2];
+                    if (control_character >= #char "a" && control_character <= #char "z") || (control_character >= #char "A" && control_character <= #char "Z") {
+                        code := control_character % 32;
                         print_to_builder(*builder, "\\x{%}", formatInt(code, base=16));
-                        i += 3;
+                        pattern_index += 3;
                         continue;
                     }
                 }
             }
-            append(*builder, pattern[i]);
-            if i + 1 < pattern.count {
-                append(*builder, pattern[i+1]);
-                i += 2;
+            append(*builder, pattern[pattern_index]);
+            if pattern_index + 1 < pattern.count {
+                append(*builder, pattern[pattern_index+1]);
+                pattern_index += 2;
             } else {
-                i += 1;
+                pattern_index += 1;
             }
             continue;
         }
 
-        if pattern[i] == #char "(" && i + 1 < pattern.count && pattern[i+1] == #char "?" {
-            if i + 2 < pattern.count && pattern[i+2] == #char "<" {
-                if i + 3 < pattern.count && pattern[i+3] != #char "=" && pattern[i+3] != #char "!" {
-                    j := i + 3;
-                    while j < pattern.count && pattern[j] != #char ">" {
-                        j += 1;
+        if pattern[pattern_index] == #char "(" && pattern_index + 1 < pattern.count && pattern[pattern_index+1] == #char "?" {
+            if pattern_index + 2 < pattern.count && pattern[pattern_index+2] == #char "<" {
+                if pattern_index + 3 < pattern.count && pattern[pattern_index+3] != #char "=" && pattern[pattern_index+3] != #char "!" {
+                    inner_index := pattern_index + 3;
+                    while inner_index < pattern.count && pattern[inner_index] != #char ">" {
+                        inner_index += 1;
                     }
-                    if j < pattern.count && pattern[j] == #char ">" {
+                    if inner_index < pattern.count && pattern[inner_index] == #char ">" {
                         append(*builder, #char "(");
-                        i = j + 1;
+                        pattern_index = inner_index + 1;
                         continue;
                     }
                 }
             }
         }
 
-        append(*builder, pattern[i]);
-        i += 1;
+        append(*builder, pattern[pattern_index]);
+        pattern_index += 1;
     }
     return builder_to_string(*builder), true;
 }
@@ -702,14 +701,14 @@ regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
 
     if !is_new {
         if pattern_is_regexp && flags_is_undefined {
-            found_ctor, pattern_ctor := lookup_property(vm, arguments[0].object, "constructor");
+            found_constructor, pattern_constructor := lookup_property(vm, arguments[0].object, "constructor");
             if vm.has_exception return .{};
 
-            found_regexp, regexp_idx := get_global_index(vm, "RegExp");
+            found_regexp, regexp_index := get_global_index(vm, "RegExp");
             target_realm := ifx vm.current_realm then vm.current_realm else null;
-            regexp_ctor := ifx found_regexp && target_realm then target_realm.globals[regexp_idx] else Value.{};
+            regexp_constructor_value := ifx found_regexp && target_realm then target_realm.globals[regexp_index] else Value.{};
 
-            if found_ctor && (values_strict_equal(pattern_ctor, regexp_ctor) || values_strict_equal(pattern_ctor, vm.current_native_callee)) {
+            if found_constructor && (values_strict_equal(pattern_constructor, regexp_constructor_value) || values_strict_equal(pattern_constructor, vm.current_native_callee)) {
                 return arguments[0];
             }
         }
@@ -769,11 +768,11 @@ regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.regexp_prototype, "RegExp");
+    ok, prototype := get_prototype_from_constructor(vm, this, vm.regexp_prototype, "RegExp");
     if !ok return .{};
 
     regexp_object := allocate_object(vm);
-    regexp_object.prototype = proto;
+    regexp_object.prototype = prototype;
 
     compiled_pattern, was_allocated := preprocess_pattern_for_uniform(pattern);
     defer if was_allocated free(compiled_pattern);
@@ -934,7 +933,7 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     return .{ type = .OBJECT, object = array_object };
 }
 
-regexp_flag_getter :: (vm: *Vm, this: Value, flag_char: u8, getter_name: string) -> Value {
+regexp_flag_getter :: (vm: *Vm, this: Value, flag_character: u8, getter_name: string) -> Value {
     if this.type != .OBJECT || !this.object {
         throw_exception(vm, tprint("TypeError: get % called on non-object", getter_name));
         return .{};
@@ -946,10 +945,10 @@ regexp_flag_getter :: (vm: *Vm, this: Value, flag_char: u8, getter_name: string)
         throw_exception(vm, tprint("TypeError: get % called on incompatible receiver", getter_name));
         return .{};
     }
-    flags_val := get_property_or_undefined(vm, this.object, "flags");
-    flags := ifx flags_val.type == .STRING then flags_val.s else "";
+    flags_value := get_property_or_undefined(vm, this.object, "flags");
+    flags := ifx flags_value.type == .STRING then flags_value.s else "";
     for 0..flags.count-1 {
-        if flags[it] == flag_char return .{ type = .BOOLEAN, boolean = true };
+        if flags[it] == flag_character return .{ type = .BOOLEAN, boolean = true };
     }
     return .{ type = .BOOLEAN, boolean = false };
 }
@@ -1026,4 +1025,9 @@ regexp_flags_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
         }
     }
     return .{ type = .STRING, s = allocate_string(vm, "") };
+}
+
+Group_Scope :: struct {
+    current_alt_names: [..] string;
+    all_alt_names:     [..] string;
 }

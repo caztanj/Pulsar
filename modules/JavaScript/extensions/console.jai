@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_console :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "console");
     if !object return;
@@ -13,6 +15,7 @@ init_vm_console :: (vm: *Vm) {
     add_static_method(vm, object, "clear",   console_clear);
 }
 
+#scope_file
 
 console_stringify :: (vm: *Vm, builder: *String_Builder, value: Value, depth: int) {
     if value.type == {

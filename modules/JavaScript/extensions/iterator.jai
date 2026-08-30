@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_iterator :: (vm: *Vm) {
     already_initialized := (vm.iterator_prototype != null);
     if !vm.iterator_prototype {
@@ -15,9 +17,9 @@ init_vm_iterator :: (vm: *Vm) {
         add_iterator_accessor(vm, prototype, "@@Symbol.toStringTag", iterator_prototype_to_string_tag_getter, iterator_prototype_to_string_tag_setter);
 
         add_instance_method(vm, prototype, "@@Symbol.iterator", iterator_prototype_iterator, length = 0.0);
-        found_iter, iter_val := lookup_property(vm, prototype, "@@Symbol.iterator");
-        if found_iter && iter_val.type == .NATIVE_FUNCTION && iter_val.object {
-            set_object_property(vm, iter_val.object, "name", Value.{ type = .STRING, s = "[Symbol.iterator]" });
+        found_iterator, iterator_value := lookup_property(vm, prototype, "@@Symbol.iterator");
+        if found_iterator && iterator_value.type == .NATIVE_FUNCTION && iterator_value.object {
+            set_object_property(vm, iterator_value.object, "name", Value.{ type = .STRING, s = "[Symbol.iterator]" });
         }
     }
 
@@ -25,29 +27,31 @@ init_vm_iterator :: (vm: *Vm) {
     add_static_method(vm, object, "concat", iterator_concat, length = 0.0);
 }
 
+#scope_file
+
 add_iterator_accessor :: (vm: *Vm, object: *Gc_Object, name: string, getter: Native_Function, setter: Native_Function = null) {
     if getter {
-        getter_obj := allocate_object(vm);
-        getter_obj.prototype = vm.function_prototype;
-        getter_obj.is_not_constructor = true;
+        getter_object := allocate_object(vm);
+        getter_object.prototype = vm.function_prototype;
+        getter_object.is_not_constructor = true;
         clean_name := name;
         if starts_with(clean_name, "@@Symbol.") clean_name = tprint("[%]", advance(clean_name, 2));
-        set_object_property(vm, getter_obj, "name", .{ type = .STRING, s = tprint("get %", clean_name) });
-        set_object_property(vm, getter_obj, "length", .{ type = .NUMBER, number = 0.0 });
-        getter_val := Value.{ type = .NATIVE_FUNCTION, native_function = getter, object = getter_obj };
-        set_object_property(vm, object, tprint("%__getter__", name), getter_val);
+        set_object_property(vm, getter_object, "name", .{ type = .STRING, s = tprint("get %", clean_name) });
+        set_object_property(vm, getter_object, "length", .{ type = .NUMBER, number = 0.0 });
+        getter_value := Value.{ type = .NATIVE_FUNCTION, native_function = getter, object = getter_object };
+        set_object_property(vm, object, tprint("%__getter__", name), getter_value);
     }
 
     if setter {
-        setter_obj := allocate_object(vm);
-        setter_obj.prototype = vm.function_prototype;
-        setter_obj.is_not_constructor = true;
+        setter_object := allocate_object(vm);
+        setter_object.prototype = vm.function_prototype;
+        setter_object.is_not_constructor = true;
         clean_name := name;
         if starts_with(clean_name, "@@Symbol.") clean_name = tprint("[%]", advance(clean_name, 2));
-        set_object_property(vm, setter_obj, "name", .{ type = .STRING, s = tprint("set %", clean_name) });
-        set_object_property(vm, setter_obj, "length", .{ type = .NUMBER, number = 1.0 });
-        setter_val := Value.{ type = .NATIVE_FUNCTION, native_function = setter, object = setter_obj };
-        set_object_property(vm, object, tprint("%__setter__", name), setter_val);
+        set_object_property(vm, setter_object, "name", .{ type = .STRING, s = tprint("set %", clean_name) });
+        set_object_property(vm, setter_object, "length", .{ type = .NUMBER, number = 1.0 });
+        setter_value := Value.{ type = .NATIVE_FUNCTION, native_function = setter, object = setter_object };
+        set_object_property(vm, object, tprint("%__setter__", name), setter_value);
     }
 }
 
@@ -67,7 +71,7 @@ set_own_data_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Valu
     write_barrier(vm, object, value);
 }
 
-setter_that_ignores_prototype_properties :: (vm: *Vm, this: Value, home: *Gc_Object, p: string, v: Value) {
+setter_that_ignores_prototype_properties :: (vm: *Vm, this: Value, home: *Gc_Object, property_name: string, value: Value) {
     if (this.type != .OBJECT && this.type != .ARRAY && this.type != .FUNCTION && this.type != .NATIVE_FUNCTION) || !this.object {
         throw_exception(vm, "TypeError: Receiver is not an object");
         return;
@@ -80,16 +84,16 @@ setter_that_ignores_prototype_properties :: (vm: *Vm, this: Value, home: *Gc_Obj
 
     has_own := false;
     if this.object.shape {
-        offset, found := shape_lookup_property(this.object.shape, p, -1);
+        offset, found := shape_lookup_property(this.object.shape, property_name, -1);
         if found && offset < this.object.fields.count && this.object.fields[offset].type != .EMPTY {
             has_own = true;
         }
     }
 
     if has_own {
-        set_object_property(vm, this.object, p, v);
+        set_object_property(vm, this.object, property_name, value);
     } else {
-        set_own_data_property(vm, this.object, p, v);
+        set_own_data_property(vm, this.object, property_name, value);
     }
 }
 
@@ -110,11 +114,11 @@ iterator_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
             return .{};
         }
 
-        success, proto := get_prototype_from_constructor(vm, this, vm.iterator_prototype, "Iterator");
+        success, prototype := get_prototype_from_constructor(vm, this, vm.iterator_prototype, "Iterator");
         if !success return .{};
-        obj := allocate_object(vm);
-        obj.prototype = proto;
-        return .{ type = .OBJECT, object = obj };
+        result_object := allocate_object(vm);
+        result_object.prototype = prototype;
+        return .{ type = .OBJECT, object = result_object };
     }
 
     throw_exception(vm, "TypeError: Iterator is an abstract class and cannot be constructed directly");
@@ -130,8 +134,8 @@ iterator_prototype_constructor_getter :: (vm: *Vm, this: Value, arguments: [] Va
 }
 
 iterator_prototype_constructor_setter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    v := ifx arguments.count > 0 then arguments[0] else Value.{ type = .UNDEFINED };
-    setter_that_ignores_prototype_properties(vm, this, vm.iterator_prototype, "constructor", v);
+    value := ifx arguments.count > 0 then arguments[0] else Value.{ type = .UNDEFINED };
+    setter_that_ignores_prototype_properties(vm, this, vm.iterator_prototype, "constructor", value);
     return .{ type = .UNDEFINED };
 }
 
@@ -140,8 +144,8 @@ iterator_prototype_to_string_tag_getter :: (vm: *Vm, this: Value, arguments: [] 
 }
 
 iterator_prototype_to_string_tag_setter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    v := ifx arguments.count > 0 then arguments[0] else Value.{ type = .UNDEFINED };
-    setter_that_ignores_prototype_properties(vm, this, vm.iterator_prototype, "@@Symbol.toStringTag", v);
+    value := ifx arguments.count > 0 then arguments[0] else Value.{ type = .UNDEFINED };
+    setter_that_ignores_prototype_properties(vm, this, vm.iterator_prototype, "@@Symbol.toStringTag", value);
     return .{ type = .UNDEFINED };
 }
 

@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_file :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "File");
     if !object return;
@@ -14,6 +16,8 @@ init_vm_file :: (vm: *Vm) {
     add_static_method(vm, object, "get_size", file_get_size);
 }
 
+#scope_file
+
 file_read_entire_file :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
     if !(vm.permissions & .FILESYSTEM) {
         throw_exception(vm, "Permission denied: Requires FILESYSTEM permission.");
@@ -25,13 +29,13 @@ file_read_entire_file :: (vm: *Vm, this: Value, arguments: [] Value, is_new: boo
         return .{};
     }
 
-    path_arg := arguments[0];
-    if path_arg.type != .STRING {
+    path_argument := arguments[0];
+    if path_argument.type != .STRING {
         throw_exception(vm, "read_entire_file requires a string argument");
         return .{};
     }
 
-    path := path_arg.s;
+    path := path_argument.s;
 
     file_content, success := read_entire_file(path);
     if !success {
@@ -212,8 +216,8 @@ file_list_directory :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool 
     result_object.prototype  = vm.array_prototype;
 
     for files {
-        alloc_str := allocate_string(vm, it);
-        array_add(*result_object.elements, .{ type = .STRING, s = alloc_str });
+        allocated_string := allocate_string(vm, it);
+        array_add(*result_object.elements, .{ type = .STRING, s = allocated_string });
     }
 
     for files free(it);

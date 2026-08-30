@@ -1,17 +1,11 @@
+#scope_module
+
 init_vm_symbol :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Symbol", symbol_constructor, *vm.symbol_prototype, length = 0.0);
     if !object return;
 
     add_instance_method(vm, prototype, "toString", symbol_to_string);
     add_instance_method(vm, prototype, "valueOf",  symbol_value_of);
-
-    add_well_known_symbol :: (vm: *Vm, symbol_obj: *Gc_Object, name: string) {
-        sym := allocate_object(vm);
-        sym.kind = .SYMBOL;
-        sym.primitive_value = .{ type = .STRING, s = allocate_string(vm, tprint("Symbol.%", name)) };
-        val := Value.{ type = .SYMBOL, object = sym, symbol_object = sym };
-        add_static_property(vm, symbol_obj, name, val);
-    }
 
     add_well_known_symbol(vm, object, "asyncDispose");
     add_well_known_symbol(vm, object, "asyncIterator");
@@ -31,24 +25,34 @@ init_vm_symbol :: (vm: *Vm) {
     add_static_method(vm, object, "keyFor", symbol_key_for, length = 1.0);
 }
 
+#scope_file
+
+add_well_known_symbol :: (vm: *Vm, symbol_object: *Gc_Object, name: string) {
+    symbol := allocate_object(vm);
+    symbol.kind = .SYMBOL;
+    symbol.primitive_value = .{ type = .STRING, s = allocate_string(vm, tprint("Symbol.%", name)) };
+    symbol_value := Value.{ type = .SYMBOL, object = symbol, symbol_object = symbol };
+    add_static_property(vm, symbol_object, name, symbol_value);
+}
+
 symbol_for :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    key_str := "undefined";
+    key_string := "undefined";
     if arguments.count > 0 && arguments[0].type != .UNDEFINED {
-        key_str = abstract_to_string(vm, arguments[0]);
+        key_string = abstract_to_string(vm, arguments[0]);
         if vm.has_exception return .{};
     }
 
     for vm.global_symbol_registry {
-        if it.key == key_str return it.symbol;
+        if it.key == key_string return it.symbol;
     }
 
-    sym := allocate_object(vm);
-    sym.kind = .SYMBOL;
-    sym.primitive_value = .{ type = .STRING, s = allocate_string(vm, key_str) };
-    sym.prototype = vm.symbol_prototype;
-    val := Value.{ type = .SYMBOL, object = sym, symbol_object = sym };
-    array_add(*vm.global_symbol_registry, .{ key = copy_string(key_str), symbol = val });
-    return val;
+    symbol_object := allocate_object(vm);
+    symbol_object.kind = .SYMBOL;
+    symbol_object.primitive_value = .{ type = .STRING, s = allocate_string(vm, key_string) };
+    symbol_object.prototype = vm.symbol_prototype;
+    symbol_value := Value.{ type = .SYMBOL, object = symbol_object, symbol_object = symbol_object };
+    array_add(*vm.global_symbol_registry, .{ key = copy_string(key_string), symbol = symbol_value });
+    return symbol_value;
 }
 
 symbol_key_for :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -57,12 +61,12 @@ symbol_key_for :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
         return .{};
     }
 
-    sym_val := arguments[0];
-    sym_obj := ifx sym_val.type == .SYMBOL then sym_val.symbol_object else sym_val.object;
+    symbol_value := arguments[0];
+    symbol_object := ifx symbol_value.type == .SYMBOL then symbol_value.symbol_object else symbol_value.object;
 
     for vm.global_symbol_registry {
-        reg_obj := ifx it.symbol.type == .SYMBOL then it.symbol.symbol_object else it.symbol.object;
-        if reg_obj == sym_obj {
+        registry_object := ifx it.symbol.type == .SYMBOL then it.symbol.symbol_object else it.symbol.object;
+        if registry_object == symbol_object {
             return .{ type = .STRING, s = allocate_string(vm, it.key) };
         }
     }

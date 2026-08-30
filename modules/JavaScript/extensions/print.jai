@@ -1,7 +1,11 @@
+#scope_module
+
 init_vm_print :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "print", print, length = 1.0, has_prototype = false);
     if !object return;
 }
+
+#scope_file
 
 print :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
     for arguments {

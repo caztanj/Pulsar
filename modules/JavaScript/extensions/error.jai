@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_error :: (vm: *Vm) {
     error_object, error_prototype := add_global_object(vm, "Error", error_constructor_Error, *vm.error_prototype, length = 1.0);
     if !error_object return;
@@ -32,13 +34,20 @@ init_vm_error :: (vm: *Vm) {
     }
 }
 
+#scope_file
 
 error_constructor_Error          :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "Error"); }
+
 error_constructor_TypeError      :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "TypeError"); }
+
 error_constructor_ReferenceError :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "ReferenceError"); }
+
 error_constructor_SyntaxError    :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "SyntaxError"); }
+
 error_constructor_RangeError     :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "RangeError"); }
+
 error_constructor_URIError       :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "URIError"); }
+
 error_constructor_EvalError      :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value { return error_constructor(vm, this, arguments, is_new, "EvalError"); }
 
 install_error_cause :: (vm: *Vm, object: *Gc_Object, options: Value) {
@@ -241,9 +250,9 @@ iterable_to_list :: (vm: *Vm, iterable: Value) -> [..] Value, bool {
             return result, true;
         }
         if iterable.type == .STRING {
-            for i: 0..iterable.s.count - 1 {
-                char := slice(iterable.s, i, 1);
-                array_add(*result, .{ type = .STRING, s = allocate_string(vm, char) });
+            for character_index: 0..iterable.s.count - 1 {
+                character := slice(iterable.s, character_index, 1);
+                array_add(*result, .{ type = .STRING, s = allocate_string(vm, character) });
             }
 
             return result, true;

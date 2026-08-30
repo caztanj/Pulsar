@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_disposable_stack :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "DisposableStack", disposable_stack_constructor, *vm.disposable_stack_prototype, length = 0.0);
     if !object return;
@@ -28,9 +30,9 @@ get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype
                 if found_global && global_index < target_realm.globals.count && target_realm.globals[global_index].type != .EMPTY {
                     constructor_value := target_realm.globals[global_index];
                     if (constructor_value.type == .OBJECT || constructor_value.type == .FUNCTION || constructor_value.type == .NATIVE_FUNCTION) && constructor_value.object {
-                        found_ctor_proto, ctor_proto_val := lookup_property(vm, constructor_value.object, "prototype");
-                        if found_ctor_proto && (ctor_proto_val.type == .OBJECT || ctor_proto_val.type == .ARRAY) && ctor_proto_val.object {
-                            return true, ctor_proto_val.object;
+                        found_constructor_prototype, constructor_prototype_value := lookup_property(vm, constructor_value.object, "prototype");
+                        if found_constructor_prototype && (constructor_prototype_value.type == .OBJECT || constructor_prototype_value.type == .ARRAY) && constructor_prototype_value.object {
+                            return true, constructor_prototype_value.object;
                         }
                     }
                 }
@@ -40,6 +42,8 @@ get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype
 
     return true, default_prototype;
 }
+
+#scope_file
 
 disposable_stack_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {

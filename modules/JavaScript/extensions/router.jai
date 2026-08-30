@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_router :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "HttpRouter", router_constructor_javascript, length = 0.0);
     if !object return;
@@ -13,6 +15,8 @@ init_vm_router :: (vm: *Vm) {
     add_instance_method(vm, prototype, "trace",   router_trace_javascript);
     add_instance_method(vm, prototype, "handle",  router_handle_javascript);
 }
+
+#scope_file
 
 router_constructor_javascript :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new return .{};

@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_set :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Set", set_constructor, *vm.set_prototype, length = 0.0);
     if !object return;
@@ -29,99 +31,101 @@ init_vm_set :: (vm: *Vm) {
     add_instance_method(vm, prototype, "@@Symbol.iterator", set_values_method, length = 0.0);
 }
 
+#scope_file
+
 set_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
         throw_exception(vm, "TypeError: Constructor Set requires 'new'");
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.set_prototype, "Set");
+    ok, prototype := get_prototype_from_constructor(vm, this, vm.set_prototype, "Set");
     if !ok return .{};
 
     object := allocate_object(vm);
     object.kind = .SET;
-    object.prototype = proto;
+    object.prototype = prototype;
 
-    set_val := Value.{ type = .OBJECT, object = object };
+    set_value := Value.{ type = .OBJECT, object = object };
 
     if arguments.count > 0 && arguments[0].type != .UNDEFINED && arguments[0].type != .NULL {
-        populate_set_from_iterable(vm, set_val, arguments[0]);
+        populate_set_from_iterable(vm, set_value, arguments[0]);
         if vm.has_exception return .{};
     }
 
-    return set_val;
+    return set_value;
 }
 
-populate_set_from_iterable :: (vm: *Vm, set_val: Value, iterable_val: Value) {
-    if iterable_val.type == .UNDEFINED || iterable_val.type == .NULL return;
+populate_set_from_iterable :: (vm: *Vm, set_value: Value, iterable_value: Value) {
+    if iterable_value.type == .UNDEFINED || iterable_value.type == .NULL return;
 
-    found_adder, adder_val := lookup_property(vm, set_val.object, "add");
+    found_adder, adder_value := lookup_property(vm, set_value.object, "add");
     if vm.has_exception return;
-    if !found_adder || (adder_val.type != .FUNCTION && adder_val.type != .NATIVE_FUNCTION) {
+    if !found_adder || (adder_value.type != .FUNCTION && adder_value.type != .NATIVE_FUNCTION) {
         throw_exception(vm, "TypeError: Set.prototype.add is not callable");
         return;
     }
 
-    if iterable_val.type != .OBJECT && iterable_val.type != .ARRAY && iterable_val.type != .STRING {
+    if iterable_value.type != .OBJECT && iterable_value.type != .ARRAY && iterable_value.type != .STRING {
         throw_exception(vm, "TypeError: Value is not iterable");
         return;
     }
 
-    if iterable_val.type == .STRING {
-        for 0..iterable_val.s.count - 1 {
-            ch := allocate_string(vm, slice(iterable_val.s, it, 1));
-            call_value(vm, set_val, adder_val, .[.{ type = .STRING, s = ch }]);
+    if iterable_value.type == .STRING {
+        for 0..iterable_value.s.count - 1 {
+            character_string := allocate_string(vm, slice(iterable_value.s, it, 1));
+            call_value(vm, set_value, adder_value, .[.{ type = .STRING, s = character_string }]);
             if vm.has_exception return;
         }
         return;
     }
 
-    iter_obj := iterable_val.object;
-    if !iter_obj return;
+    iterator_object := iterable_value.object;
+    if !iterator_object return;
 
-    if iterable_val.type == .ARRAY || iter_obj.kind == .ARRAY {
-        for entry_val: iter_obj.elements {
-            if entry_val.type == .EMPTY continue;
-            call_value(vm, set_val, adder_val, .[entry_val]);
+    if iterable_value.type == .ARRAY || iterator_object.kind == .ARRAY {
+        for entry_value: iterator_object.elements {
+            if entry_value.type == .EMPTY continue;
+            call_value(vm, set_value, adder_value, .[entry_value]);
             if vm.has_exception return;
         }
         return;
     }
 
-    if iter_obj.kind == .SET {
-        for entry_val: iter_obj.map_entries {
-            call_value(vm, set_val, adder_val, .[entry_val]);
+    if iterator_object.kind == .SET {
+        for entry_value: iterator_object.map_entries {
+            call_value(vm, set_value, adder_value, .[entry_value]);
             if vm.has_exception return;
         }
         return;
     }
 
-    found_iter, iter_fn := lookup_property(vm, iter_obj, "@@Symbol.iterator");
-    if found_iter && (iter_fn.type == .FUNCTION || iter_fn.type == .NATIVE_FUNCTION) {
-        iterator := call_value(vm, iterable_val, iter_fn, .[]);
+    found_iterator, iterator_function := lookup_property(vm, iterator_object, "@@Symbol.iterator");
+    if found_iterator && (iterator_function.type == .FUNCTION || iterator_function.type == .NATIVE_FUNCTION) {
+        iterator := call_value(vm, iterable_value, iterator_function, .[]);
         if vm.has_exception return;
         if iterator.type != .OBJECT && iterator.type != .ARRAY return;
 
-        found_next, next_fn := lookup_property(vm, iterator.object, "next");
-        if !found_next || (next_fn.type != .FUNCTION && next_fn.type != .NATIVE_FUNCTION) {
+        found_next, next_function := lookup_property(vm, iterator.object, "next");
+        if !found_next || (next_function.type != .FUNCTION && next_function.type != .NATIVE_FUNCTION) {
             throw_exception(vm, "TypeError: Iterator next is not callable");
             return;
         }
 
         while true {
-            next_res := call_value(vm, iterator, next_fn, .[]);
+            next_result := call_value(vm, iterator, next_function, .[]);
             if vm.has_exception return;
-            if next_res.type != .OBJECT && next_res.type != .ARRAY {
+            if next_result.type != .OBJECT && next_result.type != .ARRAY {
                 throw_exception(vm, "TypeError: Iterator result is not an object");
                 return;
             }
 
-            found_done, done_val := lookup_property(vm, next_res.object, "done");
-            if found_done && is_truthy(done_val) break;
+            found_done, done_value := lookup_property(vm, next_result.object, "done");
+            if found_done && is_truthy(done_value) break;
 
-            found_value, item_val := lookup_property(vm, next_res.object, "value");
+            found_value, item_value := lookup_property(vm, next_result.object, "value");
             if found_value {
-                call_value(vm, set_val, adder_val, .[item_val]);
+                call_value(vm, set_value, adder_value, .[item_value]);
                 if vm.has_exception {
                     iterator_close(vm, iterator);
                     return;
@@ -210,19 +214,19 @@ set_for_each :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
 
         object := this.object;
 
-        i := 0;
-        while i < object.map_entries.count {
-            arguments: [3] Value = .[
-                object.map_entries[i],
-                object.map_entries[i],
+        entry_index := 0;
+        while entry_index < object.map_entries.count {
+            call_arguments: [3] Value = .[
+                object.map_entries[entry_index],
+                object.map_entries[entry_index],
                 this,
             ];
 
-            call_value(vm, this_argument, callback, arguments);
+            call_value(vm, this_argument, callback, call_arguments);
 
             if vm.has_exception return .{};
 
-            i += 1;
+            entry_index += 1;
         }
     }
 
@@ -272,12 +276,12 @@ set_is_subset_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
     }
 
     initial_size := this.object.map_entries.count;
-    i := 0;
-    while i < initial_size && i < this.object.map_entries.count {
-        element := this.object.map_entries[i];
+    entry_index := 0;
+    while entry_index < initial_size && entry_index < this.object.map_entries.count {
+        element := this.object.map_entries[entry_index];
 
-        call_args: [1] Value = .[ element ];
-        result := call_value(vm, other, other_has, call_args);
+        call_arguments: [1] Value = .[ element ];
+        result := call_value(vm, other, other_has, call_arguments);
 
         if vm.has_exception return .{};
 
@@ -296,26 +300,26 @@ set_is_subset_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
             return .{ type = .BOOLEAN, boolean = false };
         }
 
-        i += 1;
+        entry_index += 1;
     }
 
     return .{ type = .BOOLEAN, boolean = true };
 }
 
-create_set_iterator :: (vm: *Vm, set_val: Value, iteration_kind: int) -> Value {
-    if set_val.type != .OBJECT || !set_val.object || set_val.object.kind != .SET {
+create_set_iterator :: (vm: *Vm, set_value: Value, iteration_kind: int) -> Value {
+    if set_value.type != .OBJECT || !set_value.object || set_value.object.kind != .SET {
         throw_exception(vm, "TypeError: Method called on incompatible receiver");
         return .{};
     }
 
-    iter_obj := allocate_object(vm);
-    iter_obj.kind = .SET_ITERATOR;
-    iter_obj.prototype = vm.set_iterator_prototype;
-    iter_obj.iterated_object = set_val.object;
-    iter_obj.iterator_index = 0;
-    iter_obj.iterator_kind = iteration_kind;
+    iterator_object := allocate_object(vm);
+    iterator_object.kind = .SET_ITERATOR;
+    iterator_object.prototype = vm.set_iterator_prototype;
+    iterator_object.iterated_object = set_value.object;
+    iterator_object.iterator_index = 0;
+    iterator_object.iterator_kind = iteration_kind;
 
-    return Value.{ type = .OBJECT, object = iter_obj };
+    return Value.{ type = .OBJECT, object = iterator_object };
 }
 
 set_values_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -332,35 +336,35 @@ set_iterator_next :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
         return .{};
     }
 
-    iter_obj := this.object;
-    set_obj := iter_obj.iterated_object;
+    iterator_object := this.object;
+    set_object := iterator_object.iterated_object;
 
-    if !set_obj {
-        return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
+    if !set_object {
+        return create_iterator_result_object(vm, Value.{ type = .UNDEFINED }, true);
     }
 
-    num_entries := set_obj.map_entries.count;
-    index := iter_obj.iterator_index;
+    number_of_entries := set_object.map_entries.count;
+    index := iterator_object.iterator_index;
 
-    while index < num_entries {
-        v := set_obj.map_entries[index];
-        iter_obj.iterator_index = index + 1;
+    while index < number_of_entries {
+        entry_value := set_object.map_entries[index];
+        iterator_object.iterator_index = index + 1;
 
-        result_val: Value;
-        if iter_obj.iterator_kind == 0 { // entries: [v, v]
-            arr := allocate_object(vm);
-            arr.kind = .ARRAY;
-            arr.prototype = vm.array_prototype;
-            array_add(*arr.elements, v);
-            array_add(*arr.elements, v);
-            result_val = Value.{ type = .OBJECT, object = arr };
+        result_value: Value;
+        if iterator_object.iterator_kind == 0 { // entries: [entry_value, entry_value]
+            entry_array := allocate_object(vm);
+            entry_array.kind = .ARRAY;
+            entry_array.prototype = vm.array_prototype;
+            array_add(*entry_array.elements, entry_value);
+            array_add(*entry_array.elements, entry_value);
+            result_value = Value.{ type = .OBJECT, object = entry_array };
         } else { // values / keys
-            result_val = v;
+            result_value = entry_value;
         }
 
-        return create_iter_result_object(vm, result_val, false);
+        return create_iterator_result_object(vm, result_value, false);
     }
 
-    iter_obj.iterated_object = null;
-    return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
+    iterator_object.iterated_object = null;
+    return create_iterator_result_object(vm, Value.{ type = .UNDEFINED }, true);
 }

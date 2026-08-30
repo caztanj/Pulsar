@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_math :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Math");
     if !object return;
@@ -32,6 +34,8 @@ init_vm_math :: (vm: *Vm) {
 
     add_static_property(vm, object, "@@Symbol.toStringTag", Value.{ type = .STRING, s = "Math" }, writable = false, enumerable = false, configurable = true);
 }
+
+#scope_file
 
 math_min :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     minimum := minimum_value;

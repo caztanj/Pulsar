@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_array :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Array", array_constructor, *vm.array_prototype, length = 1.0);
     if !object return;
@@ -39,9 +41,9 @@ init_vm_array :: (vm: *Vm) {
     add_instance_method(vm, prototype, "keys",             array_keys_method);
     add_instance_method(vm, prototype, "entries",          array_entries_method);
 
-    found_values, values_val := lookup_property(vm, prototype, "values");
+    found_values, values_value := lookup_property(vm, prototype, "values");
     if found_values {
-        set_object_property(vm, prototype, "@@Symbol.iterator", values_val);
+        set_object_property(vm, prototype, "@@Symbol.iterator", values_value);
         set_object_property(vm, prototype, make_attr_name("attr_enumerable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = false });
     }
 
@@ -49,6 +51,8 @@ init_vm_array :: (vm: *Vm) {
     add_static_method(vm, object, "isArray", array_is_array);
     add_static_method(vm, object, "of",      array_of);
 }
+
+#scope_file
 
 array_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     object := allocate_object(vm);
@@ -90,10 +94,10 @@ array_is_array :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
 
     argument := arguments[0];
-    ok, is_arr := is_array_value(vm, argument);
+    ok, is_array := is_array_value(vm, argument);
     if !ok return .{};
 
-    return .{ type = .BOOLEAN, boolean = is_arr };
+    return .{ type = .BOOLEAN, boolean = is_array };
 }
 
 array_push :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -157,7 +161,7 @@ array_shift :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 
 array_unshift :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if (this.type == .ARRAY || (this.type == .OBJECT && this.object.kind == .ARRAY)) && this.object {
-        for < i: 0..arguments.count - 1 array_insert_at(*this.object.elements, arguments[i], 0);
+        for < argument_index: 0..arguments.count - 1 array_insert_at(*this.object.elements, arguments[argument_index], 0);
 
         return .{ type = .NUMBER, number = cast(float64) this.object.elements.count };
     }
@@ -177,8 +181,8 @@ array_index_of :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
             if from_index < 0 from_index = max(0, this.object.elements.count + from_index);
         }
 
-        for i: from_index..this.object.elements.count-1 {
-            if values_strict_equal(this.object.elements[i], search_element) return .{ type = .NUMBER, number = cast(float64) i };
+        for element_index: from_index..this.object.elements.count-1 {
+            if values_strict_equal(this.object.elements[element_index], search_element) return .{ type = .NUMBER, number = cast(float64) element_index };
         }
     }
 
@@ -195,14 +199,14 @@ array_for_each :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
-        len := object.elements.count;
-        for i: 0..len-1 {
-            if i >= object.elements.count break;
-            val := object.elements[i];
-            if val.type == .EMPTY continue;
+        length := object.elements.count;
+        for element_index: 0..length-1 {
+            if element_index >= object.elements.count break;
+            element_value := object.elements[element_index];
+            if element_value.type == .EMPTY continue;
 
-            arguments: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            call_value(vm, this_argument, callback, arguments);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
         }
     }
@@ -223,16 +227,16 @@ array_map :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
         object.kind       = .ARRAY;
         object.prototype  = vm.array_prototype;
 
-        len := this.object.elements.count;
-        for i: 0..len-1 {
-            val := ifx i < this.object.elements.count then this.object.elements[i] else Value.{ type = .EMPTY };
-            if val.type == .EMPTY {
+        length := this.object.elements.count;
+        for element_index: 0..length-1 {
+            element_value := ifx element_index < this.object.elements.count then this.object.elements[element_index] else Value.{ type = .EMPTY };
+            if element_value.type == .EMPTY {
                 array_add(*object.elements, .{ type = .EMPTY });
                 continue;
             }
 
-            arguments: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            result := call_value(vm, this_argument, callback, arguments);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            result := call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
 
             array_add(*object.elements, result);
@@ -257,17 +261,17 @@ array_filter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
         object.kind       = .ARRAY;
         object.prototype  = vm.array_prototype;
 
-        len := this.object.elements.count;
-        for i: 0..len-1 {
-            if i >= this.object.elements.count break;
-            val := this.object.elements[i];
-            if val.type == .EMPTY continue;
+        length := this.object.elements.count;
+        for element_index: 0..length-1 {
+            if element_index >= this.object.elements.count break;
+            element_value := this.object.elements[element_index];
+            if element_value.type == .EMPTY continue;
 
-            arguments: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            result := call_value(vm, this_argument, callback, arguments);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            result := call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
 
-            if is_truthy(result) array_add(*object.elements, val);
+            if is_truthy(result) array_add(*object.elements, element_value);
         }
 
         return .{ type = .ARRAY, object = object };
@@ -322,39 +326,39 @@ array_reduce :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
         }
 
         object := this.object;
-        len := object.elements.count;
+        length := object.elements.count;
 
         accumulator: Value;
-        k := 0;
-        k_present := false;
+        element_index := 0;
+        element_present := false;
 
         if arguments.count >= 2 {
             accumulator = arguments[1];
-            k_present = true;
+            element_present = true;
         } else {
-            while k < len {
-                if k < object.elements.count && object.elements[k].type != .EMPTY {
-                    accumulator = object.elements[k];
-                    k_present = true;
-                    k += 1;
+            while element_index < length {
+                if element_index < object.elements.count && object.elements[element_index].type != .EMPTY {
+                    accumulator = object.elements[element_index];
+                    element_present = true;
+                    element_index += 1;
                     break;
                 }
-                k += 1;
+                element_index += 1;
             }
-            if !k_present {
+            if !element_present {
                 throw_exception(vm, "TypeError: Reduce of empty array with no initial value");
                 return .{};
             }
         }
 
-        while k < len {
-            if k < object.elements.count && object.elements[k].type != .EMPTY {
-                k_val := object.elements[k];
-                args: [4] Value = .[accumulator, k_val, .{ type = .NUMBER, number = cast(float64) k }, this];
-                accumulator = call_value(vm, .{}, callback, args);
+        while element_index < length {
+            if element_index < object.elements.count && object.elements[element_index].type != .EMPTY {
+                element_value := object.elements[element_index];
+                call_arguments: [4] Value = .[accumulator, element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+                accumulator = call_value(vm, .{}, callback, call_arguments);
                 if vm.has_exception return .{};
             }
-            k += 1;
+            element_index += 1;
         }
 
         return accumulator;
@@ -373,15 +377,15 @@ array_every :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
-        len := object.elements.count;
+        length := object.elements.count;
 
-        for i: 0..len-1 {
-            if i >= object.elements.count break;
-            val := object.elements[i];
-            if val.type == .EMPTY continue;
+        for element_index: 0..length-1 {
+            if element_index >= object.elements.count break;
+            element_value := object.elements[element_index];
+            if element_value.type == .EMPTY continue;
 
-            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            result := call_value(vm, this_argument, callback, args);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            result := call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
 
             if !is_truthy(result) return .{ type = .BOOLEAN, boolean = false };
@@ -401,15 +405,15 @@ array_some :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
-        len := object.elements.count;
+        length := object.elements.count;
 
-        for i: 0..len-1 {
-            if i >= object.elements.count break;
-            val := object.elements[i];
-            if val.type == .EMPTY continue;
+        for element_index: 0..length-1 {
+            if element_index >= object.elements.count break;
+            element_value := object.elements[element_index];
+            if element_value.type == .EMPTY continue;
 
-            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            result := call_value(vm, this_argument, callback, args);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            result := call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
 
             if is_truthy(result) return .{ type = .BOOLEAN, boolean = true };
@@ -429,17 +433,17 @@ array_find :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
-        len := object.elements.count;
+        length := object.elements.count;
 
-        for i: 0..len-1 {
-            val := ifx i < object.elements.count then object.elements[i] else Value.{ type = .UNDEFINED };
-            if val.type == .EMPTY val = .{ type = .UNDEFINED };
+        for element_index: 0..length-1 {
+            element_value := ifx element_index < object.elements.count then object.elements[element_index] else Value.{ type = .UNDEFINED };
+            if element_value.type == .EMPTY element_value = .{ type = .UNDEFINED };
 
-            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            result := call_value(vm, this_argument, callback, args);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            result := call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
 
-            if is_truthy(result) return val;
+            if is_truthy(result) return element_value;
         }
     }
 
@@ -456,17 +460,17 @@ array_find_index :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
-        len := object.elements.count;
+        length := object.elements.count;
 
-        for i: 0..len-1 {
-            val := ifx i < object.elements.count then object.elements[i] else Value.{ type = .UNDEFINED };
-            if val.type == .EMPTY val = .{ type = .UNDEFINED };
+        for element_index: 0..length-1 {
+            element_value := ifx element_index < object.elements.count then object.elements[element_index] else Value.{ type = .UNDEFINED };
+            if element_value.type == .EMPTY element_value = .{ type = .UNDEFINED };
 
-            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
-            result := call_value(vm, this_argument, callback, args);
+            call_arguments: [3] Value = .[element_value, .{ type = .NUMBER, number = cast(float64) element_index }, this];
+            result := call_value(vm, this_argument, callback, call_arguments);
             if vm.has_exception return .{};
 
-            if is_truthy(result) return .{ type = .NUMBER, number = cast(float64) i };
+            if is_truthy(result) return .{ type = .NUMBER, number = cast(float64) element_index };
         }
     }
 
@@ -510,44 +514,44 @@ array_sort :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
 
 quicksort :: (vm: *Vm, array: [] Value, low: int, high: int, compare_function: Value) {
     if low < high {
-        p := partition(vm, array, low, high, compare_function);
+        pivot_index := partition(vm, array, low, high, compare_function);
 
         if vm.has_exception return;
 
-        quicksort(vm, array, low, p, compare_function);
+        quicksort(vm, array, low, pivot_index, compare_function);
 
         if vm.has_exception return;
 
-        quicksort(vm, array, p + 1, high, compare_function);
+        quicksort(vm, array, pivot_index + 1, high, compare_function);
     }
 }
 
 partition :: (vm: *Vm, array: [] Value, low: int, high: int, compare_function: Value) -> int {
     pivot := array[low + (high - low) / 2];
 
-    i := low - 1;
-    j := high + 1;
+    left_index  := low - 1;
+    right_index := high + 1;
 
     while true {
         while true {
-            i += 1;
+            left_index += 1;
 
-            if compare_values_for_sort(vm, array[i], pivot, compare_function) >= 0 break;
+            if compare_values_for_sort(vm, array[left_index], pivot, compare_function) >= 0 break;
             if vm.has_exception return 0;
         }
 
         while true {
-            j -= 1;
-            if compare_values_for_sort(vm, array[j], pivot, compare_function) <= 0 break;
+            right_index -= 1;
+            if compare_values_for_sort(vm, array[right_index], pivot, compare_function) <= 0 break;
             if vm.has_exception return 0;
         }
 
-        if i >= j return j;
+        if left_index >= right_index return right_index;
 
-        temporary := array[i];
+        temporary := array[left_index];
 
-        array[i] = array[j];
-        array[j] = temporary;
+        array[left_index]  = array[right_index];
+        array[right_index] = temporary;
     }
 
     return 0;
@@ -578,13 +582,13 @@ array_reverse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Va
     if (this.type == .ARRAY || (this.type == .OBJECT && this.object.kind == .ARRAY)) && this.object {
         object := this.object;
 
-        for i: 0..object.elements.count / 2 - 1 {
-            j := object.elements.count - 1 - i;
+        for left_index: 0..object.elements.count / 2 - 1 {
+            right_index := object.elements.count - 1 - left_index;
 
-            temporary := object.elements[i];
+            temporary := object.elements[left_index];
 
-            object.elements[i] = object.elements[j];
-            object.elements[j] = temporary;
+            object.elements[left_index]  = object.elements[right_index];
+            object.elements[right_index] = temporary;
         }
     }
 
@@ -800,19 +804,19 @@ array_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> 
         return .{};
     }
 
-    array_obj := this;
+    target_array_object := this;
     if this.type != .OBJECT && this.type != .ARRAY {
-        array_obj = object_constructor(vm, .{}, .[this], false);
+        target_array_object = object_constructor(vm, .{}, .[this], false);
     }
 
-    if (array_obj.type == .OBJECT || array_obj.type == .ARRAY) && array_obj.object {
-        found, join_val := lookup_property(vm, array_obj.object, "join");
-        if found && (join_val.type == .FUNCTION || join_val.type == .NATIVE_FUNCTION) {
-            return call_value(vm, array_obj, join_val, .[]);
+    if (target_array_object.type == .OBJECT || target_array_object.type == .ARRAY) && target_array_object.object {
+        found, join_value := lookup_property(vm, target_array_object.object, "join");
+        if found && (join_value.type == .FUNCTION || join_value.type == .NATIVE_FUNCTION) {
+            return call_value(vm, target_array_object, join_value, .[]);
         }
     }
 
-    return object_to_string(vm, array_obj, .[], false);
+    return object_to_string(vm, target_array_object, .[], false);
 }
 
 create_array_iterator :: (vm: *Vm, this: Value, iteration_kind: u8) -> Value {
@@ -821,19 +825,19 @@ create_array_iterator :: (vm: *Vm, this: Value, iteration_kind: u8) -> Value {
         return .{};
     }
 
-    obj_val := this;
+    target_object_value := this;
     if this.type != .OBJECT && this.type != .ARRAY {
-        obj_val = object_constructor(vm, .{}, .[this], false);
+        target_object_value = object_constructor(vm, .{}, .[this], false);
     }
 
-    iter_obj := allocate_object(vm);
-    iter_obj.kind = .ARRAY_ITERATOR;
-    iter_obj.prototype = vm.array_iterator_prototype;
-    iter_obj.iterated_object = obj_val.object;
-    iter_obj.iterator_index = 0;
-    iter_obj.iterator_kind = iteration_kind;
+    iterator_object := allocate_object(vm);
+    iterator_object.kind = .ARRAY_ITERATOR;
+    iterator_object.prototype = vm.array_iterator_prototype;
+    iterator_object.iterated_object = target_object_value.object;
+    iterator_object.iterator_index = 0;
+    iterator_object.iterator_kind = iteration_kind;
 
-    return Value.{ type = .OBJECT, object = iter_obj };
+    return Value.{ type = .OBJECT, object = iterator_object };
 }
 
 array_entries_method :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -854,53 +858,53 @@ array_iterator_next :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool)
         return .{};
     }
 
-    iter_obj := this.object;
-    arr_obj := iter_obj.iterated_object;
+    iterator_object := this.object;
+    target_array_object := iterator_object.iterated_object;
 
-    if !arr_obj {
-        return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
+    if !target_array_object {
+        return create_iterator_result_object(vm, Value.{ type = .UNDEFINED }, true);
     }
 
-    len := 0;
-    if arr_obj.kind == .ARRAY {
-        len = arr_obj.elements.count;
+    length := 0;
+    if target_array_object.kind == .ARRAY {
+        length = target_array_object.elements.count;
     } else {
-        len_val := get_property_or_undefined(vm, arr_obj, "length");
-        if len_val.type == .NUMBER {
-            len = cast(int) len_val.number;
-            if len < 0 len = 0;
+        length_value := get_property_or_undefined(vm, target_array_object, "length");
+        if length_value.type == .NUMBER {
+            length = cast(int) length_value.number;
+            if length < 0 length = 0;
         }
     }
 
-    index := iter_obj.iterator_index;
+    index := iterator_object.iterator_index;
 
-    if index >= len {
-        iter_obj.iterated_object = null;
-        return create_iter_result_object(vm, Value.{ type = .UNDEFINED }, true);
+    if index >= length {
+        iterator_object.iterated_object = null;
+        return create_iterator_result_object(vm, Value.{ type = .UNDEFINED }, true);
     }
 
-    iter_obj.iterator_index = index + 1;
+    iterator_object.iterator_index = index + 1;
 
-    if iter_obj.iterator_kind == 1 { // keys
-        return create_iter_result_object(vm, Value.{ type = .NUMBER, number = cast(float64) index }, false);
+    if iterator_object.iterator_kind == 1 { // keys
+        return create_iterator_result_object(vm, Value.{ type = .NUMBER, number = cast(float64) index }, false);
     }
 
-    val: Value;
-    if arr_obj.kind == .ARRAY && index < arr_obj.elements.count {
-        val = arr_obj.elements[index];
-        if val.type == .EMPTY val = .{ type = .UNDEFINED };
+    element_value: Value;
+    if target_array_object.kind == .ARRAY && index < target_array_object.elements.count {
+        element_value = target_array_object.elements[index];
+        if element_value.type == .EMPTY element_value = .{ type = .UNDEFINED };
     } else {
-        val = get_property_or_undefined(vm, arr_obj, tprint("%", index));
+        element_value = get_property_or_undefined(vm, target_array_object, tprint("%", index));
     }
 
-    if iter_obj.iterator_kind == 0 { // entries
-        entry_arr := allocate_object(vm);
-        entry_arr.kind = .ARRAY;
-        entry_arr.prototype = vm.array_prototype;
-        array_add(*entry_arr.elements, Value.{ type = .NUMBER, number = cast(float64) index });
-        array_add(*entry_arr.elements, val);
-        return create_iter_result_object(vm, Value.{ type = .ARRAY, object = entry_arr }, false);
+    if iterator_object.iterator_kind == 0 { // entries
+        entry_array := allocate_object(vm);
+        entry_array.kind = .ARRAY;
+        entry_array.prototype = vm.array_prototype;
+        array_add(*entry_array.elements, Value.{ type = .NUMBER, number = cast(float64) index });
+        array_add(*entry_array.elements, element_value);
+        return create_iterator_result_object(vm, Value.{ type = .ARRAY, object = entry_array }, false);
     }
 
-    return create_iter_result_object(vm, val, false);
+    return create_iterator_result_object(vm, element_value, false);
 }

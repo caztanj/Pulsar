@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_json :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "JSON");
     if !object return;
@@ -7,6 +9,27 @@ init_vm_json :: (vm: *Vm) {
     add_static_method(vm, object, "stringify", json_stringify);
     add_static_method(vm, object, "parse",     json_parse);
 }
+
+json_parse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count == 0 return .{ type = .UNDEFINED };
+
+    json_string := value_to_string(vm, arguments[0]);
+
+    error, error_message, tokens := tokenize(json_string,, temp);
+    if error return .{ type = .UNDEFINED };
+
+    parser := Json_Parser.{
+        tokens = tokens,
+        index  = 0,
+    };
+
+    result, success := parse_json_value(vm, *parser);
+    if !success return .{ type = .UNDEFINED };
+
+    return result;
+}
+
+#scope_file
 
 json_stringify :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .UNDEFINED };
@@ -48,17 +71,17 @@ json_stringify_recursive :: (vm: *Vm, builder: *String_Builder, value: Value, vi
             append(builder, "\"");
 
             for 0..value.s.count - 1 {
-                c := value.s[it];
+                character := value.s[it];
 
-                if c == {
+                if character == {
                     case "\""; append(builder, "\\\"");
                     case "\\"; append(builder, "\\\\");
                     case "\n"; append(builder, "\\n");
                     case "\r"; append(builder, "\\r");
                     case "\t"; append(builder, "\\t");
                     case;
-                        if c < 32 print_to_builder(builder, "\\u00%", formatInt(c, base=16, minimum_digits=2));
-                        else      append(builder, c);
+                        if character < 32 print_to_builder(builder, "\\u00%", formatInt(character, base=16, minimum_digits=2));
+                        else      append(builder, character);
                 }
             }
 
@@ -156,25 +179,6 @@ json_stringify_recursive :: (vm: *Vm, builder: *String_Builder, value: Value, vi
     return true;
 }
 
-json_parse :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if arguments.count == 0 return .{ type = .UNDEFINED };
-
-    json_string := value_to_string(vm, arguments[0]);
-
-    error, error_message, tokens := tokenize(json_string,, temp);
-    if error return .{ type = .UNDEFINED };
-
-    parser := Json_Parser.{
-        tokens = tokens,
-        index  = 0,
-    };
-
-    result, success := parse_json_value(vm, *parser);
-    if !success return .{ type = .UNDEFINED };
-
-    return result;
-}
-
 parse_json_value :: (vm: *Vm, parser: *Json_Parser) -> Value, bool {
     skip_json_whitespace(parser);
 
@@ -237,12 +241,12 @@ parse_json_value :: (vm: *Vm, parser: *Json_Parser) -> Value, bool {
 
                     if parser.index >= parser.tokens.count return .{}, false;
 
-                    next := parser.tokens[parser.index];
+                    next_token := parser.tokens[parser.index];
 
-                    if next.text == "]" {
+                    if next_token.text == "]" {
                         parser.index += 1;
                         break;
-                    } else if next.text == "," {
+                    } else if next_token.text == "," {
                         parser.index += 1;
                     } else {
                         return .{}, false;
@@ -296,12 +300,12 @@ parse_json_value :: (vm: *Vm, parser: *Json_Parser) -> Value, bool {
 
                     if parser.index >= parser.tokens.count return .{}, false;
 
-                    next := parser.tokens[parser.index];
+                    next_token := parser.tokens[parser.index];
 
-                    if next.text == "}" {
+                    if next_token.text == "}" {
                         parser.index += 1;
                         break;
-                    } else if next.text == "," {
+                    } else if next_token.text == "," {
                         parser.index += 1;
                     } else {
                         return .{}, false;
@@ -317,9 +321,9 @@ parse_json_value :: (vm: *Vm, parser: *Json_Parser) -> Value, bool {
 
 skip_json_whitespace :: (parser: *Json_Parser) {
     while parser.index < parser.tokens.count {
-        t := parser.tokens[parser.index];
+        token := parser.tokens[parser.index];
 
-        if t.type == .WHITESPACE || t.type == .COMMENT {
+        if token.type == .WHITESPACE || token.type == .COMMENT {
             parser.index += 1;
         } else {
             break;

@@ -1,3 +1,5 @@
+#scope_module
+
 init_vm_finalization_registry :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "FinalizationRegistry", finalization_registry_constructor, *vm.finalization_registry_prototype, length = 1.0);
     if !object return;
@@ -20,12 +22,14 @@ init_vm_finalization_registry :: (vm: *Vm) {
     }
 }
 
-can_be_held_weakly :: (val: Value) -> bool {
-    if val.type == .OBJECT || val.type == .ARRAY || val.type == .FUNCTION || val.type == .NATIVE_FUNCTION || val.type == .SYMBOL || val.type == .GENERATOR {
+can_be_held_weakly :: (value: Value) -> bool {
+    if value.type == .OBJECT || value.type == .ARRAY || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION || value.type == .SYMBOL || value.type == .GENERATOR {
         return true;
     }
     return false;
 }
+
+#scope_file
 
 finalization_registry_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
@@ -38,12 +42,12 @@ finalization_registry_constructor :: (vm: *Vm, this: Value, arguments: [] Value,
         return .{};
     }
 
-    ok, proto := get_prototype_from_constructor(vm, this, vm.finalization_registry_prototype);
+    ok, prototype := get_prototype_from_constructor(vm, this, vm.finalization_registry_prototype);
     if !ok return .{};
 
     object := allocate_object(vm);
     object.kind = .FINALIZATION_REGISTRY;
-    object.prototype = proto;
+    object.prototype = prototype;
 
     return .{ type = .OBJECT, object = object };
 }

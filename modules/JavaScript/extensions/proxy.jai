@@ -1,9 +1,13 @@
+#scope_module
+
 init_vm_proxy :: (vm: *Vm) {
     object, prototype := add_global_object(vm, "Proxy", proxy_constructor, length = 2.0, has_prototype = false, is_constructor = true);
     if !object return;
 
     add_static_method(vm, object, "revocable", proxy_static_revocable, length = 2.0);
 }
+
+#scope_file
 
 proxy_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if !is_new {
@@ -40,14 +44,14 @@ proxy_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -
     return .{ type = .OBJECT, object = object };
 }
 
-proxy_revoker_fn :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    fn_obj := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
-    if fn_obj {
-        found, proxy_val := lookup_property(vm, fn_obj, "__revocable_proxy");
-        if found && proxy_val.type == .OBJECT && proxy_val.object && proxy_val.object.kind == .PROXY {
-            set_object_property(vm, proxy_val.object, "target", .{ type = .NULL });
-            set_object_property(vm, proxy_val.object, "handler", .{ type = .NULL });
-            set_object_property(vm, fn_obj, "__revocable_proxy", .{ type = .NULL });
+proxy_revoker_function :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    function_object := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if function_object {
+        found, proxy_value := lookup_property(vm, function_object, "__revocable_proxy");
+        if found && proxy_value.type == .OBJECT && proxy_value.object && proxy_value.object.kind == .PROXY {
+            set_object_property(vm, proxy_value.object, "target", .{ type = .NULL });
+            set_object_property(vm, proxy_value.object, "handler", .{ type = .NULL });
+            set_object_property(vm, function_object, "__revocable_proxy", .{ type = .NULL });
         }
     }
     return .{};
@@ -72,38 +76,38 @@ proxy_static_revocable :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
         return .{};
     }
 
-    proxy_obj := allocate_object(vm);
-    proxy_obj.kind               = .PROXY;
-    proxy_obj.is_callable        = is_callable_value(vm, target);
-    proxy_obj.is_not_constructor = !is_constructor(vm, target);
-    set_object_property(vm, proxy_obj, "target", target);
-    set_object_property(vm, proxy_obj, "handler", handler);
+    proxy_object := allocate_object(vm);
+    proxy_object.kind               = .PROXY;
+    proxy_object.is_callable        = is_callable_value(vm, target);
+    proxy_object.is_not_constructor = !is_constructor(vm, target);
+    set_object_property(vm, proxy_object, "target", target);
+    set_object_property(vm, proxy_object, "handler", handler);
 
-    proxy_val := Value.{ type = .OBJECT, object = proxy_obj };
+    proxy_value := Value.{ type = .OBJECT, object = proxy_object };
 
-    revoker_obj := allocate_object(vm);
-    revoker_obj.is_not_constructor = true;
-    revoker_obj.prototype = vm.function_prototype;
-    set_object_property(vm, revoker_obj, "__revocable_proxy", proxy_val);
+    revoker_object := allocate_object(vm);
+    revoker_object.is_not_constructor = true;
+    revoker_object.prototype = vm.function_prototype;
+    set_object_property(vm, revoker_object, "__revocable_proxy", proxy_value);
 
-    set_object_property(vm, revoker_obj, "length", .{ type = .NUMBER, number = 0.0 });
-    set_object_property(vm, revoker_obj, "name", .{ type = .STRING, s = "" });
-    set_object_property(vm, revoker_obj, "attr_writable_length", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, revoker_obj, "attr_enumerable_length", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, revoker_obj, "attr_configurable_length", .{ type = .BOOLEAN, boolean = true });
-    set_object_property(vm, revoker_obj, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, revoker_obj, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
-    set_object_property(vm, revoker_obj, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, revoker_object, "length", .{ type = .NUMBER, number = 0.0 });
+    set_object_property(vm, revoker_object, "name", .{ type = .STRING, s = "" });
+    set_object_property(vm, revoker_object, "attr_writable_length", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, revoker_object, "attr_enumerable_length", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, revoker_object, "attr_configurable_length", .{ type = .BOOLEAN, boolean = true });
+    set_object_property(vm, revoker_object, "attr_writable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, revoker_object, "attr_enumerable_name", .{ type = .BOOLEAN, boolean = false });
+    set_object_property(vm, revoker_object, "attr_configurable_name", .{ type = .BOOLEAN, boolean = true });
 
-    revoker_val := Value.{
+    revoker_value := Value.{
         type            = .NATIVE_FUNCTION,
-        native_function = proxy_revoker_fn,
-        object          = revoker_obj,
+        native_function = proxy_revoker_function,
+        object          = revoker_object,
     };
 
-    result_obj := allocate_object(vm);
-    set_object_property(vm, result_obj, "proxy", proxy_val);
-    set_object_property(vm, result_obj, "revoke", revoker_val);
+    result_object := allocate_object(vm);
+    set_object_property(vm, result_object, "proxy", proxy_value);
+    set_object_property(vm, result_object, "revoke", revoker_value);
 
-    return .{ type = .OBJECT, object = result_obj };
+    return .{ type = .OBJECT, object = result_object };
 }
