@@ -13,9 +13,9 @@ run_bytecode :: (program: *Bytecode_Program, profile := false, permissions: Perm
 
     vm.current_realm         = New(Realm);
     vm.current_realm.globals = NewArray(program.globals.count, Value);
-    for i: 0..vm.current_realm.globals.count-1 {
-        is_declared := i < program.declared_globals.count && program.declared_globals[i];
-        vm.current_realm.globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+    for global_index: 0..vm.current_realm.globals.count-1 {
+        is_declared := global_index < program.declared_globals.count && program.declared_globals[global_index];
+        vm.current_realm.globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
     }
 
     array_add(*vm.realms, vm.current_realm);
@@ -66,11 +66,11 @@ execute_main :: (vm: *Vm, program: *Bytecode_Program) -> Value {
 
             async_object                := allocate_object(vm);
             async_object.kind            = .ASYNC_EXECUTION;
-            async_object.generator_func  = main_function;
+            async_object.generator_function  = main_function;
             async_object.generator_pc    = 0;
             async_object.async_promise   = promise_value;
 
-            for i: 0..main_function.locals_count - 1 array_add(*async_object.generator_registers, .{ type = .UNDEFINED });
+            for index: 0..main_function.locals_count - 1 array_add(*async_object.generator_registers, .{ type = .UNDEFINED });
 
             result = promise_value;
 
@@ -84,10 +84,10 @@ execute_main :: (vm: *Vm, program: *Bytecode_Program) -> Value {
 
         vm.current_realm.globals = NewArray(program.globals.count, Value);
 
-        for i: 0..old_globals.count-1 vm.current_realm.globals[i] = old_globals[i];
-        for i: old_globals.count..program.globals.count-1 {
-            is_declared := i < program.declared_globals.count && program.declared_globals[i];
-            vm.current_realm.globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+        for index: 0..old_globals.count-1 vm.current_realm.globals[index] = old_globals[index];
+        for global_index: old_globals.count..program.globals.count-1 {
+            is_declared := global_index < program.declared_globals.count && program.declared_globals[global_index];
+            vm.current_realm.globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
         }
 
         if old_globals.data free(old_globals.data);
@@ -103,2111 +103,16 @@ execute_main :: (vm: *Vm, program: *Bytecode_Program) -> Value {
     return result;
 }
 
-execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_env: *Environment = null, callee_value: Value = .{}) -> Value {
+execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_environment: *Environment = null, callee_value: Value = .{}) -> Value {
     if vm.call_stack.count >= 1000 {
         throw_exception(vm, "RangeError: Maximum call stack size exceeded");
         return .{};
     }
     if vm.profile {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_env, callee_value, true);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, true);
     } else {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_env, callee_value, false);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, false);
     }
-}
-
-strict_callee_thrower :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    throw_exception(vm, "TypeError: 'callee' cannot be accessed on strict mode arguments");
-    return .{};
-}
-
-sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Value, local_index: int) {
-    if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
-        if local_index < function.arguments_count {
-            args_val := registers_data[function.arguments_register];
-            if args_val.type == .OBJECT && args_val.object && args_val.object.mapped_registers_data && local_index < args_val.object.mapped_param_count && local_index < args_val.object.elements.count {
-                if args_val.object.shape {
-                    if args_val.object.shape.has_attributes {
-                        offset_writ, found_writ := shape_lookup_property(args_val.object.shape, make_attr_name("attr_writable_", tprint("%", local_index)), -1);
-                        if found_writ && offset_writ < args_val.object.fields.count && args_val.object.fields[offset_writ].type == .BOOLEAN && !args_val.object.fields[offset_writ].boolean return;
-                    }
-                    if args_val.object.shape.has_accessors {
-                        offset_g, found_g := shape_lookup_property(args_val.object.shape, tprint("%__getter__", local_index), -1);
-                        if found_g && offset_g < args_val.object.fields.count && args_val.object.fields[offset_g].type != .EMPTY return;
-                        offset_s, found_s := shape_lookup_property(args_val.object.shape, tprint("%__setter__", local_index), -1);
-                        if found_s && offset_s < args_val.object.fields.count && args_val.object.fields[offset_s].type != .EMPTY return;
-                    }
-                }
-                args_val.object.elements[local_index] = registers_data[local_index];
-            }
-        }
-    }
-}
-
-clean_up_frame_environments :: (vm: *Vm, env: *Environment, base_env: *Environment) {
-    if env.is_captured {
-        env.next = vm.gc.environments;
-        if vm.gc.environments vm.gc.environments.previous = env;
-        env.previous = null;
-        vm.gc.environments       = env;
-        vm.gc.environment_count += 1;
-    } else {
-        env.next               = vm.gc.environment_pool;
-        env.previous           = null;
-        vm.gc.environment_pool = env;
-    }
-
-    if base_env && base_env != env {
-        if base_env.is_captured {
-            base_env.next = vm.gc.environments;
-            if vm.gc.environments vm.gc.environments.previous = base_env;
-            base_env.previous = null;
-            vm.gc.environments       = base_env;
-            vm.gc.environment_count += 1;
-        } else {
-            base_env.next               = vm.gc.environment_pool;
-            base_env.previous           = null;
-            vm.gc.environment_pool = base_env;
-        }
-    }
-}
-
-execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_env: *Environment, initial_callee_value: Value, $profile: bool) -> Value {
-    start_frame_count := vm.call_frames.count;
-
-    function             := initial_function;
-    call_final_arguments := initial_call_final_arguments;
-    this_value           := initial_this_value;
-    generator            := initial_generator;
-    parent_env           := initial_parent_env;
-    callee_value         := initial_callee_value;
-
-    vm.current_function  = initial_function;
-
-    old_realm := vm.current_realm;
-    if generator && generator.realm {
-        vm.current_realm = generator.realm;
-    }
-    defer vm.current_realm = old_realm;
-
-    env: *Environment;
-
-    registers:      [] Value;
-    registers_data: *Value;
-
-    try_stack: *[..] Try_Context;
-
-    initial_try_count: s64;
-
-    constants_data: *Value;
-
-    instructions_pointer: *Instruction;
-    instruction_count:    int;
-
-    pc_pointer: *Instruction;
-    pc_end:     *Instruction;
-
-    globals_data: *Value;
-
-    last_value: Value;
-    base_env:   *Environment;
-
-    needs_frame_init := true;
-
-    while true {
-        if needs_frame_init {
-            vm.current_function = function;
-
-            if vm.call_stack.count >= 200 {
-                throw_exception(vm, "RangeError: Maximum call stack size exceeded");
-                needs_frame_init = false;
-                continue;
-            }
-
-            env = allocate_environment(vm);
-            base_env = env;
-
-            env.parent      = parent_env;
-            env.is_captured = false;
-
-            array_add(*vm.call_stack, env);
-
-            if !(function.flags & .IS_STRICT) {
-                if this_value.type == .UNDEFINED || this_value.type == .NULL || this_value.type == .EMPTY {
-                    found, index := get_global_index(vm, "globalThis");
-                    if found && index < vm.current_realm.globals.count {
-                        this_value = vm.current_realm.globals[index];
-                    }
-                } else if this_value.type == .BOOLEAN || this_value.type == .NUMBER || this_value.type == .STRING || this_value.type == .BIGINT || this_value.type == .SYMBOL {
-                    this_value = object_constructor(vm, .{}, .[this_value], false);
-                }
-            }
-
-            if (function.flags & .ARROW) && parent_env env.this_value = parent_env.this_value;
-            else                                       env.this_value = this_value;
-
-            pc := 0;
-
-            try_stack         = *vm.try_context_stack;
-            initial_try_count = try_stack.count;
-
-            if generator {
-                registers      = generator.generator_registers;
-                registers_data = registers.data;
-                pc             = generator.generator_pc;
-                this_value     = generator.generator_this;
-                if generator.generator_arguments.count > 0 {
-                    call_final_arguments.data  = generator.generator_arguments.data;
-                    call_final_arguments.count = generator.generator_arguments.count;
-                }
-            } else {
-                if env.values.allocated < function.locals_count array_resize(*env.values, function.locals_count);
-                else                                            env.values.count = function.locals_count;
-
-                registers      = env.values;
-                registers_data = registers.data;
-
-                number_of_arguments_to_copy := function.arguments_count;
-
-                if (function.flags & .REST_PARAMETER) number_of_arguments_to_copy -= 1;
-
-                if call_final_arguments.count >= number_of_arguments_to_copy {
-                    if number_of_arguments_to_copy > 0 memcpy(registers_data, call_final_arguments.data, number_of_arguments_to_copy * size_of(Value));
-                } else {
-                    if call_final_arguments.count > 0                           memcpy(registers_data, call_final_arguments.data, call_final_arguments.count * size_of(Value));
-                    if number_of_arguments_to_copy > call_final_arguments.count memset(registers_data + call_final_arguments.count, 0, (number_of_arguments_to_copy - call_final_arguments.count) * size_of(Value));
-                }
-
-                if (function.flags & .REST_PARAMETER) {
-                    rest_array      := allocate_object(vm);
-                    rest_array.kind  = .ARRAY;
-
-                    if !rest_array.prototype rest_array.prototype = vm.array_prototype;
-
-                    for i: number_of_arguments_to_copy..call_final_arguments.count-1 {
-                        array_add(*rest_array.elements, call_final_arguments[i]);
-                        write_barrier(vm, rest_array, call_final_arguments[i]);
-                    }
-
-                    registers_data[number_of_arguments_to_copy] = .{ type = .ARRAY, object = rest_array };
-                }
-
-                if function.locals_count > function.arguments_count memset(registers.data + function.arguments_count, 0, (function.locals_count - function.arguments_count) * size_of(Value));
-            }
-
-            if (generator == null || generator.generator_pc == 0) && (function.flags & .USES_ARGUMENTS) {
-                args_obj := allocate_object(vm);
-                if !args_obj.prototype args_obj.prototype = vm.object_prototype;
-
-                for i: 0..call_final_arguments.count-1 {
-                    array_add(*args_obj.elements, call_final_arguments[i]);
-                    write_barrier(vm, args_obj, call_final_arguments[i]);
-                }
-
-                set_own_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
-                set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
-                set_own_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
-                set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
-
-                if !(function.flags & .IS_STRICT) && !(function.flags & .NON_SIMPLE_PARAMS) && !(function.flags & .REST_PARAMETER) {
-                    args_obj.mapped_registers_data = registers_data;
-                    args_obj.mapped_param_count    = min(function.arguments_count, call_final_arguments.count);
-
-                    fn_val := callee_value;
-                    if fn_val.type != .FUNCTION && fn_val.type != .NATIVE_FUNCTION {
-                        fn_obj := allocate_object(vm);
-                        fn_obj.bytecode_function = function;
-                        fn_obj.prototype = vm.function_prototype;
-                        fn_val = Value.{ type = .FUNCTION, function = .{ function = function, environment = env }, object = fn_obj };
-                    }
-                    set_own_property(vm, args_obj, "callee", fn_val);
-                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
-                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
-                } else {
-                    thrower := Value.{ type = .NATIVE_FUNCTION, native_function = strict_callee_thrower };
-                    set_own_property(vm, args_obj, "callee__getter__", thrower);
-                    set_own_property(vm, args_obj, "callee__setter__", thrower);
-                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = false });
-                }
-
-                found_iter, iter_val := lookup_property(vm, vm.array_prototype, "values");
-                if found_iter {
-                    set_own_property(vm, args_obj, "@@Symbol.iterator", iter_val);
-                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = false });
-                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = true });
-                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = true });
-                }
-
-                registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
-            }
-
-            constants_data       = vm.program.constants.data;
-            instructions_pointer = function.instructions.data;
-            instruction_count    = function.instructions.count;
-
-            pc_pointer = instructions_pointer + pc;
-            pc_end     = instructions_pointer + instruction_count;
-
-            globals_data = vm.current_realm.globals.data;
-        }
-
-        needs_frame_init = false;
-
-        while !vm.has_exception && pc_pointer < pc_end {
-            instruction := pc_pointer;
-            pc_pointer += 1;
-
-            #if profile {
-                vm.profiler.instruction_counts[cast(int) instruction.op_code] += 1;
-            }
-
-            if #complete instruction.op_code == {
-                case .LOAD_CONST;
-                    registers_data[instruction.dest] = constants_data[instruction.imm];
-                    last_value                       = registers_data[instruction.dest];
-
-                case .LOAD_GLOBAL;
-                    val := vm.current_realm.globals[instruction.imm];
-                    if val.type == .EMPTY {
-                        throw_exception(vm, tprint("ReferenceError: % is not defined", vm.program.globals[instruction.imm]));
-                    } else {
-                        registers_data[instruction.dest] = val;
-                        last_value                       = val;
-                    }
-
-                case .LOAD_GLOBAL_SAFE;
-                    registers_data[instruction.dest] = vm.current_realm.globals[instruction.imm];
-                    last_value                       = registers_data[instruction.dest];
-
-                case .STORE_GLOBAL;
-                    global_name := vm.program.globals[instruction.imm];
-                    if global_name == "NaN" || global_name == "undefined" || global_name == "Infinity" {
-                        is_strict := (function.flags & .IS_STRICT) != 0;
-                        if is_strict {
-                            throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", global_name));
-                        }
-                    } else {
-                        vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
-                        last_value                                 = vm.current_realm.globals[instruction.imm];
-                    }
-
-                case .LOAD_LOCAL;
-                    registers_data[instruction.dest] = registers_data[instruction.imm];
-                    last_value                       = registers_data[instruction.dest];
-
-                case .STORE_LOCAL;
-                    registers_data[instruction.imm] = registers_data[instruction.arg1];
-                    last_value                      = registers_data[instruction.imm];
-                    sync_argument_local(function, registers_data, instruction.imm);
-
-                case .LOAD_UPVALUE;
-                    level   := instruction.imm >> 16;
-                    index   := instruction.imm & 0xFFFF;
-                    current := env;
-
-                    if level == 1 {
-                        if current current = current.parent;
-                    } else if level == 2 {
-                        if current current = current.parent;
-                        if current current = current.parent;
-                    } else {
-                        for 1..level {
-                            if current current = current.parent;
-                        }
-                    }
-                    if current && index < current.values.count {
-                        registers_data[instruction.dest] = current.values.data[index];
-                    } else {
-                        registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .STORE_UPVALUE;
-                    level   := instruction.imm >> 16;
-                    index   := instruction.imm & 0xFFFF;
-                    current := env;
-
-                    if level == 1 {
-                        if current current = current.parent;
-                    } else if level == 2 {
-                        if current current = current.parent;
-                        if current current = current.parent;
-                    } else {
-                        for 1..level {
-                            if current current = current.parent;
-                        }
-                    }
-
-                    if current && index < current.values.count {
-                        current.values.data[index] = registers_data[instruction.arg1];
-                    }
-
-                    last_value = registers_data[instruction.arg1];
-
-                case .LOAD_THIS;
-                    registers_data[instruction.dest] = env.this_value;
-                    last_value                       = registers_data[instruction.dest];
-
-                case .LOAD_FUNC;
-                    registers_data[instruction.dest].type                 = .FUNCTION;
-                    registers_data[instruction.dest].function.function    = vm.program.functions[instruction.imm];
-                    registers_data[instruction.dest].function.environment = env;
-
-                    current := env;
-                    while current {
-                        if current.is_captured break;
-
-                        current.is_captured = true;
-                        current             = current.parent;
-                    }
-
-                    loaded_function := vm.program.functions[instruction.imm];
-
-                    function_object                   := allocate_object(vm);
-                    function_object.bytecode_function = loaded_function;
-                    if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
-                        function_object.prototype = vm.async_generator_function_prototype;
-                    } else if loaded_function.flags & .ASYNC {
-                        function_object.prototype = vm.async_function_prototype;
-                    } else if loaded_function.flags & .GENERATOR {
-                        function_object.prototype = vm.generator_function_prototype;
-                    } else {
-                        function_object.prototype = vm.function_prototype;
-                    }
-
-                    registers_data[instruction.dest].object = function_object;
-                    func_len := loaded_function.arguments_count;
-                    if (loaded_function.flags & .REST_PARAMETER) && func_len > 0 {
-                        func_len -= 1;
-                    }
-                    set_own_property(vm, function_object, "length", .{ type = .NUMBER, number = cast(float64) func_len });
-                    set_own_property(vm, function_object, "name", .{ type = .STRING, s = loaded_function.name });
-
-                    if !(loaded_function.flags & .ARROW) {
-                        if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
-                            prototype_object := allocate_object(vm);
-                            found_prototype, prototype_value := lookup_property(vm, vm.async_generator_function_prototype, "prototype");
-                            if found_prototype && prototype_value.type == .OBJECT {
-                                prototype_object.prototype = prototype_value.object;
-                            } else {
-                                prototype_object.prototype = vm.object_prototype;
-                            }
-                            set_own_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
-                        } else if loaded_function.flags & .GENERATOR {
-                            prototype_object := allocate_object(vm);
-                            found_prototype, prototype_value := lookup_property(vm, vm.generator_function_prototype, "prototype");
-                            if found_prototype && prototype_value.type == .OBJECT {
-                                prototype_object.prototype = prototype_value.object;
-                            } else {
-                                prototype_object.prototype = vm.object_prototype;
-                            }
-                            set_own_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
-                        } else if !(loaded_function.flags & .ASYNC) {
-                            prototype_object           := allocate_object(vm);
-                            prototype_object.prototype  = vm.object_prototype;
-
-                            prototype_value := Value.{
-                                type   = .OBJECT,
-                                object = prototype_object,
-                            };
-
-                            set_own_property(vm, function_object, "prototype", prototype_value);
-                            set_own_property(vm, prototype_object, "constructor", registers_data[instruction.dest]);
-                            set_own_property(vm, prototype_object, make_attr_name("attr_enumerable_", "constructor"), .{ type = .BOOLEAN, boolean = false });
-                        }
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .ADD;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type   = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number + v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_addition(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .SUB;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number - v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_subtraction(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .MUL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number * v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_multiply(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .DIV;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number / v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_divide(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .MOD;
-                    registers_data[instruction.dest] = values_modulo(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .EXPONENTIATION;
-                    registers_data[instruction.dest] = values_exponentiation(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .CALL;
-                    callee          := *registers_data[instruction.arg1];
-                    call_this_value := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
-                    arguments_count := instruction.imm & 0xFFFF;
-
-                    first_argument_register := instruction.imm >> 16;
-
-                    final_arguments: [] Value;
-                    final_arguments.data  = *registers_data[first_argument_register];
-                    final_arguments.count = arguments_count;
-
-                    if callee.type == .FUNCTION && !(callee.function.function.flags & .GENERATOR) && !(callee.function.function.flags & .ASYNC) {
-                        frame: Call_Frame;
-                        frame.function             = function;
-                        frame.env                  = env;
-                        frame.registers            = registers;
-                        frame.registers_data       = registers_data;
-                        frame.instructions_pointer = instructions_pointer;
-                        frame.pc_pointer           = pc_pointer;
-                        frame.pc_end               = pc_end;
-                        frame.dest_register        = instruction.dest;
-                        frame.initial_try_count    = initial_try_count;
-                        frame.generator            = generator;
-                        frame.realm                = vm.current_realm;
-                        frame.callee_value         = callee_value;
-
-                        array_add(*vm.call_frames, frame);
-
-                        callee_realm := ifx callee.object && callee.object.realm then callee.object.realm else vm.current_realm;
-                        vm.current_realm     = callee_realm;
-                        globals_data         = vm.current_realm.globals.data;
-
-                        function             = callee.function.function;
-                        call_final_arguments = final_arguments;
-                        this_value           = call_this_value;
-                        parent_env           = callee.function.environment;
-                        generator            = null;
-                        callee_value         = callee.*;
-
-                        needs_frame_init = true;
-                        break;
-                    }
-                    else {
-                        vm.current_function = function;
-                        vm.current_pc       = pc_pointer;
-                        registers_data[instruction.dest] = call_value(vm, call_this_value, callee.*, final_arguments, false);
-                        constants_data                   = vm.program.constants.data;
-                        globals_data                     = vm.current_realm.globals.data;
-                    }
-
-                    if vm.has_exception break;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .NEW_CALL;
-                    callee          := registers_data[instruction.arg1];
-                    call_this_value := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
-                    arguments_count := instruction.imm & 0xFFFF;
-
-                    first_argument_register := instruction.imm >> 16;
-
-                    final_arguments: [] Value;
-                    final_arguments.data  = *registers_data[first_argument_register];
-                    final_arguments.count = arguments_count;
-
-                    vm.current_function = function;
-                    vm.current_pc       = pc_pointer;
-                    registers_data[instruction.dest] = call_value(vm, call_this_value, callee, final_arguments, true);
-                    constants_data                   = vm.program.constants.data;
-                    globals_data                     = vm.current_realm.globals.data;
-
-                    run_microtasks(vm);
-
-                    if vm.has_exception break;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .NEW_OBJECT;
-                    object := allocate_object(vm);
-
-                    registers_data[instruction.dest].type   = .OBJECT;
-                    registers_data[instruction.dest].object = object;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .SET_FIELD;
-                    target_val := *registers_data[instruction.dest];
-                    if target_val.type == .NULL || target_val.type == .UNDEFINED {
-                        type_str := ifx target_val.type == .NULL then "null" else "undefined";
-                        property_name := vm.program.property_names[instruction.imm];
-                        throw_exception(vm, tprint("TypeError: Cannot set property '%' of %", property_name, type_str));
-                        break;
-                    }
-
-                    object := target_val.object;
-
-                    if object {
-                        property_name := vm.program.property_names[instruction.imm];
-
-                        if object.kind == .GLOBAL_PROXY {
-                            global_index := get_or_add_global_index(vm, property_name);
-                            target_realm := ifx object.realm then object.realm else vm.current_realm;
-
-                            target_realm.globals[global_index] = registers_data[instruction.arg1];
-                        } else {
-                            pic_set_field :: (vm: *Vm, object: *Gc_Object, offset: s32, value: Value) #expand {
-                                if offset < object.fields.count {
-                                    object.fields.data[offset] = value;
-
-                                    write_barrier(vm, object, value);
-                                } else {
-                                    while object.fields.count <= offset array_add(*object.fields, .{});
-
-                                    object.fields.data[offset] = value;
-
-                                    write_barrier(vm, object, value);
-                                }
-                            }
-
-                            pic_hit   := false;
-                            pic_count := instruction.inline_cache.count;
-
-                            for i: 0..pic_count - 1 {
-                                if instruction.inline_cache.shapes[i] == object.shape {
-                                    if object.shape && object.shape.has_attributes {
-                                        found_w, w_val := lookup_property(vm, object, make_attr_name("attr_writable_", property_name));
-                                        if found_w && w_val.type == .BOOLEAN && !w_val.boolean {
-                                            pic_hit = true;
-                                            break;
-                                        }
-                                    }
-
-                                    pic_set_field(vm, object, instruction.inline_cache.offsets[i], registers_data[instruction.arg1]);
-                                    if instruction.inline_cache.target_shapes[i] object.shape = instruction.inline_cache.target_shapes[i];
-                                    pic_hit = true;
-                                    break;
-                                }
-                            }
-
-                            if !pic_hit {
-                                if !object.shape object.shape = vm.root_shape;
-
-                                incoming_shape := object.shape;
-
-                                set_object_property(vm, object, property_name, registers_data[instruction.arg1], instruction.imm);
-
-                                if incoming_shape {
-                                    offset, shape_found := shape_lookup_property(object.shape, property_name, instruction.imm);
-
-                                    if shape_found {
-                                        add_inline_cache(*instruction.inline_cache, incoming_shape, cast(s32) offset, object.shape);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    last_value = registers_data[instruction.arg1];
-
-                case .GET_FIELD;
-                    value         := *registers_data[instruction.arg1];
-                    property_name := vm.program.property_names[instruction.imm];
-
-                    vm.last_looked_up_property = property_name;
-
-                    if value.type == .NULL || value.type == .UNDEFINED {
-                        type_str := ifx value.type == .NULL then "null" else "undefined";
-                        throw_exception(vm, tprint("TypeError: Cannot read property '%' of %", property_name, type_str));
-                        break;
-                    }
-
-                    if (value.type == .OBJECT || value.type == .ARRAY) && value.object {
-                        object := value.object;
-
-                        pic_hit   := false;
-                        pic_count := instruction.inline_cache.count;
-
-                        for i: 0..pic_count - 1 {
-                            if instruction.inline_cache.shapes[i] == object.shape {
-                                offset := instruction.inline_cache.offsets[i];
-                                if offset < object.fields.count && object.fields.data[offset].type != .EMPTY {
-                                    registers_data[instruction.dest] = object.fields.data[offset];
-                                    pic_hit = true;
-                                }
-                                break;
-                            }
-                        }
-
-                        if !pic_hit {
-                            vm.current_function = function;
-                            vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property_name, instruction.imm, has_receiver = true, receiver = value.*);
-
-                            if object.shape {
-                                offset, shape_found := shape_lookup_property(object.shape, property_name, instruction.imm);
-
-                                if shape_found {
-                                    add_inline_cache(*instruction.inline_cache, object.shape, cast(s32) offset);
-                                }
-                            }
-                        }
-                    } else if value.type == .STRING {
-                        if property_name == "length" {
-                            registers_data[instruction.dest].type   = .NUMBER;
-                            registers_data[instruction.dest].number = cast(float64) value.s.count;
-                        } else {
-                            vm.current_function = function;
-                            vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.string_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
-                        }
-                    } else if value.type == .OBJECT || value.type == .ARRAY || value.type == .GENERATOR || value.type == .SYMBOL {
-                        current := ifx value.type == .GENERATOR value.generator_object else value.object;
-
-                        if current && current.kind == .GLOBAL_PROXY {
-                            found, global_index := get_global_index(vm, property_name);
-                            target_realm := ifx current.realm then current.realm else vm.current_realm;
-
-                            if found && target_realm.globals[global_index].type != .EMPTY {
-                                registers_data[instruction.dest] = target_realm.globals[global_index];
-                                if property_name == "globalThis" && registers_data[instruction.dest].type == .OBJECT {
-                                    registers_data[instruction.dest].object.kind = .GLOBAL_PROXY;
-                                }
-                            } else {
-                                registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                            }
-                        } else if current {
-                            vm.current_function = function;
-                            vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm, has_receiver = true, receiver = value.*);
-                        } else {
-                            registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                        }
-                    } else if value.type == .FUNCTION || value.type == .NATIVE_FUNCTION {
-                        current := value.object;
-                        vm.current_function = function;
-                        vm.current_pc       = pc_pointer;
-                        if current {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm, has_receiver = true, receiver = value.*);
-                        } else {
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.function_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
-                        }
-                    } else if value.type == .NUMBER {
-                        registers_data[instruction.dest] = get_property_or_undefined(vm, vm.number_prototype, property_name, instruction.imm);
-                    } else if value.type == .BOOLEAN {
-                        registers_data[instruction.dest] = get_property_or_undefined(vm, vm.boolean_prototype, property_name, instruction.imm);
-                    } else {
-                        registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .DELETE_PROPERTY;
-                    object_val := registers_data[instruction.arg1];
-                    property_name: string;
-                    if instruction.imm == -1 {
-                        prop_val := registers_data[instruction.arg2];
-                        if prop_val.type == .SYMBOL {
-                            property_name = get_symbol_string_key(*prop_val, vm);
-                        } else {
-                            property_name = value_to_string(vm, prop_val);
-                        }
-                    } else {
-                        property_name = vm.program.property_names[instruction.imm];
-                    }
-
-                    success := true;
-                    if object_val.type == .OBJECT || object_val.type == .ARRAY || object_val.type == .FUNCTION || object_val.type == .NATIVE_FUNCTION {
-                        object := object_val.object;
-                        if object {
-                            success = delete_property(vm, object, property_name);
-                        }
-                    }
-
-                    if !success && (function.flags & .IS_STRICT) {
-                        throw_exception(vm, tprint("TypeError: Cannot delete property '%' of %", property_name, value_to_string(vm, object_val)));
-                        break;
-                    }
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-                    registers_data[instruction.dest].boolean = success;
-                    last_value = registers_data[instruction.dest];
-
-                case .DELETE_GLOBAL;
-                    name := vm.program.globals[instruction.imm];
-                    success := true;
-                    if name == "undefined" || name == "NaN" || name == "Infinity" {
-                        success = false;
-                    } else {
-                        found, index := get_global_index(vm, name);
-                        if found {
-                            vm.current_realm.globals[index] = .{ type = .EMPTY };
-                        }
-                    }
-
-                    if !success && (function.flags & .IS_STRICT) {
-                        throw_exception(vm, tprint("TypeError: Cannot delete property '%'", name));
-                        break;
-                    }
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-                    registers_data[instruction.dest].boolean = success;
-                    last_value = registers_data[instruction.dest];
-
-                case .NEW_ARRAY;
-                    object           := allocate_object(vm);
-                    object.kind       = .ARRAY;
-                    object.prototype  = vm.array_prototype;
-
-                    if instruction.imm > 0 array_resize(*object.elements, instruction.imm);
-
-                    registers_data[instruction.dest].type   = .ARRAY;
-                    registers_data[instruction.dest].object = object;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .ARRAY_GET;
-                    value    := *registers_data[instruction.arg1];
-                    property := *registers_data[instruction.arg2];
-
-                    if value.type == .OBJECT || value.type == .ARRAY || value.type == .SYMBOL || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION || value.type == .GENERATOR {
-                        object := value.object;
-
-                        if property.type == .NUMBER {
-                            index  := cast(int) property.number;
-                            if object {
-                                if cast(float64) index == property.number && index >= 0 && index < 1048576 {
-                                    if is_typed_array(object.kind) {
-                                        len := get_typed_array_length(object);
-                                        if index >= 0 && index < len {
-                                            registers_data[instruction.dest] = .{ type = .NUMBER, number = get_typed_array_element(object, index) };
-                                        } else {
-                                            registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                                        }
-                                    } else {
-                                        if index >= 0 && index < object.elements.count && object.elements[index].type != .EMPTY && !(object.shape && object.shape.has_accessors) {
-                                            registers_data[instruction.dest] = object.elements[index];
-                                        } else {
-                                            vm.current_function = function;
-                                            vm.current_pc       = pc_pointer;
-                                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property.*), has_receiver = true, receiver = value.*);
-                                        }
-                                    }
-                                } else {
-                                    vm.current_function = function;
-                                    vm.current_pc       = pc_pointer;
-                                    registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property.*), has_receiver = true, receiver = value.*);
-                                }
-                            } else {
-                                registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                            }
-                        } else if property.type == .STRING {
-                            vm.current_function = function;
-                            vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property.s, has_receiver = true, receiver = value.*);
-                        } else if property.type == .SYMBOL {
-                            symbol_name := get_symbol_string_key(property, vm);
-                            vm.current_function = function;
-                            vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, symbol_name, has_receiver = true, receiver = value.*);
-                        } else {
-                            vm.current_function = function;
-                            vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, abstract_to_string(vm, property.*), has_receiver = true, receiver = value.*);
-                        }
-                    } else if value.type == .STRING {
-                        if property.type == .NUMBER {
-                            index := cast(int) property.number;
-
-                            if index >= 0 && index < value.s.count {
-                                registers_data[instruction.dest].type = .STRING;
-                                registers_data[instruction.dest].s  = slice(value.s, index, 1);
-                            } else {
-                                registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                            }
-                        } else if property.type == .STRING {
-                            if property.s == "length" {
-                                registers_data[instruction.dest].type   = .NUMBER;
-                                registers_data[instruction.dest].number = cast(float64) value.s.count;
-                            } else {
-                                registers_data[instruction.dest] = get_property_or_undefined(vm, vm.string_prototype, property.s);
-                            }
-                        } else {
-                            registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                        }
-                    } else {
-                        registers_data[instruction.dest] = .{ type = .UNDEFINED };
-                    }
-
-                    if vm.has_exception break;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .ARRAY_SET;
-                    object := registers_data[instruction.arg1].object;
-                    index  := instruction.imm;
-
-                    if object {
-                        while object.elements.count <= index array_add(*object.elements, .{});
-
-                        object.elements[index] = registers_data[instruction.arg2];
-
-                        write_barrier(vm, object, registers_data[instruction.arg2]);
-                    }
-
-                    last_value = registers_data[instruction.arg2];
-
-                case .COMPUTED_SET; #through;
-                case .COMPUTED_SET_GETTER; #through;
-                case .COMPUTED_SET_SETTER; #through;
-                case .COMPUTED_SET_METHOD; #through;
-                case .COMPUTED_SET_METHOD_GETTER; #through;
-                case .COMPUTED_SET_METHOD_SETTER;
-                    object   := registers_data[instruction.dest].object;
-                    property := *registers_data[instruction.arg1];
-                    value    := registers_data[instruction.arg2];
-
-                    if object {
-                        prop_name := "";
-                        raw_name  := "";
-                        if property.type == .STRING {
-                            prop_name = property.s;
-                            raw_name  = property.s;
-                        } else if property.type == .SYMBOL {
-                            prop_name = get_symbol_string_key(property, vm);
-                            raw_name  = prop_name;
-                        } else if property.type == .NUMBER {
-                            index := cast(int) property.number;
-                            if cast(float64) index == property.number && index >= 0 && index < 1048576 {
-                                if is_typed_array(object.kind) {
-                                    len := get_typed_array_length(object);
-                                    if index < len {
-                                        set_typed_array_element(object, index, value_to_number(value));
-                                    }
-                                    last_value = value;
-                                    break;
-                                } else if instruction.op_code == .COMPUTED_SET && !(object.shape && (object.shape.has_accessors || object.shape.has_attributes)) {
-                                    while object.elements.count <= index array_add(*object.elements, .{});
-                                    object.elements[index] = value;
-                                    if object.mapped_registers_data && index < object.mapped_param_count {
-                                        object.mapped_registers_data[index] = value;
-                                    }
-                                    write_barrier(vm, object, value);
-                                    last_value = value;
-                                    break;
-                                }
-                            }
-                            prop_name = abstract_to_string(vm, property.*);
-                            raw_name  = prop_name;
-                            if vm.has_exception break;
-                        } else {
-                            prop_name = abstract_to_string(vm, property.*);
-                            raw_name  = prop_name;
-                            if vm.has_exception break;
-                        }
-
-                        dest_val := registers_data[instruction.dest];
-                        if (instruction.op_code == .COMPUTED_SET_METHOD || instruction.op_code == .COMPUTED_SET_METHOD_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER) && dest_val.type == .FUNCTION && raw_name == "prototype" {
-                            throw_exception(vm, "TypeError: Cannot define static method named 'prototype'");
-                            break;
-                        }
-
-                        if instruction.op_code == .COMPUTED_SET_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_GETTER {
-                            prop_name = tprint("%__getter__", prop_name);
-                        } else if instruction.op_code == .COMPUTED_SET_SETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
-                            prop_name = tprint("%__setter__", prop_name);
-                        }
-
-                        set_object_property(vm, object, prop_name, value);
-
-                        if instruction.op_code == .COMPUTED_SET_METHOD || instruction.op_code == .COMPUTED_SET_METHOD_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
-                            set_object_property(vm, object, make_attr_name("attr_enumerable_", raw_name), .{ type = .BOOLEAN, boolean = false });
-                        }
-                    }
-
-                    last_value = value;
-
-                case .RETURN;
-                    if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
-                        args_val := registers_data[function.arguments_register];
-                        if args_val.type == .OBJECT && args_val.object {
-                            args_val.object.mapped_registers_data = null;
-                            args_val.object.mapped_param_count    = 0;
-                        }
-                    }
-
-                    if generator {
-                        if generator.kind == .ASYNC_EXECUTION promise_resolve_inner(vm, generator.async_promise, registers_data[instruction.arg1]);
-
-                        generator.generator_closed = true;
-                    }
-
-                    ret_val := registers_data[instruction.arg1];
-
-                    vm.call_stack.count -= 1;
-                    clean_up_frame_environments(vm, env, base_env);
-
-                    if vm.call_frames.count == start_frame_count {
-                        try_stack.count = initial_try_count;
-                        return ret_val;
-                    } else {
-                        try_stack.count = initial_try_count;
-                        vm.call_frames.count -= 1;
-                        frame := *vm.call_frames.data[vm.call_frames.count];
-
-                        function             = frame.function;
-                        vm.current_function  = function;
-                        env                  = frame.env;
-                        base_env             = frame.env;
-                        registers            = frame.registers;
-                        registers_data       = frame.registers_data;
-                        try_stack            = *vm.try_context_stack;
-                        initial_try_count    = frame.initial_try_count;
-                        constants_data       = vm.program.constants.data;
-                        instructions_pointer = frame.instructions_pointer;
-                        pc_pointer           = frame.pc_pointer;
-                        pc_end               = frame.pc_end;
-                        if frame.realm vm.current_realm = frame.realm;
-                        globals_data         = vm.current_realm.globals.data;
-                        generator            = frame.generator;
-                        callee_value         = frame.callee_value;
-
-                        registers_data[frame.dest_register] = ret_val;
-                        last_value = ret_val;
-                        needs_frame_init = false;
-
-                        break;
-                    }
-
-                case .EQUAL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = v1.number == v2.number;
-                    else                                        registers_data[instruction.dest].boolean = values_equal(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .NOT_EQUAL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = (isnan(v1.number) || isnan(v2.number) || v1.number != v2.number);
-                    else                                        registers_data[instruction.dest].boolean = !values_equal(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .LESS_THAN;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = v1.number < v2.number;
-                    else                                        registers_data[instruction.dest].boolean = values_less_than(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .GREATER_THAN;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = v1.number > v2.number;
-                    else                                        registers_data[instruction.dest].boolean = values_greater_than(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .LESS_THAN_EQUAL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = v1.number <= v2.number;
-                    else                                        registers_data[instruction.dest].boolean = values_less_than_equal(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .GREATER_THAN_EQUAL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = v1.number >= v2.number;
-                    else                                        registers_data[instruction.dest].boolean = values_greater_than_equal(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .STRICT_EQUAL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = v1.number == v2.number;
-                    else                                        registers_data[instruction.dest].boolean = values_strict_equal(v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .STRICT_NOT_EQUAL;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type = .BOOLEAN;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER registers_data[instruction.dest].boolean = (isnan(v1.number) || isnan(v2.number) || v1.number != v2.number);
-                    else                                        registers_data[instruction.dest].boolean = !values_strict_equal(v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .INSTANCEOF;
-                    left  := *registers_data[instruction.arg1];
-                    right := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type    = .BOOLEAN;
-                    registers_data[instruction.dest].boolean = false;
-
-                    if (right.type == .OBJECT || right.type == .FUNCTION || right.type == .NATIVE_FUNCTION) && right.object {
-                        found, target_protototype_value := lookup_property(vm, right.object, "prototype");
-
-                        if found && (target_protototype_value.type == .OBJECT || target_protototype_value.type == .ARRAY) && target_protototype_value.object {
-                            target_prototype := target_protototype_value.object;
-
-                            current: *Gc_Object;
-                            if left.type == {
-                                case .OBJECT;          current = left.object;
-                                case .ARRAY;           current = left.object;
-                                case .FUNCTION;        current = left.object;
-                                case .NATIVE_FUNCTION; current = left.object;
-                                case .GENERATOR;       current = left.generator_object;
-                            }
-
-                            while current {
-                                current = current.prototype;
-
-                                if current == target_prototype {
-                                    registers_data[instruction.dest].boolean = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .IN;
-                    left  := *registers_data[instruction.arg1];
-                    right := *registers_data[instruction.arg2];
-
-                    registers_data[instruction.dest].type    = .BOOLEAN;
-                    registers_data[instruction.dest].boolean = false;
-
-                    if (right.type == .OBJECT || right.type == .ARRAY || right.type == .FUNCTION || right.type == .NATIVE_FUNCTION) && right.object {
-                        name := value_to_string(vm, left.*);
-                        if !vm.has_exception {
-                            registers_data[instruction.dest].boolean = has_property(vm, right.object, name);
-                        }
-                    } else if right.type != .UNDEFINED && right.type != .NULL {
-                        throw_exception(vm, "TypeError: Cannot use 'in' operator to search in a non-object");
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .BITWISE_AND;
-                    registers_data[instruction.dest] = values_bitwise_and(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .BITWISE_OR;
-                    registers_data[instruction.dest] = values_bitwise_or(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .BITWISE_XOR;
-                    registers_data[instruction.dest] = values_bitwise_xor(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .LEFT_SHIFT;
-                    registers_data[instruction.dest] = values_left_shift(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .RIGHT_SHIFT;
-                    registers_data[instruction.dest] = values_right_shift(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .UNSIGNED_RIGHT_SHIFT;
-                    registers_data[instruction.dest] = values_unsigned_right_shift(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
-                    last_value                       = registers_data[instruction.dest];
-
-                case .JUMP;
-                    pc_pointer = instructions_pointer + instruction.imm;
-
-                case .JUMP_IF_FALSE;
-                    value  := *registers_data[instruction.arg1];
-                    truthy := false;
-
-                    if      value.type == .BOOLEAN truthy = value.boolean;
-                    else if value.type == .NUMBER  truthy = value.number != 0 && value.number == value.number;
-                    else                           truthy = is_truthy(value.*);
-
-                    if !truthy pc_pointer = instructions_pointer + instruction.imm;
-
-                case .JUMP_IF_TRUE;
-                    value  := *registers_data[instruction.arg1];
-                    truthy := false;
-
-                    if      value.type == .BOOLEAN truthy = value.boolean;
-                    else if value.type == .NUMBER  truthy = value.number != 0 && value.number == value.number;
-                    else                           truthy = is_truthy(value.*);
-
-                    if truthy pc_pointer = instructions_pointer + instruction.imm;
-
-                case .JUMP_IF_NOT_NULLISH;
-                    value := *registers_data[instruction.arg1];
-
-                    if value.type != .UNDEFINED && value.type != .NULL pc_pointer = instructions_pointer + instruction.imm;
-
-                case .MOVE;
-                    registers_data[instruction.dest] = registers_data[instruction.arg1];
-                    last_value = registers_data[instruction.dest];
-
-                case .LOGICAL_NOT;
-                    registers_data[instruction.dest].type    = .BOOLEAN;
-                    registers_data[instruction.dest].boolean = !is_truthy(registers_data[instruction.arg1]);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .UNARY_MINUS;
-                    val := registers_data[instruction.arg1];
-                    prim := to_primitive(vm, val, .NUMBER);
-                    if vm.has_exception break;
-
-                    if prim.type == .BIGINT {
-                        registers_data[instruction.dest].type       = .BIGINT;
-                        registers_data[instruction.dest].bigint_val = -prim.bigint_val;
-                    } else {
-                        num := abstract_to_number(vm, prim);
-                        if vm.has_exception break;
-                        registers_data[instruction.dest].type   = .NUMBER;
-                        registers_data[instruction.dest].number = -num;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .UNARY_PLUS;
-                    val := registers_data[instruction.arg1];
-                    num := abstract_to_number(vm, val);
-                    if vm.has_exception break;
-
-                    registers_data[instruction.dest].type   = .NUMBER;
-                    registers_data[instruction.dest].number = num;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .TO_STRING;
-                    val := registers_data[instruction.arg1];
-                    str := abstract_to_string(vm, val);
-                    if vm.has_exception break;
-
-                    registers_data[instruction.dest].type = .STRING;
-                    registers_data[instruction.dest].s    = str;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .SET_PROTOTYPE;
-                    target    := *registers_data[instruction.dest];
-                    prototype := *registers_data[instruction.arg1];
-
-                    if target.object {
-                        if prototype.object {
-                            target.object.prototype = prototype.object;
-                            write_barrier_object(vm, target.object, prototype.object);
-                        } else if prototype.type == .NULL {
-                            target.object.prototype = null;
-                        }
-                    }
-
-                case .GET_PROTOTYPE;
-                    target := *registers_data[instruction.arg1];
-                    obj := ifx target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION then target.object else null;
-                    if obj {
-                        proto := obj.prototype;
-                        if proto && proto.prototype && (target.type == .OBJECT || target.type == .ARRAY) {
-                            proto = proto.prototype;
-                        }
-                        if proto {
-                            registers_data[instruction.dest] = Value.{ type = .OBJECT, object = proto };
-                        } else {
-                            registers_data[instruction.dest] = Value.{ type = .NULL };
-                        }
-                    } else {
-                        registers_data[instruction.dest] = Value.{ type = .NULL };
-                    }
-                case .REQUIRE_OBJECT_COERCIBLE;
-                    val := *registers_data[instruction.arg1];
-                    if val.type == .UNDEFINED || val.type == .NULL {
-                        throw_exception(vm, "TypeError: Cannot destructure 'undefined' or 'null'");
-                        break;
-                    }
-
-                case .SUPER_CALL;
-                    print("Error: super is not implemented yet.\n");
-                    return .{ type = .UNDEFINED };
-
-                case .ADD_CONST;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *constants_data[instruction.imm];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type   = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number + v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_addition(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .SUB_CONST;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *constants_data[instruction.imm];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type   = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number - v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_subtraction(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .ADD_REG_REG;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER {
-                        registers_data[instruction.dest].type   = .NUMBER;
-                        registers_data[instruction.dest].number = v1.number + v2.number;
-                    } else {
-                        registers_data[instruction.dest] = values_addition(vm, v1.*, v2.*);
-
-                        if vm.has_exception break;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .JUMP_IF_LESS_THAN;
-                    v1 := *registers_data[instruction.arg1];
-                    v2 := *registers_data[instruction.arg2];
-
-                    jump := false;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER jump = v1.number < v2.number;
-                    else                                        jump = values_less_than(vm, v1.*, v2.*);
-
-                    if jump pc_pointer = instructions_pointer + instruction.imm;
-
-                case .INC_LOCAL;
-                    v := *registers_data[instruction.imm];
-
-                    if v.type == .NUMBER {
-                        v.number += 1;
-                    } else {
-                        one := Value.{ type = .NUMBER, number = 1 };
-
-                        registers_data[instruction.imm] = values_addition(vm, v.*, one);
-                    }
-
-                    last_value = registers_data[instruction.imm];
-                    sync_argument_local(function, registers_data, instruction.imm);
-
-                case .DEC_LOCAL;
-                    v := *registers_data[instruction.imm];
-
-                    if v.type == .NUMBER {
-                        v.number -= 1;
-                    } else {
-                        one := Value.{ type = .NUMBER, number = 1 };
-
-                        registers_data[instruction.imm] = values_subtraction(vm, v.*, one);
-                    }
-
-                    last_value = registers_data[instruction.imm];
-                    sync_argument_local(function, registers_data, instruction.imm);
-
-                case .ADD_LOCAL_LOCAL;
-                    v1 := *registers_data[instruction.dest];
-                    v2 := *registers_data[instruction.arg1];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER v1.number += v2.number;
-                    else                                        registers_data[instruction.dest] = values_addition(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .SUB_LOCAL_LOCAL;
-                    v1 := *registers_data[instruction.dest];
-                    v2 := *registers_data[instruction.arg1];
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER v1.number -= v2.number;
-                    else                                        registers_data[instruction.dest] = values_subtraction(vm, v1.*, v2.*);
-
-                    last_value = registers_data[instruction.dest];
-
-                case .JUMP_IF_LOCAL_LESS_THAN_CONST;
-                    v1 := *registers_data[instruction.dest];
-                    v2 := *constants_data[instruction.arg1];
-
-                    jump := false;
-
-                    if v1.type == .NUMBER && v2.type == .NUMBER jump = v1.number < v2.number;
-                    else                                        jump = values_less_than(vm, v1.*, v2.*);
-
-                    if jump pc_pointer = instructions_pointer + instruction.imm;
-
-                case .TYPEOF;
-                    type_name := "undefined";
-                    value     := *registers_data[instruction.arg1];
-
-                    if #complete value.type == {
-                        case .UNDEFINED;       type_name = "undefined";
-                        case .NULL;            type_name = "object";
-                        case .NUMBER;          type_name = "number";
-                        case .BOOLEAN;         type_name = "boolean";
-                        case .STRING;          type_name = "string";
-                        case .FUNCTION;        type_name = "function";
-                        case .NATIVE_FUNCTION; type_name = "function";
-                        case .OBJECT;
-                            if value.object && value.object.kind == .PROXY && is_callable_value(vm, value.*) {
-                                type_name = "function";
-                            } else {
-                                type_name = "object";
-                            }
-                        case .ARRAY;           type_name = "object";
-                        case .GENERATOR;       type_name = "object";
-                        case .SYMBOL;          type_name = "symbol";
-                        case .BIGINT;          type_name = "bigint";
-                        case .EMPTY;           type_name = "undefined";
-                    }
-
-                    registers_data[instruction.dest].type = .STRING;
-                    registers_data[instruction.dest].s    = type_name;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .THROW;
-                    throw_exception(vm, registers_data[instruction.arg1]);
-
-                    if generator && generator.kind == .ASYNC_EXECUTION {
-                        promise_reject_inner(vm, generator.async_promise, registers_data[instruction.arg1]);
-                        vm.has_exception = false;
-                    }
-
-                    if vm.has_exception break;
-
-                    continue;
-
-                case .YIELD;
-                    if generator {
-                        generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
-
-                        vm.call_stack.count -= 1;
-                        clean_up_frame_environments(vm, env, base_env);
-
-                        try_stack.count = initial_try_count;
-
-                        return registers_data[instruction.arg1];
-                    }
-
-                    return .{};
-
-                case .AWAIT;
-                    awaited_value := *registers_data[instruction.arg1];
-
-                    awaited_promise: Value;
-
-                    if awaited_value.type == .OBJECT && awaited_value.object && awaited_value.object.kind == .PROMISE {
-                        awaited_promise = awaited_value.*;
-                    } else {
-                        awaited_promise = allocate_promise(vm);
-                        promise_resolve_inner(vm, awaited_promise, awaited_value.*);
-                    }
-
-                    if generator && (generator.kind == .ASYNC_EXECUTION || (generator.kind == .GENERATOR && (function.flags & .ASYNC))) {
-                        generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
-
-                        resumer_object := allocate_object(vm);
-                        while resumer_object.fields.count <= 2 array_add(*resumer_object.fields, .{});
-                        resumer_object.fields[0] = .{ type = .OBJECT, object = generator };
-                        write_barrier_object(vm, resumer_object, generator);
-                        resumer_object.fields[1] = .{ type = .NUMBER, number = cast(float64) instruction.dest };
-
-                        resumer_value := Value.{
-                            type            = .NATIVE_FUNCTION,
-                            native_function = async_resumer,
-                            object          = resumer_object,
-                        };
-
-                        reject_resumer_object := allocate_object(vm);
-                        while reject_resumer_object.fields.count <= 2 array_add(*reject_resumer_object.fields, .{});
-                        reject_resumer_object.fields[0] = .{ type = .OBJECT, object = generator };
-                        write_barrier_object(vm, reject_resumer_object, generator);
-                        reject_resumer_object.fields[1] = .{ type = .NUMBER, number = cast(float64) instruction.dest };
-                        reject_resumer_object.fields[2] = .{ type = .BOOLEAN, boolean = true };
-
-                        reject_resumer_value := Value.{
-                            type            = .NATIVE_FUNCTION,
-                            native_function = async_resumer,
-                            object          = reject_resumer_object,
-                        };
-
-                        promise_then(vm, awaited_promise, .[resumer_value, reject_resumer_value], false);
-
-                        vm.call_stack.count -= 1;
-                        clean_up_frame_environments(vm, env, base_env);
-                        return .{};
-                    }
-
-                    vm.call_stack.count -= 1;
-                    clean_up_frame_environments(vm, env, base_env);
-                    return .{};
-
-                case .IMPORT;
-                    source_path := vm.program.constants[instruction.imm].s;
-
-                    found := false;
-                    for vm.loaded_modules if it.path == source_path {
-                        registers_data[instruction.dest] = it.exports;
-                        found                            = true;
-
-                        break;
-                    }
-
-                    if !found {
-                        content, success := read_entire_file(source_path);
-
-                        if !success {
-                            throw_exception(vm, tprint("Could not load module: %", source_path));
-                        } else {
-                            defer free(content);
-
-                            module_function: *Bytecode_Function;
-                            {
-                                push_allocator(temp);
-
-                                error, error_message, tokens := tokenize(content);
-
-                                if error {
-                                    throw_exception(vm, allocate_string(vm, error_message));
-
-                                    return .{};
-                                }
-
-                                ast := build_ast(content, tokens);
-
-                                if ast.has_error {
-                                    throw_exception(vm, allocate_string(vm, ast.error_message));
-
-                                    return .{};
-                                }
-
-                                {
-                                    push_allocator(vm.program.functions.allocator);
-                                    module_function = generate_module_bytecode(ast, vm.program, source_path);
-                                }
-
-                                if vm.program.has_error {
-                                    throw_exception(vm, allocate_string(vm, vm.program.error_message));
-
-                                    return .{};
-                                }
-                            }
-
-                            old_realm := vm.current_realm;
-
-                            vm.current_realm         = New(Realm);
-                            vm.current_realm.globals = NewArray(vm.program.globals.count, Value);
-                            for i: 0..vm.current_realm.globals.count-1 {
-                                is_declared := i < vm.program.declared_globals.count && vm.program.declared_globals[i];
-                                vm.current_realm.globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
-                            }
-
-                            array_add(*vm.realms, vm.current_realm);
-
-                            init_common_vm_globals(vm);
-
-                            old_exports := vm.current_exports;
-
-                            vm.current_exports = allocate_object(vm);
-
-                            execute_function(vm, module_function);
-
-                            module_exports := Value.{
-                                type   = .OBJECT,
-                                object = vm.current_exports,
-                            };
-
-                            entry := Module_Entry.{
-                                path    = copy_string(source_path),
-                                exports = module_exports,
-                            };
-
-                            array_add(*vm.loaded_modules, entry);
-
-                            registers_data[instruction.dest] = module_exports;
-
-                            vm.current_exports = old_exports;
-                            vm.current_realm   = old_realm;
-
-                            globals_data = vm.current_realm.globals.data;
-                        }
-                    }
-
-                    if vm.has_exception break;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .DYNAMIC_IMPORT;
-                    source_path_value := *registers_data[instruction.arg1];
-                    if source_path_value.type != .STRING {
-                        throw_exception(vm, "Dynamic import requires a string argument.");
-                        break;
-                    }
-                    source_path := source_path_value.s;
-
-                    import_promise := promise_constructor(vm, .{}, .[], true);
-                    registers_data[instruction.dest] = import_promise;
-
-                    found := false;
-                    for vm.loaded_modules if it.path == source_path {
-                        promise_resolve_inner(vm, import_promise, it.exports);
-                        found = true;
-                        break;
-                    }
-
-                    if !found {
-                        content, success := read_entire_file(source_path);
-
-                        if !success {
-                            promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, tprint("Could not load module: %", source_path)) });
-                        } else {
-                            defer free(content);
-
-                            module_function: *Bytecode_Function;
-                            {
-                                push_allocator(temp);
-                                error, error_message, tokens := tokenize(content);
-                                if error {
-                                    promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, error_message) });
-                                    continue;
-                                }
-
-                                ast := build_ast(content, tokens);
-                                if ast.has_error {
-                                    promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, ast.error_message) });
-                                    continue;
-                                }
-
-                                {
-                                    push_allocator(vm.program.functions.allocator);
-                                    module_function = generate_module_bytecode(ast, vm.program, source_path);
-                                }
-
-                                if vm.program.has_error {
-                                    promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, vm.program.error_message) });
-                                    continue;
-                                }
-                            }
-
-                            old_realm := vm.current_realm;
-                            vm.current_realm         = New(Realm);
-                            vm.current_realm.globals = NewArray(vm.program.globals.count, Value);
-                            for i: 0..vm.current_realm.globals.count-1 {
-                                is_declared := i < vm.program.declared_globals.count && vm.program.declared_globals[i];
-                                vm.current_realm.globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
-                            }
-                            array_add(*vm.realms, vm.current_realm);
-                            init_common_vm_globals(vm);
-
-                            old_exports := vm.current_exports;
-                            vm.current_exports = allocate_object(vm);
-
-                            module_result := execute_function(vm, module_function);
-
-                            module_exports := Value.{
-                                type   = .OBJECT,
-                                object = vm.current_exports,
-                            };
-
-                            entry := Module_Entry.{
-                                path    = copy_string(source_path),
-                                exports = module_exports,
-
-                            };
-                            array_add(*vm.loaded_modules, entry);
-
-                            promise_resolve_inner(vm, import_promise, module_exports);
-
-                            vm.current_exports = old_exports;
-                            vm.current_realm   = old_realm;
-
-                            globals_data = vm.current_realm.globals.data;
-                        }
-                    }
-
-                    if vm.has_exception break;
-
-                    last_value = registers_data[instruction.dest];
-
-                case .EXPORT;
-                    if !vm.current_exports vm.current_exports = allocate_object(vm);
-
-                    if instruction.imm == -2 {
-                        other_module := *registers_data[instruction.arg1];
-
-                        if other_module.type == .OBJECT {
-                            object := other_module.object;
-
-                            if object.shape {
-                                for object.shape.property_names {
-                                    if it == "default" continue;
-
-                                    if it_index < object.fields.count {
-                                        value := object.fields[it_index];
-
-                                        if value.type != .UNDEFINED set_object_property(vm, vm.current_exports, it, value);
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        property_name: string;
-
-                        if instruction.imm == -1 property_name = "default";
-                        else                     property_name = vm.program.property_names[instruction.imm];
-
-                        set_object_property(vm, vm.current_exports, property_name, registers_data[instruction.arg1]);
-                    }
-
-                    last_value = registers_data[instruction.arg1];
-
-                case .TRY_CONTEXT;
-                    ctx := Try_Context.{
-                        catch_pc  = cast(int) instruction.imm,
-                        catch_reg = instruction.arg1,
-                    };
-
-                    array_add(try_stack, ctx);
-
-                case .POP_TRY_CONTEXT;
-                    if try_stack.count > initial_try_count try_stack.count -= 1;
-
-                case .GET_KEYS;
-                    argument := registers_data[instruction.arg1];
-
-                    result := allocate_object(vm);
-                    result.kind      = .ARRAY;
-                    result.prototype = vm.array_prototype;
-
-                    if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .STRING || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION || argument.type == .GENERATOR {
-                        seen_keys: Table(string, bool);
-                        seen_keys.allocator = temp;
-
-                        if argument.type == .STRING {
-                            for 0..argument.s.count-1 {
-                                key := allocate_string(vm, tprint("%", it));
-                                value := Value.{ type = .STRING, s = key };
-                                array_add(*result.elements, value);
-                                table_add(*seen_keys, key, true);
-                            }
-                        }
-
-                        curr_obj := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
-                        while curr_obj {
-                            for curr_obj.elements {
-                                if it.type == .UNDEFINED || it.type == .EMPTY continue;
-                                if curr_obj.shape && curr_obj.shape.has_attributes {
-                                    found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", tprint("%", it_index)));
-                                    if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
-                                }
-                                key := allocate_string(vm, tprint("%", it_index));
-                                if !table_contains(*seen_keys, key) {
-                                    value := Value.{ type = .STRING, s = key };
-                                    array_add(*result.elements, value);
-                                    table_add(*seen_keys, key, true);
-                                }
-                            }
-
-                            if curr_obj.shape {
-                                for curr_obj.shape.property_names {
-                                    if starts_with(it, "@@") || starts_with(it, "attr_") continue;
-                                    prop_name := it;
-                                    if curr_obj.shape.has_accessors {
-                                        if ends_with(it, "__getter__") {
-                                            prop_name = slice(it, 0, it.count - 10);
-                                        } else if ends_with(it, "__setter__") {
-                                            prop_name = slice(it, 0, it.count - 10);
-                                        }
-                                    }
-                                    if it_index >= curr_obj.fields.count continue;
-                                    if curr_obj.fields[it_index].type == .UNDEFINED || curr_obj.fields[it_index].type == .EMPTY continue;
-
-                                    is_enum := true;
-                                    if prop_name == "cause" || prop_name == "message" || prop_name == "name" || prop_name == "length" || prop_name == "prototype" || prop_name == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
-                                        is_enum = false;
-                                    }
-                                    if curr_obj.shape && curr_obj.shape.has_attributes {
-                                        found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", prop_name));
-                                        if found_enum_attr && enum_attr_val.type == .BOOLEAN {
-                                            is_enum = enum_attr_val.boolean;
-                                        }
-                                    }
-                                    if !is_enum continue;
-
-                                    if !table_contains(*seen_keys, prop_name) {
-                                        value := Value.{ type = .STRING, s = prop_name };
-                                        array_add(*result.elements, value);
-                                        table_add(*seen_keys, prop_name, true);
-                                    }
-                                }
-                            }
-
-                            curr_obj = curr_obj.prototype;
-                        }
-                    }
-
-                    registers_data[instruction.dest] = .{ type = .OBJECT, object = result };
-
-                case .ITERATOR_NEXT;
-                    iterable := *registers_data[instruction.arg1];
-                    index_reg := *registers_data[instruction.arg2];
-
-                    if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
-                        object := iterable.object;
-                        index  := cast(int) index_reg.number;
-
-                        if index < object.elements.count {
-                            registers_data[instruction.dest] = object.elements[index];
-                            index_reg.number += 1.0;
-                        } else {
-                            pc_pointer = instructions_pointer + instruction.imm;
-                        }
-                    } else if iterable.type == .OBJECT && is_typed_array(iterable.object.kind) && iterable.object {
-                        object := iterable.object;
-                        index  := cast(int) index_reg.number;
-
-                        if index < get_typed_array_length(object) {
-                            registers_data[instruction.dest] = .{ type = .NUMBER, number = get_typed_array_element(object, index) };
-                            index_reg.number += 1.0;
-                        } else {
-                            pc_pointer = instructions_pointer + instruction.imm;
-                        }
-                    } else {
-                        pc_pointer = instructions_pointer + instruction.imm;
-                    }
-
-                    last_value = registers_data[instruction.dest];
-
-                case .ITERATOR_CLOSE;
-                    iterable := *registers_data[instruction.arg1];
-
-                    if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
-                        iterable.object.primitive_value = .{ type = .NUMBER, number = 0.0 };
-                    }
-
-                case .ARRAY_APPEND;
-                    array_value := *registers_data[instruction.arg1];
-                    iterable    := *registers_data[instruction.arg2];
-
-                    if (array_value.type == .ARRAY || (array_value.type == .OBJECT && array_value.object.kind == .ARRAY)) && array_value.object {
-                        object := array_value.object;
-
-                        if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
-                            for iterable.object.elements {
-                                if it.type != .UNDEFINED {
-                                    array_add(*object.elements, it);
-                                    write_barrier(vm, object, it);
-                                }
-                            }
-                        } else if iterable.type == .STRING {
-                            for i: 0..iterable.s.count - 1 {
-                                value := Value.{
-                                    type = .STRING,
-                                    s    = slice(iterable.s, i, 1),
-                                };
-
-                                array_add(*object.elements, value);
-                                write_barrier(vm, object, value);
-                            }
-                        }
-                    }
-
-                case .OBJECT_SPREAD;
-                    destination_object := registers_data[instruction.dest].object;
-                    source_value       := *registers_data[instruction.arg1];
-
-                    if destination_object && (source_value.type == .OBJECT || source_value.type == .ARRAY) && source_value.object {
-                        source_object := source_value.object;
-
-                        if source_object.shape {
-                            for source_object.shape.property_names {
-                                if it_index < source_object.fields.count {
-                                    if source_object.fields[it_index].type != .UNDEFINED {
-                                        set_object_property(vm, destination_object, it, source_object.fields[it_index]);
-                                    }
-                                }
-                            }
-                        }
-
-                        for source_object.elements {
-                            if it.type != .UNDEFINED {
-                                key_string := tprint("%", it_index);
-                                set_object_property(vm, destination_object, key_string, it);
-                            }
-                        }
-                    }
-
-                case .ARRAY_PUSH;
-                    array_value := *registers_data[instruction.arg1];
-
-                    if (array_value.type == .ARRAY || (array_value.type == .OBJECT && array_value.object.kind == .ARRAY)) && array_value.object {
-                        array_add(*array_value.object.elements, registers_data[instruction.arg2]);
-                        write_barrier(vm, array_value.object, registers_data[instruction.arg2]);
-                    }
-
-                case .NEW_CALL_APPLY;
-                    callee          := registers_data[instruction.arg1];
-                    arguments_array := *registers_data[instruction.arg2];
-
-                    if arguments_array.type == .ARRAY && arguments_array.object {
-                        vm.current_function = function;
-                        vm.current_pc       = pc_pointer;
-                        result := call_value(vm, .{}, callee, arguments_array.object.elements, true);
-                        constants_data = vm.program.constants.data;
-                        globals_data   = vm.current_realm.globals.data;
-
-                        registers_data[instruction.dest] = result;
-
-                        last_value = result;
-                    }
-
-                case .CALL_APPLY;
-                    callee          := registers_data[instruction.arg1];
-                    this_value      := ifx instruction.arg2 == 65535 Value.{} else registers_data[instruction.arg2];
-                    arguments_array := *registers_data[instruction.imm];
-
-                    if arguments_array.type == .ARRAY && arguments_array.object {
-                        vm.current_function = function;
-                        vm.current_pc       = pc_pointer;
-                        result := call_value(vm, this_value, callee, arguments_array.object.elements, false);
-                        constants_data = vm.program.constants.data;
-                        globals_data   = vm.current_realm.globals.data;
-
-                        registers_data[instruction.dest] = result;
-
-                        last_value = result;
-                    }
-
-                case .ARRAY_SLICE;
-                    destination_register := instruction.dest;
-                    source_value         := *registers_data[instruction.arg1];
-                    start_index          := instruction.imm;
-
-                    if (source_value.type == .ARRAY || (source_value.type == .OBJECT && source_value.object.kind == .ARRAY)) && source_value.object {
-                        source_object := source_value.object;
-
-                        new_object      := allocate_object(vm);
-                        new_object.kind  = .ARRAY;
-
-                        if start_index < source_object.elements.count {
-                            for start_index..source_object.elements.count - 1 {
-                                array_add(*new_object.elements, source_object.elements[it]);
-                                write_barrier(vm, new_object, source_object.elements[it]);
-                            }
-                        }
-
-                        registers_data[destination_register].type   = .ARRAY;
-                        registers_data[destination_register].object = new_object;
-                    } else {
-                        registers_data[destination_register].type        = .ARRAY;
-                        registers_data[destination_register].object      = allocate_object(vm);
-                        registers_data[destination_register].object.kind = .ARRAY;
-                    }
-
-                case .NEW_ITERATION_ENV;
-                    new_env := allocate_environment(vm);
-                    new_env.parent      = env;
-                    new_env.this_value  = env.this_value;
-                    new_env.is_captured = false;
-                    src_registers := ifx (generator && env == base_env) generator.generator_registers else env.values;
-                    if src_registers.count > 0 {
-                        array_resize(*new_env.values, src_registers.count);
-                        for i: 0..src_registers.count-1 new_env.values[i] = src_registers[i];
-                    }
-                    env = new_env;
-                    registers_data = env.values.data;
-
-                case .POP_ENV;
-                    if env != base_env && env.parent {
-                        prev_env := env.parent;
-                        if env.is_captured {
-                            env.next = vm.gc.environments;
-                            if vm.gc.environments vm.gc.environments.previous = env;
-                            env.previous = null;
-                            vm.gc.environments       = env;
-                            vm.gc.environment_count += 1;
-                        } else {
-                            env.next               = vm.gc.environment_pool;
-                            env.previous           = null;
-                            vm.gc.environment_pool = env;
-                        }
-
-                        dest_registers := ifx (generator && prev_env == base_env) generator.generator_registers else prev_env.values;
-                        if dest_registers.count > 0 && env.values.count > 0 {
-                            for i: 0..min(dest_registers.count-1, env.values.count-1) dest_registers[i] = env.values[i];
-                        }
-                        env = prev_env;
-                    }
-                    registers_data = ifx (generator && env == base_env) generator.generator_registers.data else env.values.data;
-            }
-        }
-
-        if needs_frame_init continue;
-
-        if vm.has_exception {
-            if !vm.has_stack_trace {
-                generate_stack_trace(vm, function, pc_pointer);
-                vm.has_stack_trace = true;
-            }
-
-            if try_stack.count > initial_try_count {
-                ctx := try_stack.data[try_stack.count - 1];
-                try_stack.count -= 1;
-                pc_pointer = instructions_pointer + ctx.catch_pc;
-                if ctx.catch_reg != 65535 registers_data[ctx.catch_reg] = vm.exception;
-                vm.has_exception = false;
-                vm.has_stack_trace = false;
-                vm.stack_trace = "";
-                vm.exception     = .{};
-                continue;
-            } else {
-                vm.call_stack.count -= 1;
-                clean_up_frame_environments(vm, env, base_env);
-
-                if vm.call_frames.count == start_frame_count {
-                    try_stack.count = initial_try_count;
-                    return .{};
-                } else {
-                    try_stack.count = initial_try_count;
-                    vm.call_frames.count -= 1;
-                    frame := *vm.call_frames.data[vm.call_frames.count];
-
-                    function             = frame.function;
-                    vm.current_function  = function;
-                    env                  = frame.env;
-                    base_env             = frame.env;
-                    registers            = frame.registers;
-                    registers_data       = frame.registers_data;
-                    try_stack            = *vm.try_context_stack;
-                    initial_try_count    = frame.initial_try_count;
-                    constants_data       = vm.program.constants.data;
-                    instructions_pointer = frame.instructions_pointer;
-                    pc_pointer           = frame.pc_pointer;
-                    pc_end               = frame.pc_end;
-                    if frame.realm vm.current_realm = frame.realm;
-                    globals_data         = vm.current_realm.globals.data;
-                    generator            = frame.generator;
-
-                    needs_frame_init = false;
-                    continue;
-                }
-            }
-        } else if pc_pointer >= pc_end {
-            if generator generator.generator_closed = true;
-
-            vm.call_stack.count -= 1;
-            clean_up_frame_environments(vm, env, base_env);
-
-            ret_val := ifx (function.flags & .TOP_LEVEL) then last_value else Value.{ type = .UNDEFINED };
-
-            if vm.call_frames.count == start_frame_count {
-                try_stack.count = initial_try_count;
-                return ret_val;
-            } else {
-                try_stack.count = initial_try_count;
-                vm.call_frames.count -= 1;
-                frame := *vm.call_frames.data[vm.call_frames.count];
-
-                function             = frame.function;
-                vm.current_function  = function;
-                env                  = frame.env;
-                base_env             = frame.env;
-                registers            = frame.registers;
-                registers_data       = frame.registers_data;
-                try_stack            = *vm.try_context_stack;
-                initial_try_count    = frame.initial_try_count;
-                constants_data       = vm.program.constants.data;
-                instructions_pointer = frame.instructions_pointer;
-                pc_pointer           = frame.pc_pointer;
-                pc_end               = frame.pc_end;
-                if frame.realm vm.current_realm = frame.realm;
-                globals_data         = vm.current_realm.globals.data;
-                generator            = frame.generator;
-
-                registers_data[frame.dest_register] = ret_val;
-                last_value = ret_val;
-                needs_frame_init = false;
-                continue;
-            }
-        }
-    }
-
-    return last_value;
 }
 
 run_microtasks :: (vm: *Vm) {
@@ -2217,7 +122,7 @@ run_microtasks :: (vm: *Vm) {
         array_ordered_remove_by_index(*vm.microtask_queue, 0);
 
         final_arguments: [1] Value;
-        final_arguments[0] = task.arg;
+        final_arguments[0] = task.argument;
 
         call_value(vm, .{}, task.callback, final_arguments);
     }
@@ -2292,7 +197,7 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
 
     count := min(arguments.count, 256);
 
-    for i: 0..count - 1 arguments_copy[i] = arguments[i];
+    for index: 0..count - 1 arguments_copy[index] = arguments[index];
 
     final_arguments: [] Value;
     final_arguments.data  = arguments_copy.data;
@@ -2328,15 +233,15 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
             }
 
             generator_object.kind            = .GENERATOR;
-            generator_object.generator_func  = callee.function.function;
+            generator_object.generator_function  = callee.function.function;
             generator_object.generator_pc    = 0;
             generator_object.generator_this  = this;
 
-            for i: 0..callee.function.function.locals_count - 1 array_add(*generator_object.generator_registers, .{ type = .UNDEFINED });
+            for index: 0..callee.function.function.locals_count - 1 array_add(*generator_object.generator_registers, .{ type = .UNDEFINED });
 
-            for i: 0..final_arguments.count - 1 {
-                if i < generator_object.generator_registers.count generator_object.generator_registers[i] = final_arguments[i];
-                array_add(*generator_object.generator_arguments, final_arguments[i]);
+            for index: 0..final_arguments.count - 1 {
+                if index < generator_object.generator_registers.count generator_object.generator_registers[index] = final_arguments[index];
+                array_add(*generator_object.generator_arguments, final_arguments[index]);
             }
 
             if (callee.function.function.flags & .REST_PARAMETER) {
@@ -2345,9 +250,9 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
                 if !rest_array.prototype rest_array.prototype = vm.array_prototype;
 
                 number_of_args := callee.function.function.arguments_count - 1;
-                for i: number_of_args..final_arguments.count-1 {
-                    array_add(*rest_array.elements, final_arguments[i]);
-                    write_barrier(vm, rest_array, final_arguments[i]);
+                for index: number_of_args..final_arguments.count-1 {
+                    array_add(*rest_array.elements, final_arguments[index]);
+                    write_barrier(vm, rest_array, final_arguments[index]);
                 }
                 if number_of_args < generator_object.generator_registers.count {
                     generator_object.generator_registers[number_of_args] = .{ type = .ARRAY, object = rest_array };
@@ -2370,16 +275,16 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
             async_object                := allocate_object(vm);
             if callee.object && callee.object.realm async_object.realm = callee.object.realm;
             async_object.kind            = .ASYNC_EXECUTION;
-            async_object.generator_func  = callee.function.function;
+            async_object.generator_function  = callee.function.function;
             async_object.generator_pc    = 0;
             async_object.async_promise   = promise_value;
             async_object.generator_this  = this;
 
-            for i: 0..callee.function.function.locals_count - 1 array_add(*async_object.generator_registers, .{ type = .UNDEFINED });
+            for index: 0..callee.function.function.locals_count - 1 array_add(*async_object.generator_registers, .{ type = .UNDEFINED });
 
-            for i: 0..final_arguments.count - 1 {
-                if i < async_object.generator_registers.count async_object.generator_registers[i] = final_arguments[i];
-                array_add(*async_object.generator_arguments, final_arguments[i]);
+            for index: 0..final_arguments.count - 1 {
+                if index < async_object.generator_registers.count async_object.generator_registers[index] = final_arguments[index];
+                array_add(*async_object.generator_arguments, final_arguments[index]);
             }
 
             if (callee.function.function.flags & .REST_PARAMETER) {
@@ -2388,9 +293,9 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
                 if !rest_array.prototype rest_array.prototype = vm.array_prototype;
 
                 number_of_args := callee.function.function.arguments_count - 1;
-                for i: number_of_args..final_arguments.count-1 {
-                    array_add(*rest_array.elements, final_arguments[i]);
-                    write_barrier(vm, rest_array, final_arguments[i]);
+                for index: number_of_args..final_arguments.count-1 {
+                    array_add(*rest_array.elements, final_arguments[index]);
+                    write_barrier(vm, rest_array, final_arguments[index]);
                 }
                 if number_of_args < async_object.generator_registers.count {
                     async_object.generator_registers[number_of_args] = .{ type = .ARRAY, object = rest_array };
@@ -2415,20 +320,20 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
                     write_barrier_object(vm, object, prototype_value.object);
                 }
 
-                proto_curr := object.prototype;
+                current_prototype := object.prototype;
                 typed_kind := Gc_Object_Kind.PLAIN;
-                elem_size  := 1;
-                while proto_curr {
-                    if proto_curr == vm.uint8_array_prototype         { typed_kind = .UINT8_ARRAY; elem_size = 1; break; }
-                    if proto_curr == vm.int8_array_prototype          { typed_kind = .INT8_ARRAY; elem_size = 1; break; }
-                    if proto_curr == vm.uint8_clamped_array_prototype { typed_kind = .UINT8_CLAMPED_ARRAY; elem_size = 1; break; }
-                    if proto_curr == vm.uint16_array_prototype        { typed_kind = .UINT16_ARRAY; elem_size = 2; break; }
-                    if proto_curr == vm.int16_array_prototype         { typed_kind = .INT16_ARRAY; elem_size = 2; break; }
-                    if proto_curr == vm.uint32_array_prototype        { typed_kind = .UINT32_ARRAY; elem_size = 4; break; }
-                    if proto_curr == vm.int32_array_prototype         { typed_kind = .INT32_ARRAY; elem_size = 4; break; }
-                    if proto_curr == vm.float32_array_prototype       { typed_kind = .FLOAT32_ARRAY; elem_size = 4; break; }
-                    if proto_curr == vm.float64_array_prototype       { typed_kind = .FLOAT64_ARRAY; elem_size = 8; break; }
-                    proto_curr = proto_curr.prototype;
+                element_size := 1;
+                while current_prototype {
+                    if current_prototype == vm.uint8_array_prototype         { typed_kind = .UINT8_ARRAY; element_size = 1; break; }
+                    if current_prototype == vm.int8_array_prototype          { typed_kind = .INT8_ARRAY; element_size = 1; break; }
+                    if current_prototype == vm.uint8_clamped_array_prototype { typed_kind = .UINT8_CLAMPED_ARRAY; element_size = 1; break; }
+                    if current_prototype == vm.uint16_array_prototype        { typed_kind = .UINT16_ARRAY; element_size = 2; break; }
+                    if current_prototype == vm.int16_array_prototype         { typed_kind = .INT16_ARRAY; element_size = 2; break; }
+                    if current_prototype == vm.uint32_array_prototype        { typed_kind = .UINT32_ARRAY; element_size = 4; break; }
+                    if current_prototype == vm.int32_array_prototype         { typed_kind = .INT32_ARRAY; element_size = 4; break; }
+                    if current_prototype == vm.float32_array_prototype       { typed_kind = .FLOAT32_ARRAY; element_size = 4; break; }
+                    if current_prototype == vm.float64_array_prototype       { typed_kind = .FLOAT64_ARRAY; element_size = 8; break; }
+                    current_prototype = current_prototype.prototype;
                 }
 
                 if typed_kind != .PLAIN {
@@ -2448,11 +353,11 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
                                 object.viewed_fixed_length = -1;
                             }
                         } else if arg0.type == .NUMBER {
-                            len := cast(int) arg0.number;
-                            if len < 0 len = 0;
-                            buf := cast(*u8) alloc(len * elem_size);
-                            memset(buf, 0, len * elem_size);
-                            object.primitive_value = .{ type = .STRING, s = string.{ len * elem_size, buf } };
+                            length := cast(int) arg0.number;
+                            if length < 0 length = 0;
+                            buffer := cast(*u8) alloc(length * element_size);
+                            memset(buffer, 0, length * element_size);
+                            object.primitive_value = .{ type = .STRING, s = string.{ length * element_size, buffer } };
                         }
                     }
                 }
@@ -2611,1086 +516,6 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
     return .{};
 }
 
-add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = null, prototype_slot: **Gc_Object = null, length: float64 = 1.0, prototype_parent: *Gc_Object = null, has_prototype: bool = true, is_constructor: bool = false) -> object: *Gc_Object, prototype_object: *Gc_Object {
-    found, index := get_global_index(vm, name);
-    if !found return null, null;
-
-    parent_prototype := ifx prototype_parent else vm.object_prototype;
-
-    object := allocate_object(vm);
-
-    if native_function {
-        object.prototype = vm.function_prototype;
-
-        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[index].native_function = native_function;
-        vm.current_realm.globals[index].object          = object;
-
-        prototype: *Gc_Object;
-        if has_prototype {
-            if prototype_slot && prototype_slot.* {
-                prototype = prototype_slot.*;
-            } else {
-                prototype           = allocate_object(vm);
-                prototype.prototype = parent_prototype;
-                if prototype_slot prototype_slot.* = prototype;
-            }
-
-            prototype_value := Value.{
-                type   = .OBJECT,
-                object = prototype,
-            };
-
-            add_static_property(vm, object,    "prototype",   prototype_value);
-            add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
-        } else if !is_constructor {
-            object.is_not_constructor = true;
-        }
-
-        set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
-        set_object_property(vm, object, "name",   .{ type = .STRING, s      = name });
-
-        return object, prototype;
-    } else {
-        object.prototype = parent_prototype;
-        object.is_not_constructor = true;
-
-        vm.current_realm.globals[index].type   = .OBJECT;
-        vm.current_realm.globals[index].object = object;
-
-        return object, null;
-    }
-}
-
-get_global_index :: (vm: *Vm, name: string) -> found: bool, index: int {
-    for vm.program.globals {
-        if it == name return true, it_index;
-    }
-
-    return false, 0;
-}
-
-get_or_add_global_index :: (vm: *Vm, name: string) -> int {
-    found, index := get_global_index(vm, name);
-    if found return index;
-
-    array_add(*vm.program.globals, copy_string(name));
-    new_index := vm.program.globals.count - 1;
-    for r: vm.realms {
-        if r.globals.count < vm.program.globals.count {
-            old_count := r.globals.count;
-            new_count := vm.program.globals.count;
-            new_globals: [] Value;
-            {
-                push_allocator(context.default_allocator);
-                new_globals = NewArray(new_count, Value);
-            }
-            if old_count > 0 memcpy(new_globals.data, r.globals.data, old_count * size_of(Value));
-            for i: old_count..new_count-1 {
-                new_globals[i] = Value.{ type = .EMPTY };
-            }
-            old_data := r.globals.data;
-            r.globals = new_globals;
-            if old_data free(old_data);
-        }
-    }
-    return new_index;
-}
-
-init_common_vm_globals :: (vm: *Vm) {
-    if !vm.object_prototype {
-        vm.object_prototype = allocate_object(vm);
-        vm.object_prototype.prototype = null;
-    }
-    if !vm.function_prototype {
-        vm.function_prototype = allocate_object(vm);
-        vm.function_prototype.prototype = vm.object_prototype;
-    }
-
-    init_vm_object(vm);
-    init_vm_function(vm);
-    init_vm_core(vm);
-    init_vm_boolean(vm);
-    init_vm_math(vm);
-    init_vm_intl(vm);
-    init_vm_number(vm);
-    init_vm_symbol(vm);
-    init_vm_iterator(vm);
-    init_vm_array(vm);
-    init_vm_string(vm);
-    init_vm_promise(vm);
-    init_vm_json(vm);
-    init_vm_map(vm);
-    init_vm_set(vm);
-    init_vm_date(vm);
-    init_vm_file(vm);
-    init_vm_print(vm);
-    init_vm_console(vm);
-    init_vm_http(vm);
-    init_vm_router(vm);
-    init_vm_fetch(vm);
-    init_vm_global_this(vm);
-    init_vm_typed_arrays(vm);
-    init_vm_timer(vm);
-    init_vm_error(vm);
-    init_vm_regexp(vm);
-    init_vm_reflect(vm);
-    init_vm_proxy(vm);
-    init_vm_array_buffer(vm);
-    init_vm_data_view(vm);
-    init_vm_disposable_stack(vm);
-    init_vm_atomics(vm);
-    init_vm_bigint(vm);
-    init_vm_uri(vm);
-    init_vm_finalization_registry(vm);
-    init_vm_weak_ref(vm);
-    init_vm_weak_map(vm);
-    init_vm_weak_set(vm);
-    init_vm_temporal(vm);
-}
-
-init_vm_core :: (vm: *Vm) {
-    found, true_index := get_global_index(vm, "true");
-
-    if found {
-        vm.current_realm.globals[true_index].type    = .BOOLEAN;
-        vm.current_realm.globals[true_index].boolean = true;
-    }
-
-    false_index: int;
-    found, false_index = get_global_index(vm, "false");
-
-    if found {
-        vm.current_realm.globals[false_index].type    = .BOOLEAN;
-        vm.current_realm.globals[false_index].boolean = false;
-    }
-
-    undefined_index: int;
-    found, undefined_index = get_global_index(vm, "undefined");
-
-    if found {
-        vm.current_realm.globals[undefined_index].type = .UNDEFINED;
-    }
-
-    null_index: int;
-    found, null_index = get_global_index(vm, "null");
-
-    if found {
-        vm.current_realm.globals[null_index].type = .NULL;
-    }
-
-    realm_index: int;
-    found, realm_index = get_global_index(vm, "Realm");
-
-    if found {
-        vm.current_realm.globals[realm_index].type            = .NATIVE_FUNCTION;
-        vm.current_realm.globals[realm_index].native_function = realm_constructor;
-    }
-
-    eval_index: int;
-    found, eval_index = get_global_index(vm, "eval");
-    if found {
-        eval_obj := allocate_object(vm);
-        eval_obj.prototype = vm.function_prototype;
-        eval_obj.is_not_constructor = true;
-        set_object_property(vm, eval_obj, "name", Value.{ type = .STRING, s = "eval" });
-        set_object_property(vm, eval_obj, "length", Value.{ type = .NUMBER, number = 1.0 });
-        vm.current_realm.globals[eval_index] = Value.{ type = .NATIVE_FUNCTION, native_function = eval_stub, object = eval_obj };
-    }
-}
-
-eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
-    if arguments.count == 0 return .{ type = .UNDEFINED };
-    if arguments[0].type != .STRING return arguments[0];
-
-    eval_realm := vm.current_realm;
-    if this.type == .OBJECT && this.object && this.object.realm {
-        eval_realm = this.object.realm;
-    }
-
-    old_realm := vm.current_realm;
-    vm.current_realm = eval_realm;
-    defer vm.current_realm = old_realm;
-
-    code := arguments[0].s;
-
-    is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
-
-    has_error: bool;
-    error_message: string;
-    old_globals_count := vm.program.globals.count;
-    eval_func: *Bytecode_Function;
-    {
-        state := get_temporary_storage_mark();
-        defer set_temporary_storage_mark(state);
-
-        tokens: [] Token;
-        ast: *Ast_Program;
-        {
-            push_allocator(temp);
-            has_error, error_message, tokens = tokenize(code);
-            if !has_error {
-                ast = build_ast(code, tokens, is_strict = is_caller_strict);
-                if ast.has_error {
-                    has_error = true;
-                    error_message = ast.error_message;
-                }
-            }
-        }
-
-        if !has_error {
-            push_allocator(context.default_allocator);
-            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict);
-        }
-    }
-
-    if has_error {
-        throw_exception(vm, tprint("SyntaxError: %", error_message));
-        return .{};
-    }
-
-    if vm.program.globals.count > old_globals_count {
-        for r: vm.realms {
-            if r.globals.count < vm.program.globals.count {
-                old_count := r.globals.count;
-                new_count := vm.program.globals.count;
-                new_globals: [] Value;
-                {
-                    push_allocator(context.default_allocator);
-                    new_globals = NewArray(new_count, Value);
-                }
-                memcpy(new_globals.data, r.globals.data, old_count * size_of(Value));
-                for i: old_count..new_count-1 {
-                    is_declared := i < vm.program.declared_globals.count && vm.program.declared_globals[i];
-                    new_globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
-                }
-                old_data := r.globals.data;
-                r.globals = new_globals;
-                if old_data free(old_data);
-            }
-        }
-    }
-
-    if vm.program.has_error {
-        throw_exception(vm, tprint("SyntaxError: %", vm.program.error_message));
-        vm.program.has_error = false;
-        vm.program.error_message = "";
-        return .{};
-    }
-
-    if !eval_func return .{ type = .UNDEFINED };
-
-    result := execute_function(vm, eval_func, .[], .{});
-    return result;
-}
-
-realm_constructor :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    realm_object           := allocate_object(vm);
-    realm_object.prototype  = null;
-
-    realm         := New(Realm);
-    realm.globals  = NewArray(vm.program.globals.count, Value);
-    for i: 0..realm.globals.count-1 {
-        is_declared := i < vm.program.declared_globals.count && vm.program.declared_globals[i];
-        realm.globals[i] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
-    }
-
-    array_add(*vm.realms, realm);
-
-    old_realm := vm.current_realm;
-
-    vm.current_realm = realm;
-
-    init_common_vm_globals(vm);
-
-    realm.async_function_prototype = vm.async_function_prototype;
-    realm.generator_function_prototype = vm.generator_function_prototype;
-    realm.async_generator_function_prototype = vm.async_generator_function_prototype;
-
-    vm.current_realm = old_realm;
-
-    realm_object.realm = realm;
-
-    import_value := Value.{
-        type            = .NATIVE_FUNCTION,
-        native_function = realm_import,
-    };
-
-    set_object_property(vm, realm_object, "import", import_value);
-
-    run_value := Value.{
-        type            = .NATIVE_FUNCTION,
-        native_function = realm_run,
-    };
-
-    set_object_property(vm, realm_object, "run", run_value);
-
-    return .{ type = .OBJECT, object = realm_object };
-}
-
-realm_run :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .OBJECT && this.object.realm && final_arguments.count > 0 {
-        callee := final_arguments[0];
-
-        if callee.type == .FUNCTION {
-            old_realm        := vm.current_realm;
-            vm.current_realm  = this.object.realm;
-
-            function_arguments: [] Value;
-            if final_arguments.count > 1 {
-                view       := final_arguments;
-                view.data  += 1;
-                view.count -= 1;
-
-                function_arguments = view;
-            }
-
-            result := call_value(vm, .{}, callee, function_arguments);
-
-            vm.current_realm = old_realm;
-
-            return result;
-        }
-    }
-
-    return .{ type = .UNDEFINED };
-}
-
-realm_import :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    if this.type == .OBJECT && this.object.realm && final_arguments.count > 0 {
-        name_value := final_arguments[0];
-
-        if name_value.type == .STRING {
-            name := name_value.s;
-
-            found, index := get_global_index(vm, name);;
-            if found return this.object.realm.globals[index];
-        }
-    }
-
-    return .{ type = .UNDEFINED };
-}
-
-generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    generator_object: *Gc_Object;
-
-    if      this.type == .GENERATOR                                generator_object = this.generator_object;
-    else if this.type == .OBJECT && this.object.kind == .GENERATOR generator_object = this.object;
-
-    is_async := generator_object && generator_object.generator_func && ((generator_object.generator_func.flags & .ASYNC) != 0);
-
-    if !generator_object || generator_object.generator_closed {
-        result := allocate_object(vm);
-
-        set_object_property(vm, result, "value", .{ type = .UNDEFINED });
-        set_object_property(vm, result, "done", .{ type = .BOOLEAN, boolean = true });
-
-        if is_async {
-            promise_value := allocate_promise(vm);
-            promise_resolve_inner(vm, promise_value, .{ type = .OBJECT, object = result });
-            return promise_value;
-        }
-
-        return .{ type = .OBJECT, object = result };
-    }
-
-    if generator_object.generator_executing {
-        throw_exception(vm, "TypeError: Generator is already executing");
-        return .{ type = .UNDEFINED };
-    }
-
-    generator_object.generator_executing = true;
-    function_result := execute_function(vm, generator_object.generator_func, .[], .{}, generator_object);
-    generator_object.generator_executing = false;
-
-    if vm.has_exception {
-        generator_object.generator_closed = true;
-        exc := vm.exception;
-        vm.has_exception = false;
-        if is_async {
-            promise_value := allocate_promise(vm);
-            promise_reject_inner(vm, promise_value, exc);
-            return promise_value;
-        }
-        throw_exception(vm, exc);
-    }
-
-    is_done         := generator_object.generator_closed;
-    result          := allocate_object(vm);
-
-    set_object_property(vm, result, "value", function_result);
-    set_object_property(vm, result, "done", .{ type = .BOOLEAN, boolean = is_done });
-
-    if is_async {
-        promise_value := allocate_promise(vm);
-        promise_resolve_inner(vm, promise_value, .{ type = .OBJECT, object = result });
-        return promise_value;
-    }
-
-    return .{ type = .OBJECT, object = result };
-}
-
-value_to_number :: inline (value: Value) -> float64 {
-    if value.type == {
-        case .NUMBER;    return value.number;
-        case .BOOLEAN;   return ifx value.boolean 1.0 else 0.0;
-        case .STRING;    return parse_js_number_literal(value.s);
-        case .NULL;      return 0;
-        case .UNDEFINED; return not_a_number_value;
-        case .OBJECT;
-            if value.object.primitive_value.type == .NUMBER return value.object.primitive_value.number;
-    }
-
-    return not_a_number_value;
-}
-
-ToPrimitive_Hint :: enum {
-    DEFAULT;
-    NUMBER;
-    STRING;
-}
-
-to_primitive :: (vm: *Vm, value: Value, hint: ToPrimitive_Hint = .DEFAULT) -> Value {
-    if value.type != .OBJECT && value.type != .ARRAY && value.type != .FUNCTION && value.type != .NATIVE_FUNCTION && value.type != .GENERATOR return value;
-
-    current_obj := ifx value.type == .GENERATOR value.generator_object else value.object;
-    if !current_obj return value;
-
-    found_to_prim, to_prim_fn := lookup_property(vm, current_obj, "@@Symbol.toPrimitive");
-    if vm.has_exception return .{};
-    if found_to_prim && to_prim_fn.type != .UNDEFINED && to_prim_fn.type != .NULL {
-        if to_prim_fn.type == .FUNCTION || to_prim_fn.type == .NATIVE_FUNCTION || (to_prim_fn.type == .OBJECT && to_prim_fn.object.kind == .PROXY) {
-            hint_str := "default";
-            if hint == .NUMBER hint_str = "number";
-            else if hint == .STRING hint_str = "string";
-
-            hint_val := Value.{ type = .STRING, s = hint_str };
-            res := call_value(vm, value, to_prim_fn, .[ hint_val ]);
-            if vm.has_exception return .{};
-            if res.type != .OBJECT && res.type != .ARRAY && res.type != .GENERATOR && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION {
-                return res;
-            }
-            throw_exception(vm, "TypeError: Cannot convert object to primitive value");
-            return .{};
-        } else {
-            throw_exception(vm, "TypeError: @@Symbol.toPrimitive is not a function");
-            return .{};
-        }
-    }
-
-    first_method  := ifx hint == .STRING then "toString" else "valueOf";
-    second_method := ifx hint == .STRING then "valueOf" else "toString";
-
-    found1, val1 := lookup_property(vm, current_obj, first_method);
-    if vm.has_exception return .{};
-    if found1 && (val1.type == .FUNCTION || val1.type == .NATIVE_FUNCTION || (val1.type == .OBJECT && val1.object.kind == .PROXY)) {
-        res := call_value(vm, value, val1, .[]);
-        if vm.has_exception return .{};
-        if res.type != .OBJECT && res.type != .ARRAY && res.type != .GENERATOR && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION {
-            return res;
-        }
-    }
-
-    found2, val2 := lookup_property(vm, current_obj, second_method);
-    if vm.has_exception return .{};
-    if found2 && (val2.type == .FUNCTION || val2.type == .NATIVE_FUNCTION || (val2.type == .OBJECT && val2.object.kind == .PROXY)) {
-        res := call_value(vm, value, val2, .[]);
-        if vm.has_exception return .{};
-        if res.type != .OBJECT && res.type != .ARRAY && res.type != .GENERATOR && res.type != .FUNCTION && res.type != .NATIVE_FUNCTION {
-            return res;
-        }
-    }
-
-    throw_exception(vm, "TypeError: Cannot convert object to primitive value");
-    return .{};
-}
-
-abstract_to_number :: (vm: *Vm, value: Value) -> float64 {
-    if value.type == .NUMBER return value.number;
-    prim := to_primitive(vm, value, .NUMBER);
-    if vm.has_exception return not_a_number_value;
-
-    if prim.type == .SYMBOL {
-        throw_exception(vm, "TypeError: Cannot convert a Symbol value to a number");
-        return not_a_number_value;
-    }
-    if prim.type == .BIGINT {
-        throw_exception(vm, "TypeError: Cannot convert a BigInt value to a number");
-        return not_a_number_value;
-    }
-
-    return value_to_number(prim);
-}
-
-abstract_to_string :: (vm: *Vm, value: Value) -> string {
-    if value.type == .STRING return value.s;
-
-    primitive := to_primitive(vm, value, .STRING);
-
-    if vm.has_exception return "";
-
-    return value_to_string(vm, primitive);
-}
-
-value_to_property_key :: (vm: *Vm, value: Value) -> string {
-    if value.type == .STRING return value.s;
-    if value.type == .SYMBOL {
-        return get_symbol_string_key(*value, vm);
-    }
-    prim := to_primitive(vm, value, .STRING);
-    if vm.has_exception return "";
-    if prim.type == .SYMBOL {
-        return get_symbol_string_key(*prim, vm);
-    }
-    return value_to_string(vm, prim);
-}
-
-
-snprintf_f64 :: (buf: *u8, size: u64, fmt: *u8, val: float64) -> s32 #c_call #foreign libc "snprintf";
-
-format_js_number :: (num: float64) -> string {
-    if isnan(num) return "NaN";
-    if isinf(num) {
-        if num > 0 return "Infinity";
-        else return "-Infinity";
-    }
-    if num == 0 return "0";
-
-    buf: [64] u8;
-    len := snprintf_f64(buf.data, 64, "%.16g", num);
-    if len <= 0 return "0";
-
-    s := copy_string(to_string(buf.data, len),, temp);
-
-    e_pos := find_index_from_left(s, "e");
-    if e_pos == -1 e_pos = find_index_from_left(s, "E");
-
-    if e_pos != -1 {
-        exp_part := slice(s, e_pos + 1, s.count - e_pos - 1);
-        mantissa := slice(s, 0, e_pos);
-        sign := "+";
-        if starts_with(exp_part, "-") {
-            sign = "-";
-            exp_part = slice(exp_part, 1, exp_part.count - 1);
-        } else if starts_with(exp_part, "+") {
-            sign = "+";
-            exp_part = slice(exp_part, 1, exp_part.count - 1);
-        }
-        while exp_part.count > 1 && exp_part[0] == #char "0" {
-            exp_part = slice(exp_part, 1, exp_part.count - 1);
-        }
-        abs_num := abs(num);
-        if abs_num >= 1.0e-6 && abs_num < 1.0e21 {
-            return tprint("%", num);
-        }
-        return tprint("%e%%", mantissa, sign, exp_part);
-    }
-
-    return s;
-}
-
-value_to_string :: (vm: *Vm, value: Value) -> string {
-    if #complete value.type == {
-        case .UNDEFINED; return "undefined";
-        case .NULL;      return "null";
-        case .STRING;    return value.s;
-        case .NUMBER;    return format_js_number(value.number);
-        case .BOOLEAN;   return ifx value.boolean "true" else "false";
-        case .SYMBOL;
-            if value.symbol_object.primitive_value.type == .STRING {
-                return tprint("Symbol(%)", value.symbol_object.primitive_value.s);
-            } else {
-                return "Symbol()";
-            }
-
-        case .OBJECT;
-            if value.object.kind == .PROMISE         return "[object Promise]";
-            if value.object.kind == .BOOLEAN_WRAPPER return ifx value.object.primitive_value.boolean "true" else "false";
-            if value.object.kind == .NUMBER_WRAPPER  return value_to_string(vm, value.object.primitive_value);
-            if value.object.kind == .STRING_WRAPPER  return value_to_string(vm, value.object.primitive_value);
-            if value.object.kind == .BIGINT_WRAPPER  return value_to_string(vm, value.object.primitive_value);
-            if value.object.kind == .GENERATOR       return "[object Generator]";
-
-            return "[object Object]";
-
-        case .ARRAY;           return "[object Array]";
-        case .FUNCTION;        return "[object Function]";
-        case .NATIVE_FUNCTION; return "[object NativeFunction]";
-        case .GENERATOR;       return "[object Generator]";
-        case .BIGINT;          return tprint("%", value.bigint_val);
-        case .EMPTY;           return "empty";
-    }
-}
-
-allocate_string :: (vm: *Vm, s: string) -> string {
-    if !s || s.count == 0 return "";
-
-    if vm.gc.string_threshold > 0 && vm.gc.allocated_string_count >= vm.gc.string_threshold {
-        collect_garbage_major(vm);
-    }
-
-    push_allocator(context.default_allocator);
-
-    total_size := size_of(String_Header) + s.count + 1;
-    header := cast(*String_Header) alloc(total_size);
-    header.marked   = false;
-    header.magic    = 0x53545247;
-    header.count    = s.count;
-    header.next     = vm.gc.allocated_strings;
-    header.previous = null;
-
-    if vm.gc.allocated_strings vm.gc.allocated_strings.previous = header;
-    vm.gc.allocated_strings = header;
-    vm.gc.allocated_string_count += 1;
-
-    data_ptr := cast(*u8)(header + 1);
-    memcpy(data_ptr, s.data, s.count);
-    data_ptr[s.count] = 0;
-
-    return string.{ count = s.count, data = data_ptr };
-}
-
-allocate_string_from_builder :: (vm: *Vm, builder: *String_Builder) -> string {
-    temp_str: string;
-    {
-        push_allocator(temp);
-        temp_str = builder_to_string(builder);
-    }
-    return allocate_string(vm, temp_str);
-}
-
-values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = a.number + b.number };
-    }
-    prim_a := to_primitive(vm, a, .DEFAULT);
-    if vm.has_exception return .{};
-    prim_b := to_primitive(vm, b, .DEFAULT);
-    if vm.has_exception return .{};
-
-    if prim_a.type == .STRING || prim_b.type == .STRING {
-        if vm.gc.allocated_string_count > 10000 {
-            collect_garbage_major(vm);
-        }
-
-        string_a := value_to_string(vm, prim_a);
-        string_b := value_to_string(vm, prim_b);
-
-        if string_a.count == 0 return .{ type = .STRING, s = string_b };
-        if string_b.count == 0 return .{ type = .STRING, s = string_a };
-
-        count := string_a.count + string_b.count;
-
-        push_allocator(context.default_allocator);
-
-        total_size := size_of(String_Header) + count + 1;
-        header := cast(*String_Header) alloc(total_size);
-        header.marked   = false;
-        header.magic    = 0x53545247;
-        header.count    = count;
-        header.next     = vm.gc.allocated_strings;
-        header.previous = null;
-
-        if vm.gc.allocated_strings vm.gc.allocated_strings.previous = header;
-        vm.gc.allocated_strings = header;
-        vm.gc.allocated_string_count += 1;
-
-        data_ptr := cast(*u8)(header + 1);
-        memcpy(data_ptr, string_a.data, string_a.count);
-        memcpy(data_ptr + string_a.count, string_b.data, string_b.count);
-        data_ptr[count] = 0;
-
-        return .{ type = .STRING, s = string.{ count = count, data = data_ptr } };
-    }
-
-    if prim_a.type == .BIGINT || prim_b.type == .BIGINT {
-        if prim_a.type == .BIGINT && prim_b.type == .BIGINT {
-            return .{ type = .BIGINT, bigint_val = prim_a.bigint_val + prim_b.bigint_val };
-        }
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-
-    if prim_a.type == .SYMBOL || prim_b.type == .SYMBOL {
-        throw_exception(vm, "TypeError: Cannot convert Symbol to number");
-        return .{};
-    }
-
-    na := value_to_number(prim_a);
-    nb := value_to_number(prim_b);
-    return .{ type = .NUMBER, number = na + nb };
-}
-
-values_subtraction :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = a.number - b.number };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val - pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    return .{ type = .NUMBER, number = abstract_to_number(vm, pa) - abstract_to_number(vm, pb) };
-}
-
-values_multiply :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = a.number * b.number };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val * pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    return .{ type = .NUMBER, number = abstract_to_number(vm, pa) * abstract_to_number(vm, pb) };
-}
-
-values_exponentiation :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = pow(a.number, b.number) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT {
-            if pb.bigint_val < 0 {
-                throw_exception(vm, "RangeError: Exponent must be positive");
-                return .{};
-            }
-            res: s64 = 1;
-            base := pa.bigint_val;
-            exp := pb.bigint_val;
-            while exp > 0 {
-                if exp & 1 res *= base;
-                base *= base;
-                exp >>= 1;
-            }
-            return .{ type = .BIGINT, bigint_val = res };
-        }
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    return .{ type = .NUMBER, number = pow(abstract_to_number(vm, pa), abstract_to_number(vm, pb)) };
-}
-
-values_divide :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = a.number / b.number };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT {
-            if pb.bigint_val == 0 {
-                throw_exception(vm, "RangeError: Division by zero");
-                return .{};
-            }
-            return .{ type = .BIGINT, bigint_val = pa.bigint_val / pb.bigint_val };
-        }
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    return .{ type = .NUMBER, number = abstract_to_number(vm, pa) / abstract_to_number(vm, pb) };
-}
-
-values_modulo :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = fmod_cycling(a.number, b.number) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT {
-            if pb.bigint_val == 0 {
-                throw_exception(vm, "RangeError: Division by zero");
-                return .{};
-            }
-            return .{ type = .BIGINT, bigint_val = pa.bigint_val % pb.bigint_val };
-        }
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    return .{ type = .NUMBER, number = fmod_cycling(abstract_to_number(vm, pa), abstract_to_number(vm, pb)) };
-}
-
-
-
-values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) & to_int32(b.number)) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val & pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    value_a := to_int32(abstract_to_number(vm, pa));
-    value_b := to_int32(abstract_to_number(vm, pb));
-
-    return .{ type = .NUMBER, number = cast(float64) (value_a & value_b) };
-}
-
-to_int32 :: (n: float64) -> s32 {
-    if isnan(n) || isinf(n) || n == 0.0 return 0;
-    int_val := ifx n < 0 then -floor(abs(n)) else floor(n);
-    d := fmod_cycling(int_val, 4294967296.0);
-    if d < 0 d += 4294967296.0;
-    u := cast,no_check(u32) d;
-    return cast,no_check(s32) u;
-}
-
-to_uint32 :: (n: float64) -> u32 {
-    if isnan(n) || isinf(n) || n == 0.0 return 0;
-    int_val := ifx n < 0 then -floor(abs(n)) else floor(n);
-    d := fmod_cycling(int_val, 4294967296.0);
-    if d < 0 d += 4294967296.0;
-    return cast,no_check(u32) d;
-}
-
-values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) | to_int32(b.number)) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val | pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    value_a := to_int32(abstract_to_number(vm, pa));
-    value_b := to_int32(abstract_to_number(vm, pb));
-
-    return .{ type = .NUMBER, number = cast(float64) (value_a | value_b) };
-}
-
-values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) ^ to_int32(b.number)) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val ^ pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    value_a := to_int32(abstract_to_number(vm, pa));
-    value_b := to_int32(abstract_to_number(vm, pb));
-
-    return .{ type = .NUMBER, number = cast(float64) (value_a ^ value_b) };
-}
-
-values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) << (to_uint32(b.number) & 0x1F)) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val << pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    value_a := to_int32(abstract_to_number(vm, pa));
-    value_b := to_uint32(abstract_to_number(vm, pb)) & 0x1F;
-
-    return .{ type = .NUMBER, number = cast(float64) (value_a << value_b) };
-}
-
-values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) >> (to_uint32(b.number) & 0x1F)) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        if pa.type == .BIGINT && pb.type == .BIGINT return .{ type = .BIGINT, bigint_val = pa.bigint_val >> pb.bigint_val };
-        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
-        return .{};
-    }
-    value_a := to_int32(abstract_to_number(vm, pa));
-    value_b := to_uint32(abstract_to_number(vm, pb)) & 0x1F;
-
-    return .{ type = .NUMBER, number = cast(float64) (value_a >> value_b) };
-}
-
-values_unsigned_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) (to_uint32(a.number) >> (to_uint32(b.number) & 0x1F)) };
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return .{};
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return .{};
-
-    if pa.type == .BIGINT || pb.type == .BIGINT {
-        throw_exception(vm, "TypeError: BigInt has no unsigned right shift, use >> instead");
-        return .{};
-    }
-    value_a := to_uint32(abstract_to_number(vm, pa));
-    value_b := to_uint32(abstract_to_number(vm, pb)) & 0x1F;
-
-    return .{ type = .NUMBER, number = cast(float64) (value_a >> value_b) };
-}
-
-compare_strings :: (s1: string, s2: string) -> int {
-    min_len := min(s1.count, s2.count);
-    for i: 0..min_len-1 {
-        if s1[i] != s2[i] return cast(int) s1[i] - cast(int) s2[i];
-    }
-    return s1.count - s2.count;
-}
-
-values_less_than :: (vm: *Vm, a: Value, b: Value) -> bool {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        if isnan(a.number) || isnan(b.number) return false;
-        return a.number < b.number;
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return false;
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return false;
-
-    if pa.type == .STRING && pb.type == .STRING return compare_strings(pa.s, pb.s) < 0;
-    if pa.type == .BIGINT && pb.type == .BIGINT return pa.bigint_val < pb.bigint_val;
-    na := abstract_to_number(vm, pa);
-    nb := abstract_to_number(vm, pb);
-    if isnan(na) || isnan(nb) return false;
-    return na < nb;
-}
-
-values_greater_than :: (vm: *Vm, a: Value, b: Value) -> bool {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        if isnan(a.number) || isnan(b.number) return false;
-        return a.number > b.number;
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return false;
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return false;
-
-    if pa.type == .STRING && pb.type == .STRING return compare_strings(pa.s, pb.s) > 0;
-    if pa.type == .BIGINT && pb.type == .BIGINT return pa.bigint_val > pb.bigint_val;
-    na := abstract_to_number(vm, pa);
-    nb := abstract_to_number(vm, pb);
-    if isnan(na) || isnan(nb) return false;
-    return na > nb;
-}
-
-values_less_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        if isnan(a.number) || isnan(b.number) return false;
-        return a.number <= b.number;
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return false;
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return false;
-
-    if pa.type == .STRING && pb.type == .STRING return compare_strings(pa.s, pb.s) <= 0;
-    if pa.type == .BIGINT && pb.type == .BIGINT return pa.bigint_val <= pb.bigint_val;
-    na := abstract_to_number(vm, pa);
-    nb := abstract_to_number(vm, pb);
-    if isnan(na) || isnan(nb) return false;
-    return na <= nb;
-}
-
-values_greater_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        if isnan(a.number) || isnan(b.number) return false;
-        return a.number >= b.number;
-    }
-    pa := to_primitive(vm, a, .NUMBER);
-    if vm.has_exception return false;
-    pb := to_primitive(vm, b, .NUMBER);
-    if vm.has_exception return false;
-
-    if pa.type == .STRING && pb.type == .STRING return compare_strings(pa.s, pb.s) >= 0;
-    if pa.type == .BIGINT && pb.type == .BIGINT return pa.bigint_val >= pb.bigint_val;
-    na := abstract_to_number(vm, pa);
-    nb := abstract_to_number(vm, pb);
-    if isnan(na) || isnan(nb) return false;
-    return na >= nb;
-}
-
-values_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
-    if a.type == b.type return values_strict_equal(a, b);
-
-    if (a.type == .NULL && b.type == .UNDEFINED) || (a.type == .UNDEFINED && b.type == .NULL) return true;
-
-    is_object_a := a.type == .OBJECT || a.type == .ARRAY || a.type == .FUNCTION || a.type == .NATIVE_FUNCTION || a.type == .GENERATOR;
-    is_object_b := b.type == .OBJECT || b.type == .ARRAY || b.type == .FUNCTION || b.type == .NATIVE_FUNCTION || b.type == .GENERATOR;
-
-    if is_object_a && !is_object_b {
-        pa := to_primitive(vm, a, .DEFAULT);
-        if vm.has_exception return false;
-        return values_equal(vm, pa, b);
-    }
-
-    if !is_object_a && is_object_b {
-        pb := to_primitive(vm, b, .DEFAULT);
-        if vm.has_exception return false;
-        return values_equal(vm, a, pb);
-    }
-
-    if a.type == .NUMBER && b.type == .STRING return a.number == string_to_float64(b.s);
-    if a.type == .STRING && b.type == .NUMBER return string_to_float64(a.s) == b.number;
-
-    if a.type == .BOOLEAN return values_equal(vm, .{ type = .NUMBER, number = ifx a.boolean 1.0 else 0.0 }, b);
-    if b.type == .BOOLEAN return values_equal(vm, a, .{ type = .NUMBER, number = ifx b.boolean 1.0 else 0.0 });
-
-    if a.type == .BIGINT && b.type == .STRING {
-        val, ok := parse_string_to_bigint(b.s);
-        return ok && a.bigint_val == val;
-    }
-    if a.type == .STRING && b.type == .BIGINT {
-        val, ok := parse_string_to_bigint(a.s);
-        return ok && val == b.bigint_val;
-    }
-
-    if a.type == .BIGINT && b.type == .NUMBER return cast(float64) a.bigint_val == b.number;
-    if a.type == .NUMBER && b.type == .BIGINT return a.number == cast(float64) b.bigint_val;
-
-    return false;
-}
-
 values_strict_equal :: (a: Value, b: Value) -> bool {
     is_object_a := a.type == .OBJECT || a.type == .ARRAY || a.type == .FUNCTION || a.type == .NATIVE_FUNCTION || a.type == .GENERATOR || a.type == .SYMBOL;
     is_object_b := b.type == .OBJECT || b.type == .ARRAY || b.type == .FUNCTION || b.type == .NATIVE_FUNCTION || b.type == .GENERATOR || b.type == .SYMBOL;
@@ -3720,62 +545,6 @@ values_strict_equal :: (a: Value, b: Value) -> bool {
     }
 
     return false;
-}
-
-same_value_zero :: (a: Value, b: Value) -> bool {
-    if a.type == .NUMBER && b.type == .NUMBER {
-        if isnan(a.number) && isnan(b.number) return true;
-        return a.number == b.number;
-    }
-    return values_strict_equal(a, b);
-}
-
-is_truthy :: (value: Value) -> bool {
-    if #complete value.type == {
-        case .UNDEFINED;       return false;
-        case .NULL;            return false;
-        case .NUMBER;          return value.number != 0 && value.number == value.number;
-        case .OBJECT;          return value.object != null;
-        case .ARRAY;           return value.object != null;
-        case .BOOLEAN;         return value.boolean;
-        case .FUNCTION;        return true;
-        case .NATIVE_FUNCTION; return true;
-        case .STRING;          return value.s.count > 0;
-        case .GENERATOR;       return true;
-        case .SYMBOL;          return true;
-        case .BIGINT;          return value.bigint_val != 0;
-        case .EMPTY;           return false;
-    }
-
-    return false;
-}
-
-async_resumer :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
-    function_object := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
-    if function_object && function_object.fields.count >= 2 {
-        async_object         := function_object.fields[0].object;
-        destination_register := cast(int) function_object.fields[1].number;
-        is_rejected          := (function_object.fields.count > 2 && function_object.fields[2].type == .BOOLEAN && function_object.fields[2].boolean);
-        resolved_val         := ifx final_arguments.count > 0 final_arguments[0] else Value.{};
-
-        if is_rejected {
-            vm.has_exception = true;
-            vm.exception     = resolved_val;
-        } else {
-            async_object.generator_registers[destination_register] = resolved_val;
-        }
-
-        execute_function(vm, async_object.generator_func, .[], .{}, async_object);
-        if vm.has_exception {
-            exc := vm.exception;
-            vm.has_exception = false;
-            if async_object.async_promise.type == .OBJECT {
-                promise_reject_inner(vm, async_object.async_promise, exc);
-            }
-        }
-    }
-
-    return .{};
 }
 
 deinit :: (vm: *Vm) {
@@ -3875,16 +644,16 @@ deinit :: (vm: *Vm) {
     freed_environments: Table(*Environment, bool);
     defer deinit(*freed_environments);
 
-    current_env := vm.gc.environments;
-    while current_env {
-        next := current_env.next;
+    current_environment := vm.gc.environments;
+    while current_environment {
+        next := current_environment.next;
 
-        if table_find_pointer(*freed_environments, current_env) break;
-        table_set(*freed_environments, current_env, true);
-        array_free(current_env.values);
-        free(current_env);
+        if table_find_pointer(*freed_environments, current_environment) break;
+        table_set(*freed_environments, current_environment, true);
+        array_free(current_environment.values);
+        free(current_environment);
 
-        current_env = next;
+        current_environment = next;
     }
 
     vm.gc.environments = null;
@@ -3929,55 +698,6 @@ deinit :: (vm: *Vm) {
     array_free(vm.call_stack);
 
     free(vm);
-}
-
-
-
-generate_stack_trace :: (vm: *Vm, current_function: *Bytecode_Function, current_pc: *Instruction) {
-    builder: String_Builder;
-    init_string_builder(*builder);
-    defer free_buffers(*builder);
-
-    append_stack_frame(vm, *builder, current_function, current_pc);
-
-    for i: 0 .. vm.call_frames.count - 1 {
-        index := vm.call_frames.count - 1 - i;
-        frame := vm.call_frames[index];
-        append_stack_frame(vm, *builder, frame.function, frame.pc_pointer);
-    }
-
-    vm.stack_trace = allocate_string_from_builder(vm, *builder);
-}
-
-get_stack_trace_string :: (vm: *Vm) -> string {
-    builder: String_Builder;
-    init_string_builder(*builder);
-    defer free_buffers(*builder);
-
-    if vm.current_function {
-        append_stack_frame(vm, *builder, vm.current_function, vm.current_pc);
-    }
-
-    for i: 0 .. vm.call_frames.count - 1 {
-        index := vm.call_frames.count - 1 - i;
-        frame := vm.call_frames[index];
-        append_stack_frame(vm, *builder, frame.function, frame.pc_pointer);
-    }
-
-    return allocate_string_from_builder(vm, *builder);
-}
-
-append_stack_frame :: (vm: *Vm, builder: *String_Builder, function: *Bytecode_Function, pc: *Instruction) {
-    name := function.name;
-    if !name name = "<anonymous>";
-
-    line: u32 = 0;
-    if pc {
-        instruction := pc - 1;
-        line = instruction.line;
-    }
-
-    print_to_builder(builder, "    at % (line %)\n", name, line);
 }
 
 throw_exception :: (vm: *Vm, value: Value) {
@@ -4038,104 +758,85 @@ throw_exception :: (vm: *Vm, message: string) {
     vm.stack_trace = stack_trace;
 }
 
-is_typed_array :: inline (kind: Gc_Object_Kind) -> bool {
-    return kind == .UINT8_ARRAY || kind == .INT8_ARRAY || kind == .UINT16_ARRAY || kind == .INT16_ARRAY ||
-           kind == .UINT32_ARRAY || kind == .INT32_ARRAY || kind == .FLOAT32_ARRAY || kind == .FLOAT64_ARRAY ||
-           kind == .UINT8_CLAMPED_ARRAY || kind == .BIGINT64_ARRAY || kind == .BIGUINT64_ARRAY;
-}
+allocate_string :: (vm: *Vm, s: string) -> string {
+    if !s || s.count == 0 return "";
 
-get_typed_array_buffer_data :: inline (object: *Gc_Object) -> *u8, int {
-    if object.viewed_array_buffer {
-        if object.viewed_array_buffer.is_detached return null, 0;
-
-        buf_data    := object.viewed_array_buffer.primitive_value.s.data;
-        buf_len     := object.viewed_array_buffer.primitive_value.s.count;
-        byte_offset := object.viewed_byte_offset;
-
-        if !buf_data || byte_offset > buf_len return null, 0;
-
-        return buf_data + byte_offset, buf_len - byte_offset;
-    }
-    return object.primitive_value.s.data, object.primitive_value.s.count;
-}
-
-get_typed_array_length :: inline (object: *Gc_Object) -> int {
-    element_size := 1;
-    if object.kind == .UINT16_ARRAY || object.kind == .INT16_ARRAY element_size = 2;
-    else if object.kind == .UINT32_ARRAY || object.kind == .INT32_ARRAY || object.kind == .FLOAT32_ARRAY element_size = 4;
-    else if object.kind == .FLOAT64_ARRAY || object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY element_size = 8;
-
-    if object.viewed_array_buffer {
-        if object.viewed_array_buffer.is_detached return 0;
-
-        buf_len     := object.viewed_array_buffer.primitive_value.s.count;
-        byte_offset := object.viewed_byte_offset;
-
-        if byte_offset > buf_len return 0;
-
-        if object.viewed_fixed_length >= 0 {
-            fixed_byte_len := object.viewed_fixed_length * element_size;
-            if byte_offset + fixed_byte_len > buf_len return 0;
-            return object.viewed_fixed_length;
-        }
-
-        avail_bytes := buf_len - byte_offset;
-        return avail_bytes / element_size;
+    if vm.gc.string_threshold > 0 && vm.gc.allocated_string_count >= vm.gc.string_threshold {
+        collect_garbage_major(vm);
     }
 
-    length := object.primitive_value.s.count;
-    return length / element_size;
+    push_allocator(context.default_allocator);
+
+    total_size := size_of(String_Header) + s.count + 1;
+    header := cast(*String_Header) alloc(total_size);
+    header.marked   = false;
+    header.magic    = 0x53545247;
+    header.count    = s.count;
+    header.next     = vm.gc.allocated_strings;
+    header.previous = null;
+
+    if vm.gc.allocated_strings vm.gc.allocated_strings.previous = header;
+    vm.gc.allocated_strings = header;
+    vm.gc.allocated_string_count += 1;
+
+    data_ptr := cast(*u8)(header + 1);
+    memcpy(data_ptr, s.data, s.count);
+    data_ptr[s.count] = 0;
+
+    return string.{ count = s.count, data = data_ptr };
 }
 
-get_typed_array_element :: inline (object: *Gc_Object, index: int) -> float64 {
-    data, len := get_typed_array_buffer_data(object);
-    if !data return 0.0;
-
-    total_len := get_typed_array_length(object);
-    if index < 0 || index >= total_len return 0.0;
-
-    if object.kind == {
-        case .UINT8_ARRAY;         return cast(float64) data[index];
-        case .INT8_ARRAY;          return cast(float64) (cast(*s8) data)[index];
-        case .UINT8_CLAMPED_ARRAY; return cast(float64) data[index];
-        case .UINT16_ARRAY;        return cast(float64) (cast(*u16) data)[index];
-        case .INT16_ARRAY;         return cast(float64) (cast(*s16) data)[index];
-        case .UINT32_ARRAY;        return cast(float64) (cast(*u32) data)[index];
-        case .INT32_ARRAY;         return cast(float64) (cast(*s32) data)[index];
-        case .FLOAT32_ARRAY;       return cast(float64) (cast(*float32) data)[index];
-        case .FLOAT64_ARRAY;       return cast(float64) (cast(*float64) data)[index];
-        case .BIGINT64_ARRAY;      return cast(float64) (cast(*s64) data)[index];
-        case .BIGUINT64_ARRAY;     return cast(float64) (cast(*u64) data)[index];
+allocate_string_from_builder :: (vm: *Vm, builder: *String_Builder) -> string {
+    temp_str: string;
+    {
+        push_allocator(temp);
+        temp_str = builder_to_string(builder);
     }
-
-    return 0.0;
+    return allocate_string(vm, temp_str);
 }
 
-set_typed_array_element :: inline (object: *Gc_Object, index: int, val: float64) {
-    data, len := get_typed_array_buffer_data(object);
-    if !data return;
+value_to_string :: (vm: *Vm, value: Value) -> string {
+    if #complete value.type == {
+        case .UNDEFINED; return "undefined";
+        case .NULL;      return "null";
+        case .STRING;    return value.s;
+        case .NUMBER;    return format_js_number(value.number);
+        case .BOOLEAN;   return ifx value.boolean "true" else "false";
+        case .SYMBOL;
+            if value.symbol_object.primitive_value.type == .STRING {
+                return tprint("Symbol(%)", value.symbol_object.primitive_value.s);
+            } else {
+                return "Symbol()";
+            }
 
-    total_len := get_typed_array_length(object);
-    if index < 0 || index >= total_len return;
+        case .OBJECT;
+            if value.object.kind == .PROMISE         return "[object Promise]";
+            if value.object.kind == .BOOLEAN_WRAPPER return ifx value.object.primitive_value.boolean "true" else "false";
+            if value.object.kind == .NUMBER_WRAPPER  return value_to_string(vm, value.object.primitive_value);
+            if value.object.kind == .STRING_WRAPPER  return value_to_string(vm, value.object.primitive_value);
+            if value.object.kind == .BIGINT_WRAPPER  return value_to_string(vm, value.object.primitive_value);
+            if value.object.kind == .GENERATOR       return "[object Generator]";
 
-    if object.kind == {
-        case .UINT8_ARRAY;         data[index] = cast,no_check(u8) cast,no_check(s64) val;
-        case .INT8_ARRAY;          (cast(*s8) data)[index] = cast,no_check(s8) cast,no_check(s64) val;
-        case .UINT8_CLAMPED_ARRAY; data[index] = cast(u8) max(cast(float64) 0.0, min(cast(float64) 255.0, val));
-        case .UINT16_ARRAY;        (cast(*u16) data)[index] = cast,no_check(u16) cast,no_check(s64) val;
-        case .INT16_ARRAY;         (cast(*s16) data)[index] = cast,no_check(s16) cast,no_check(s64) val;
-        case .UINT32_ARRAY;        (cast(*u32) data)[index] = cast,no_check(u32) cast,no_check(s64) val;
-        case .INT32_ARRAY;         (cast(*s32) data)[index] = cast,no_check(s32) cast,no_check(s64) val;
-        case .FLOAT32_ARRAY;       (cast(*float32) data)[index] = cast(float32) val;
-        case .FLOAT64_ARRAY;       (cast(*float64) data)[index] = cast(float64) val;
-        case .BIGINT64_ARRAY;      (cast(*s64) data)[index] = cast,no_check(s64) val;
-        case .BIGUINT64_ARRAY;     (cast(*u64) data)[index] = cast,no_check(u64) cast,no_check(s64) val;
+            return "[object Object]";
+
+        case .ARRAY;           return "[object Array]";
+        case .FUNCTION;        return "[object Function]";
+        case .NATIVE_FUNCTION; return "[object NativeFunction]";
+        case .GENERATOR;       return "[object Generator]";
+        case .BIGINT;          return tprint("%", value.bigint_val);
+        case .EMPTY;           return "empty";
     }
+}
+
+ToPrimitive_Hint :: enum {
+    DEFAULT;
+    NUMBER;
+    STRING;
 }
 
 Microtask :: struct {
     callback: Value;
-    arg:      Value;
+    argument: Value;
 }
 
 Realm :: struct {
@@ -4152,7 +853,7 @@ Module_Entry :: struct {
 
 Call_Frame :: struct {
     function:             *Bytecode_Function;
-    env:                  *Environment;
+    environment:          *Environment;
     registers:            [] Value;
     registers_data:       *Value;
     instructions_pointer: *Instruction;
@@ -4327,6 +1028,940 @@ Promise_Status :: enum {
     REJECTED;
 }
 
+Shape :: struct {
+    marked: bool;
+    has_attributes: bool;
+    has_accessors:  bool;
+    property_names:   [..] string;
+    property_offsets: Table(string, int);
+
+    transitions: Table(string, *Shape);
+
+    next_offset: int;
+
+    fast_offsets: [..] int;
+}
+
+
+
+zero_value_for_division: float64 = 0.0;
+minimum_value:           float64 = #run  1.0 / zero_value_for_division;
+maximum_value:           float64 = #run -1.0 / zero_value_for_division;
+positive_infinity_value         := #run  1.0 / zero_value_for_division;
+negative_infinity_value         := #run -1.0 / zero_value_for_division;
+not_a_number_value              := #run  0.0 / zero_value_for_division;
+
+#scope_module
+
+add_global_object :: (vm: *Vm, name: string, native_function: Native_Function = null, prototype_slot: **Gc_Object = null, length: float64 = 1.0, prototype_parent: *Gc_Object = null, has_prototype: bool = true, is_constructor: bool = false) -> object: *Gc_Object, prototype_object: *Gc_Object {
+    found, index := get_global_index(vm, name);
+    if !found return null, null;
+
+    parent_prototype := ifx prototype_parent else vm.object_prototype;
+
+    object := allocate_object(vm);
+
+    if native_function {
+        object.prototype = vm.function_prototype;
+
+        vm.current_realm.globals[index].type            = .NATIVE_FUNCTION;
+        vm.current_realm.globals[index].native_function = native_function;
+        vm.current_realm.globals[index].object          = object;
+
+        prototype: *Gc_Object;
+        if has_prototype {
+            if prototype_slot && prototype_slot.* {
+                prototype = prototype_slot.*;
+            } else {
+                prototype           = allocate_object(vm);
+                prototype.prototype = parent_prototype;
+                if prototype_slot prototype_slot.* = prototype;
+            }
+
+            prototype_value := Value.{
+                type   = .OBJECT,
+                object = prototype,
+            };
+
+            add_static_property(vm, object,    "prototype",   prototype_value);
+            add_static_property(vm, prototype, "constructor", vm.current_realm.globals[index]);
+        } else if !is_constructor {
+            object.is_not_constructor = true;
+        }
+
+        set_object_property(vm, object, "length", .{ type = .NUMBER, number = length });
+        set_object_property(vm, object, "name",   .{ type = .STRING, s      = name });
+
+        return object, prototype;
+    } else {
+        object.prototype = parent_prototype;
+        object.is_not_constructor = true;
+
+        vm.current_realm.globals[index].type   = .OBJECT;
+        vm.current_realm.globals[index].object = object;
+
+        return object, null;
+    }
+}
+
+get_global_index :: (vm: *Vm, name: string) -> found: bool, index: int {
+    for vm.program.globals {
+        if it == name return true, it_index;
+    }
+
+    return false, 0;
+}
+
+get_or_add_global_index :: (vm: *Vm, name: string) -> int {
+    found, index := get_global_index(vm, name);
+    if found return index;
+
+    array_add(*vm.program.globals, copy_string(name));
+    new_index := vm.program.globals.count - 1;
+    for r: vm.realms {
+        if r.globals.count < vm.program.globals.count {
+            old_count := r.globals.count;
+            new_count := vm.program.globals.count;
+            new_globals: [] Value;
+            {
+                push_allocator(context.default_allocator);
+                new_globals = NewArray(new_count, Value);
+            }
+            if old_count > 0 memcpy(new_globals.data, r.globals.data, old_count * size_of(Value));
+            for index: old_count..new_count-1 {
+                new_globals[index] = Value.{ type = .EMPTY };
+            }
+            old_data := r.globals.data;
+            r.globals = new_globals;
+            if old_data free(old_data);
+        }
+    }
+    return new_index;
+}
+
+init_common_vm_globals :: (vm: *Vm) {
+    if !vm.object_prototype {
+        vm.object_prototype = allocate_object(vm);
+        vm.object_prototype.prototype = null;
+    }
+    if !vm.function_prototype {
+        vm.function_prototype = allocate_object(vm);
+        vm.function_prototype.prototype = vm.object_prototype;
+    }
+
+    init_vm_object(vm);
+    init_vm_function(vm);
+    init_vm_core(vm);
+    init_vm_boolean(vm);
+    init_vm_math(vm);
+    init_vm_intl(vm);
+    init_vm_number(vm);
+    init_vm_symbol(vm);
+    init_vm_iterator(vm);
+    init_vm_array(vm);
+    init_vm_string(vm);
+    init_vm_promise(vm);
+    init_vm_json(vm);
+    init_vm_map(vm);
+    init_vm_set(vm);
+    init_vm_date(vm);
+    init_vm_file(vm);
+    init_vm_print(vm);
+    init_vm_console(vm);
+    init_vm_http(vm);
+    init_vm_router(vm);
+    init_vm_fetch(vm);
+    init_vm_global_this(vm);
+    init_vm_typed_arrays(vm);
+    init_vm_timer(vm);
+    init_vm_error(vm);
+    init_vm_regexp(vm);
+    init_vm_reflect(vm);
+    init_vm_proxy(vm);
+    init_vm_array_buffer(vm);
+    init_vm_data_view(vm);
+    init_vm_disposable_stack(vm);
+    init_vm_atomics(vm);
+    init_vm_bigint(vm);
+    init_vm_uri(vm);
+    init_vm_finalization_registry(vm);
+    init_vm_weak_ref(vm);
+    init_vm_weak_map(vm);
+    init_vm_weak_set(vm);
+    init_vm_temporal(vm);
+}
+
+init_vm_core :: (vm: *Vm) {
+    found, true_index := get_global_index(vm, "true");
+
+    if found {
+        vm.current_realm.globals[true_index].type    = .BOOLEAN;
+        vm.current_realm.globals[true_index].boolean = true;
+    }
+
+    false_index: int;
+    found, false_index = get_global_index(vm, "false");
+
+    if found {
+        vm.current_realm.globals[false_index].type    = .BOOLEAN;
+        vm.current_realm.globals[false_index].boolean = false;
+    }
+
+    undefined_index: int;
+    found, undefined_index = get_global_index(vm, "undefined");
+
+    if found {
+        vm.current_realm.globals[undefined_index].type = .UNDEFINED;
+    }
+
+    null_index: int;
+    found, null_index = get_global_index(vm, "null");
+
+    if found {
+        vm.current_realm.globals[null_index].type = .NULL;
+    }
+
+    realm_index: int;
+    found, realm_index = get_global_index(vm, "Realm");
+
+    if found {
+        vm.current_realm.globals[realm_index].type            = .NATIVE_FUNCTION;
+        vm.current_realm.globals[realm_index].native_function = realm_constructor;
+    }
+
+    eval_index: int;
+    found, eval_index = get_global_index(vm, "eval");
+    if found {
+        eval_obj := allocate_object(vm);
+        eval_obj.prototype = vm.function_prototype;
+        eval_obj.is_not_constructor = true;
+        set_object_property(vm, eval_obj, "name", Value.{ type = .STRING, s = "eval" });
+        set_object_property(vm, eval_obj, "length", Value.{ type = .NUMBER, number = 1.0 });
+        vm.current_realm.globals[eval_index] = Value.{ type = .NATIVE_FUNCTION, native_function = eval_stub, object = eval_obj };
+    }
+}
+
+value_to_number :: inline (value: Value) -> float64 {
+    if value.type == {
+        case .NUMBER;    return value.number;
+        case .BOOLEAN;   return ifx value.boolean 1.0 else 0.0;
+        case .STRING;    return parse_number_literal(value.s);
+        case .NULL;      return 0;
+        case .UNDEFINED; return not_a_number_value;
+        case .OBJECT;
+            if value.object.primitive_value.type == .NUMBER return value.object.primitive_value.number;
+    }
+
+    return not_a_number_value;
+}
+
+to_primitive :: (vm: *Vm, value: Value, hint: ToPrimitive_Hint = .DEFAULT) -> Value {
+    if value.type != .OBJECT && value.type != .ARRAY && value.type != .FUNCTION && value.type != .NATIVE_FUNCTION && value.type != .GENERATOR return value;
+
+    current_obj := ifx value.type == .GENERATOR value.generator_object else value.object;
+    if !current_obj return value;
+
+    found_to_primitive, to_primitive_function := lookup_property(vm, current_obj, "@@Symbol.toPrimitive");
+    if vm.has_exception return .{};
+    if found_to_primitive && to_primitive_function.type != .UNDEFINED && to_primitive_function.type != .NULL {
+        if to_primitive_function.type == .FUNCTION || to_primitive_function.type == .NATIVE_FUNCTION || (to_primitive_function.type == .OBJECT && to_primitive_function.object.kind == .PROXY) {
+            hint_string := "default";
+            if hint == .NUMBER hint_string = "number";
+            else if hint == .STRING hint_string = "string";
+
+            hint_value := Value.{ type = .STRING, s = hint_string };
+            result := call_value(vm, value, to_primitive_function, .[ hint_value ]);
+            if vm.has_exception return .{};
+            if result.type != .OBJECT && result.type != .ARRAY && result.type != .GENERATOR && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION {
+                return result;
+            }
+            throw_exception(vm, "TypeError: Cannot convert object to primitive value");
+            return .{};
+        } else {
+            throw_exception(vm, "TypeError: @@Symbol.toPrimitive is not a function");
+            return .{};
+        }
+    }
+
+    first_method  := ifx hint == .STRING then "toString" else "valueOf";
+    second_method := ifx hint == .STRING then "valueOf" else "toString";
+
+    found1, val1 := lookup_property(vm, current_obj, first_method);
+    if vm.has_exception return .{};
+    if found1 && (val1.type == .FUNCTION || val1.type == .NATIVE_FUNCTION || (val1.type == .OBJECT && val1.object.kind == .PROXY)) {
+        result := call_value(vm, value, val1, .[]);
+        if vm.has_exception return .{};
+        if result.type != .OBJECT && result.type != .ARRAY && result.type != .GENERATOR && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION {
+            return result;
+        }
+    }
+
+    found2, val2 := lookup_property(vm, current_obj, second_method);
+    if vm.has_exception return .{};
+    if found2 && (val2.type == .FUNCTION || val2.type == .NATIVE_FUNCTION || (val2.type == .OBJECT && val2.object.kind == .PROXY)) {
+        result := call_value(vm, value, val2, .[]);
+        if vm.has_exception return .{};
+        if result.type != .OBJECT && result.type != .ARRAY && result.type != .GENERATOR && result.type != .FUNCTION && result.type != .NATIVE_FUNCTION {
+            return result;
+        }
+    }
+
+    throw_exception(vm, "TypeError: Cannot convert object to primitive value");
+    return .{};
+}
+
+abstract_to_number :: (vm: *Vm, value: Value) -> float64 {
+    if value.type == .NUMBER return value.number;
+    primitive_value := to_primitive(vm, value, .NUMBER);
+    if vm.has_exception return not_a_number_value;
+
+    if primitive_value.type == .SYMBOL {
+        throw_exception(vm, "TypeError: Cannot convert a Symbol value to a number");
+        return not_a_number_value;
+    }
+    if primitive_value.type == .BIGINT {
+        throw_exception(vm, "TypeError: Cannot convert a BigInt value to a number");
+        return not_a_number_value;
+    }
+
+    return value_to_number(primitive_value);
+}
+
+abstract_to_string :: (vm: *Vm, value: Value) -> string {
+    if value.type == .STRING return value.s;
+
+    primitive := to_primitive(vm, value, .STRING);
+
+    if vm.has_exception return "";
+
+    return value_to_string(vm, primitive);
+}
+
+value_to_property_key :: (vm: *Vm, value: Value) -> string {
+    if value.type == .STRING return value.s;
+    if value.type == .SYMBOL {
+        return get_symbol_string_key(*value, vm);
+    }
+    primitive_value := to_primitive(vm, value, .STRING);
+    if vm.has_exception return "";
+    if primitive_value.type == .SYMBOL {
+        return get_symbol_string_key(*primitive_value, vm);
+    }
+    return value_to_string(vm, primitive_value);
+}
+
+format_js_number :: (number_value: float64) -> string {
+    if isnan(number_value) return "NaN";
+    if isinf(number_value) {
+        if number_value > 0 return "Infinity";
+        else return "-Infinity";
+    }
+    if number_value == 0 return "0";
+
+    buffer: [64] u8;
+    length := snprintf_f64(buffer.data, 64, "%.16g", number_value);
+    if length <= 0 return "0";
+
+    result_string := copy_string(to_string(buffer.data, length),, temp);
+
+    exponent_position := find_index_from_left(result_string, "e");
+    if exponent_position == -1 exponent_position = find_index_from_left(result_string, "E");
+
+    if exponent_position != -1 {
+        exponent_part := slice(result_string, exponent_position + 1, result_string.count - exponent_position - 1);
+        mantissa := slice(result_string, 0, exponent_position);
+        sign := "+";
+        if starts_with(exponent_part, "-") {
+            sign = "-";
+            exponent_part = slice(exponent_part, 1, exponent_part.count - 1);
+        } else if starts_with(exponent_part, "+") {
+            sign = "+";
+            exponent_part = slice(exponent_part, 1, exponent_part.count - 1);
+        }
+        while exponent_part.count > 1 && exponent_part[0] == #char "0" {
+            exponent_part = slice(exponent_part, 1, exponent_part.count - 1);
+        }
+        absolute_number := abs(number_value);
+        if absolute_number >= 1.0e-6 && absolute_number < 1.0e21 {
+            return tprint("%", number_value);
+        }
+        return tprint("%e%%", mantissa, sign, exponent_part);
+    }
+
+    return result_string;
+}
+
+values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number + b.number };
+    }
+    primitive_a := to_primitive(vm, a, .DEFAULT);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .DEFAULT);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .STRING || primitive_b.type == .STRING {
+        if vm.gc.allocated_string_count > 10000 {
+            collect_garbage_major(vm);
+        }
+
+        string_a := value_to_string(vm, primitive_a);
+        string_b := value_to_string(vm, primitive_b);
+
+        if string_a.count == 0 return .{ type = .STRING, s = string_b };
+        if string_b.count == 0 return .{ type = .STRING, s = string_a };
+
+        count := string_a.count + string_b.count;
+
+        push_allocator(context.default_allocator);
+
+        total_size := size_of(String_Header) + count + 1;
+        header := cast(*String_Header) alloc(total_size);
+        header.marked   = false;
+        header.magic    = 0x53545247;
+        header.count    = count;
+        header.next     = vm.gc.allocated_strings;
+        header.previous = null;
+
+        if vm.gc.allocated_strings vm.gc.allocated_strings.previous = header;
+        vm.gc.allocated_strings = header;
+        vm.gc.allocated_string_count += 1;
+
+        data_ptr := cast(*u8)(header + 1);
+        memcpy(data_ptr, string_a.data, string_a.count);
+        memcpy(data_ptr + string_a.count, string_b.data, string_b.count);
+        data_ptr[count] = 0;
+
+        return .{ type = .STRING, s = string.{ count = count, data = data_ptr } };
+    }
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
+            return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val + primitive_b.bigint_val };
+        }
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+
+    if primitive_a.type == .SYMBOL || primitive_b.type == .SYMBOL {
+        throw_exception(vm, "TypeError: Cannot convert Symbol to number");
+        return .{};
+    }
+
+    number_a := value_to_number(primitive_a);
+    number_b := value_to_number(primitive_b);
+    return .{ type = .NUMBER, number = number_a + number_b };
+}
+
+values_subtraction :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number - b.number };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val - primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    return .{ type = .NUMBER, number = abstract_to_number(vm, primitive_a) - abstract_to_number(vm, primitive_b) };
+}
+
+values_multiply :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number * b.number };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val * primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    return .{ type = .NUMBER, number = abstract_to_number(vm, primitive_a) * abstract_to_number(vm, primitive_b) };
+}
+
+values_exponentiation :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = pow(a.number, b.number) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
+            if primitive_b.bigint_val < 0 {
+                throw_exception(vm, "RangeError: Exponent must be positive");
+                return .{};
+            }
+            result_bigint: s64 = 1;
+            base_bigint := primitive_a.bigint_val;
+            exponent := primitive_b.bigint_val;
+            while exponent > 0 {
+                if exponent & 1 result_bigint *= base_bigint;
+                base_bigint *= base_bigint;
+                exponent >>= 1;
+            }
+            return .{ type = .BIGINT, bigint_val = result_bigint };
+        }
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    return .{ type = .NUMBER, number = pow(abstract_to_number(vm, primitive_a), abstract_to_number(vm, primitive_b)) };
+}
+
+values_divide :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = a.number / b.number };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
+            if primitive_b.bigint_val == 0 {
+                throw_exception(vm, "RangeError: Division by zero");
+                return .{};
+            }
+            return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val / primitive_b.bigint_val };
+        }
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    return .{ type = .NUMBER, number = abstract_to_number(vm, primitive_a) / abstract_to_number(vm, primitive_b) };
+}
+
+values_modulo :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = fmod_cycling(a.number, b.number) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
+            if primitive_b.bigint_val == 0 {
+                throw_exception(vm, "RangeError: Division by zero");
+                return .{};
+            }
+            return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val % primitive_b.bigint_val };
+        }
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    return .{ type = .NUMBER, number = fmod_cycling(abstract_to_number(vm, primitive_a), abstract_to_number(vm, primitive_b)) };
+}
+
+values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) & to_int32(b.number)) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val & primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    value_a := to_int32(abstract_to_number(vm, primitive_a));
+    value_b := to_int32(abstract_to_number(vm, primitive_b));
+
+    return .{ type = .NUMBER, number = cast(float64) (value_a & value_b) };
+}
+
+to_int32 :: (number_value: float64) -> s32 {
+    if isnan(number_value) || isinf(number_value) || number_value == 0.0 return 0;
+    integer_value := ifx number_value < 0 then -floor(abs(number_value)) else floor(number_value);
+    modular_value := fmod_cycling(integer_value, 4294967296.0);
+    if modular_value < 0 modular_value += 4294967296.0;
+    unsigned_value := cast,no_check(u32) modular_value;
+    return cast,no_check(s32) unsigned_value;
+}
+
+to_uint32 :: (number_value: float64) -> u32 {
+    if isnan(number_value) || isinf(number_value) || number_value == 0.0 return 0;
+    integer_value := ifx number_value < 0 then -floor(abs(number_value)) else floor(number_value);
+    modular_value := fmod_cycling(integer_value, 4294967296.0);
+    if modular_value < 0 modular_value += 4294967296.0;
+    return cast,no_check(u32) modular_value;
+}
+
+values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) | to_int32(b.number)) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val | primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    value_a := to_int32(abstract_to_number(vm, primitive_a));
+    value_b := to_int32(abstract_to_number(vm, primitive_b));
+
+    return .{ type = .NUMBER, number = cast(float64) (value_a | value_b) };
+}
+
+values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) ^ to_int32(b.number)) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val ^ primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    value_a := to_int32(abstract_to_number(vm, primitive_a));
+    value_b := to_int32(abstract_to_number(vm, primitive_b));
+
+    return .{ type = .NUMBER, number = cast(float64) (value_a ^ value_b) };
+}
+
+values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) << (to_uint32(b.number) & 0x1F)) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val << primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    value_a := to_int32(abstract_to_number(vm, primitive_a));
+    value_b := to_uint32(abstract_to_number(vm, primitive_b)) & 0x1F;
+
+    return .{ type = .NUMBER, number = cast(float64) (value_a << value_b) };
+}
+
+values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) >> (to_uint32(b.number) & 0x1F)) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val >> primitive_b.bigint_val };
+        throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
+        return .{};
+    }
+    value_a := to_int32(abstract_to_number(vm, primitive_a));
+    value_b := to_uint32(abstract_to_number(vm, primitive_b)) & 0x1F;
+
+    return .{ type = .NUMBER, number = cast(float64) (value_a >> value_b) };
+}
+
+values_unsigned_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        return .{ type = .NUMBER, number = cast(float64) (to_uint32(a.number) >> (to_uint32(b.number) & 0x1F)) };
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return .{};
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return .{};
+
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        throw_exception(vm, "TypeError: BigInt has no unsigned right shift, use >> instead");
+        return .{};
+    }
+    value_a := to_uint32(abstract_to_number(vm, primitive_a));
+    value_b := to_uint32(abstract_to_number(vm, primitive_b)) & 0x1F;
+
+    return .{ type = .NUMBER, number = cast(float64) (value_a >> value_b) };
+}
+
+compare_strings :: (string_a: string, string_b: string) -> int {
+    minimum_length := min(string_a.count, string_b.count);
+    for index: 0..minimum_length-1 {
+        if string_a[index] != string_b[index] return cast(int) string_a[index] - cast(int) string_b[index];
+    }
+    return string_a.count - string_b.count;
+}
+
+values_less_than :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number < b.number;
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return false;
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return false;
+
+    if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) < 0;
+    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val < primitive_b.bigint_val;
+    na := abstract_to_number(vm, primitive_a);
+    nb := abstract_to_number(vm, primitive_b);
+    if isnan(na) || isnan(nb) return false;
+    return na < nb;
+}
+
+values_greater_than :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number > b.number;
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return false;
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return false;
+
+    if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) > 0;
+    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val > primitive_b.bigint_val;
+    na := abstract_to_number(vm, primitive_a);
+    nb := abstract_to_number(vm, primitive_b);
+    if isnan(na) || isnan(nb) return false;
+    return na > nb;
+}
+
+values_less_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number <= b.number;
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return false;
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return false;
+
+    if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) <= 0;
+    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val <= primitive_b.bigint_val;
+    na := abstract_to_number(vm, primitive_a);
+    nb := abstract_to_number(vm, primitive_b);
+    if isnan(na) || isnan(nb) return false;
+    return na <= nb;
+}
+
+values_greater_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) || isnan(b.number) return false;
+        return a.number >= b.number;
+    }
+    primitive_a := to_primitive(vm, a, .NUMBER);
+    if vm.has_exception return false;
+    primitive_b := to_primitive(vm, b, .NUMBER);
+    if vm.has_exception return false;
+
+    if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) >= 0;
+    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val >= primitive_b.bigint_val;
+    na := abstract_to_number(vm, primitive_a);
+    nb := abstract_to_number(vm, primitive_b);
+    if isnan(na) || isnan(nb) return false;
+    return na >= nb;
+}
+
+values_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
+    if a.type == b.type return values_strict_equal(a, b);
+
+    if (a.type == .NULL && b.type == .UNDEFINED) || (a.type == .UNDEFINED && b.type == .NULL) return true;
+
+    is_object_a := a.type == .OBJECT || a.type == .ARRAY || a.type == .FUNCTION || a.type == .NATIVE_FUNCTION || a.type == .GENERATOR;
+    is_object_b := b.type == .OBJECT || b.type == .ARRAY || b.type == .FUNCTION || b.type == .NATIVE_FUNCTION || b.type == .GENERATOR;
+
+    if is_object_a && !is_object_b {
+        primitive_a := to_primitive(vm, a, .DEFAULT);
+        if vm.has_exception return false;
+        return values_equal(vm, primitive_a, b);
+    }
+
+    if !is_object_a && is_object_b {
+        primitive_b := to_primitive(vm, b, .DEFAULT);
+        if vm.has_exception return false;
+        return values_equal(vm, a, primitive_b);
+    }
+
+    if a.type == .NUMBER && b.type == .STRING return a.number == string_to_float64(b.s);
+    if a.type == .STRING && b.type == .NUMBER return string_to_float64(a.s) == b.number;
+
+    if a.type == .BOOLEAN return values_equal(vm, .{ type = .NUMBER, number = ifx a.boolean 1.0 else 0.0 }, b);
+    if b.type == .BOOLEAN return values_equal(vm, a, .{ type = .NUMBER, number = ifx b.boolean 1.0 else 0.0 });
+
+    if a.type == .BIGINT && b.type == .STRING {
+        bigint_value, ok := parse_string_to_bigint(b.s);
+        return ok && a.bigint_val == bigint_value;
+    }
+    if a.type == .STRING && b.type == .BIGINT {
+        bigint_value, ok := parse_string_to_bigint(a.s);
+        return ok && bigint_value == b.bigint_val;
+    }
+
+    if a.type == .BIGINT && b.type == .NUMBER return cast(float64) a.bigint_val == b.number;
+    if a.type == .NUMBER && b.type == .BIGINT return a.number == cast(float64) b.bigint_val;
+
+    return false;
+}
+
+same_value_zero :: (a: Value, b: Value) -> bool {
+    if a.type == .NUMBER && b.type == .NUMBER {
+        if isnan(a.number) && isnan(b.number) return true;
+        return a.number == b.number;
+    }
+    return values_strict_equal(a, b);
+}
+
+is_truthy :: (value: Value) -> bool {
+    if #complete value.type == {
+        case .UNDEFINED;       return false;
+        case .NULL;            return false;
+        case .NUMBER;          return value.number != 0 && value.number == value.number;
+        case .OBJECT;          return value.object != null;
+        case .ARRAY;           return value.object != null;
+        case .BOOLEAN;         return value.boolean;
+        case .FUNCTION;        return true;
+        case .NATIVE_FUNCTION; return true;
+        case .STRING;          return value.s.count > 0;
+        case .GENERATOR;       return true;
+        case .SYMBOL;          return true;
+        case .BIGINT;          return value.bigint_val != 0;
+        case .EMPTY;           return false;
+    }
+
+    return false;
+}
+
+get_stack_trace_string :: (vm: *Vm) -> string {
+    builder: String_Builder;
+    init_string_builder(*builder);
+    defer free_buffers(*builder);
+
+    if vm.current_function {
+        append_stack_frame(vm, *builder, vm.current_function, vm.current_pc);
+    }
+
+    for index: 0 .. vm.call_frames.count - 1 {
+        frame_index := vm.call_frames.count - 1 - index;
+        frame := vm.call_frames[index];
+        append_stack_frame(vm, *builder, frame.function, frame.pc_pointer);
+    }
+
+    return allocate_string_from_builder(vm, *builder);
+}
+
+is_typed_array :: inline (kind: Gc_Object_Kind) -> bool {
+    return kind == .UINT8_ARRAY || kind == .INT8_ARRAY || kind == .UINT16_ARRAY || kind == .INT16_ARRAY ||
+           kind == .UINT32_ARRAY || kind == .INT32_ARRAY || kind == .FLOAT32_ARRAY || kind == .FLOAT64_ARRAY ||
+           kind == .UINT8_CLAMPED_ARRAY || kind == .BIGINT64_ARRAY || kind == .BIGUINT64_ARRAY;
+}
+
+get_typed_array_buffer_data :: inline (object: *Gc_Object) -> *u8, int {
+    if object.viewed_array_buffer {
+        if object.viewed_array_buffer.is_detached return null, 0;
+
+        buf_data    := object.viewed_array_buffer.primitive_value.s.data;
+        buf_len     := object.viewed_array_buffer.primitive_value.s.count;
+        byte_offset := object.viewed_byte_offset;
+
+        if !buf_data || byte_offset > buf_len return null, 0;
+
+        return buf_data + byte_offset, buf_len - byte_offset;
+    }
+    return object.primitive_value.s.data, object.primitive_value.s.count;
+}
+
+get_typed_array_length :: inline (object: *Gc_Object) -> int {
+    element_size := 1;
+    if object.kind == .UINT16_ARRAY || object.kind == .INT16_ARRAY element_size = 2;
+    else if object.kind == .UINT32_ARRAY || object.kind == .INT32_ARRAY || object.kind == .FLOAT32_ARRAY element_size = 4;
+    else if object.kind == .FLOAT64_ARRAY || object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY element_size = 8;
+
+    if object.viewed_array_buffer {
+        if object.viewed_array_buffer.is_detached return 0;
+
+        buf_len     := object.viewed_array_buffer.primitive_value.s.count;
+        byte_offset := object.viewed_byte_offset;
+
+        if byte_offset > buf_len return 0;
+
+        if object.viewed_fixed_length >= 0 {
+            fixed_byte_len := object.viewed_fixed_length * element_size;
+            if byte_offset + fixed_byte_len > buf_len return 0;
+            return object.viewed_fixed_length;
+        }
+
+        avail_bytes := buf_len - byte_offset;
+        return avail_bytes / element_size;
+    }
+
+    length := object.primitive_value.s.count;
+    return length / element_size;
+}
+
+get_typed_array_element :: inline (object: *Gc_Object, index: int) -> float64 {
+    data, length := get_typed_array_buffer_data(object);
+    if !data return 0.0;
+
+    total_length := get_typed_array_length(object);
+    if index < 0 || index >= total_length return 0.0;
+
+    if object.kind == {
+        case .UINT8_ARRAY;         return cast(float64) data[index];
+        case .INT8_ARRAY;          return cast(float64) (cast(*s8) data)[index];
+        case .UINT8_CLAMPED_ARRAY; return cast(float64) data[index];
+        case .UINT16_ARRAY;        return cast(float64) (cast(*u16) data)[index];
+        case .INT16_ARRAY;         return cast(float64) (cast(*s16) data)[index];
+        case .UINT32_ARRAY;        return cast(float64) (cast(*u32) data)[index];
+        case .INT32_ARRAY;         return cast(float64) (cast(*s32) data)[index];
+        case .FLOAT32_ARRAY;       return cast(float64) (cast(*float32) data)[index];
+        case .FLOAT64_ARRAY;       return cast(float64) (cast(*float64) data)[index];
+        case .BIGINT64_ARRAY;      return cast(float64) (cast(*s64) data)[index];
+        case .BIGUINT64_ARRAY;     return cast(float64) (cast(*u64) data)[index];
+    }
+
+    return 0.0;
+}
+
+set_typed_array_element :: inline (object: *Gc_Object, index: int, value: float64) {
+    data, length := get_typed_array_buffer_data(object);
+    if !data return;
+
+    total_length := get_typed_array_length(object);
+    if index < 0 || index >= total_length return;
+
+    if object.kind == {
+        case .UINT8_ARRAY;         data[index] = cast,no_check(u8) cast,no_check(s64) value;
+        case .INT8_ARRAY;          (cast(*s8) data)[index] = cast,no_check(s8) cast,no_check(s64) value;
+        case .UINT8_CLAMPED_ARRAY; data[index] = cast(u8) max(cast(float64) 0.0, min(cast(float64) 255.0, value));
+        case .UINT16_ARRAY;        (cast(*u16) data)[index] = cast,no_check(u16) cast,no_check(s64) value;
+        case .INT16_ARRAY;         (cast(*s16) data)[index] = cast,no_check(s16) cast,no_check(s64) value;
+        case .UINT32_ARRAY;        (cast(*u32) data)[index] = cast,no_check(u32) cast,no_check(s64) value;
+        case .INT32_ARRAY;         (cast(*s32) data)[index] = cast,no_check(s32) cast,no_check(s64) value;
+        case .FLOAT32_ARRAY;       (cast(*float32) data)[index] = cast(float32) value;
+        case .FLOAT64_ARRAY;       (cast(*float64) data)[index] = cast(float64) value;
+        case .BIGINT64_ARRAY;      (cast(*s64) data)[index] = cast,no_check(s64) value;
+        case .BIGUINT64_ARRAY;     (cast(*u64) data)[index] = cast,no_check(u64) cast,no_check(s64) value;
+    }
+}
+
 delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     if (object.kind == .ARRAY || is_typed_array(object.kind)) && name == "length" {
         return false;
@@ -4365,10 +2000,10 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     parsed_index, success := string_to_int(name);
     if success && parsed_index >= 0 && parsed_index < object.elements.count {
         object.elements[parsed_index] = .{ type = .EMPTY };
-        if object.mapped_registers_data && parsed_index < object.mapped_param_count {
-            if parsed_index == 0 && object.mapped_param_count == 1 {
+        if object.mapped_registers_data && parsed_index < object.mapped_parameter_count {
+            if parsed_index == 0 && object.mapped_parameter_count == 1 {
                 object.mapped_registers_data = null;
-                object.mapped_param_count = 0;
+                object.mapped_parameter_count = 0;
             }
         }
         return true;
@@ -4376,26 +2011,2387 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     return true;
 }
 
+#scope_file
 
-Shape :: struct {
-    marked: bool;
-    has_attributes: bool;
-    has_accessors:  bool;
-    property_names:   [..] string;
-    property_offsets: Table(string, int);
-
-    transitions: Table(string, *Shape);
-
-    next_offset: int;
-
-    fast_offsets: [..] int;
+strict_callee_thrower :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    throw_exception(vm, "TypeError: 'callee' cannot be accessed on strict mode arguments");
+    return .{};
 }
 
+sync_argument_local :: inline (function: *Bytecode_Function, registers_data: *Value, local_index: int) {
+    if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
+        if local_index < function.arguments_count {
+            args_val := registers_data[function.arguments_register];
+            if args_val.type == .OBJECT && args_val.object && args_val.object.mapped_registers_data && local_index < args_val.object.mapped_parameter_count && local_index < args_val.object.elements.count {
+                if args_val.object.shape {
+                    if args_val.object.shape.has_attributes {
+                        offset_writ, found_writ := shape_lookup_property(args_val.object.shape, make_attr_name("attr_writable_", tprint("%", local_index)), -1);
+                        if found_writ && offset_writ < args_val.object.fields.count && args_val.object.fields[offset_writ].type == .BOOLEAN && !args_val.object.fields[offset_writ].boolean return;
+                    }
+                    if args_val.object.shape.has_accessors {
+                        offset_g, found_g := shape_lookup_property(args_val.object.shape, tprint("%__getter__", local_index), -1);
+                        if found_g && offset_g < args_val.object.fields.count && args_val.object.fields[offset_g].type != .EMPTY return;
+                        offset_s, found_s := shape_lookup_property(args_val.object.shape, tprint("%__setter__", local_index), -1);
+                        if found_s && offset_s < args_val.object.fields.count && args_val.object.fields[offset_s].type != .EMPTY return;
+                    }
+                }
+                args_val.object.elements[local_index] = registers_data[local_index];
+            }
+        }
+    }
+}
 
+clean_up_frame_environments :: (vm: *Vm, environment: *Environment, base_environment: *Environment) {
+    if environment.is_captured {
+        environment.next = vm.gc.environments;
+        if vm.gc.environments vm.gc.environments.previous = environment;
+        environment.previous = null;
+        vm.gc.environments       = environment;
+        vm.gc.environment_count += 1;
+    } else {
+        environment.next               = vm.gc.environment_pool;
+        environment.previous           = null;
+        vm.gc.environment_pool = environment;
+    }
 
-zero_value_for_division: float64 = 0.0;
-minimum_value:           float64 = #run  1.0 / zero_value_for_division;
-maximum_value:           float64 = #run -1.0 / zero_value_for_division;
-positive_infinity_value         := #run  1.0 / zero_value_for_division;
-negative_infinity_value         := #run -1.0 / zero_value_for_division;
-not_a_number_value              := #run  0.0 / zero_value_for_division;
+    if base_environment && base_environment != environment {
+        if base_environment.is_captured {
+            base_environment.next = vm.gc.environments;
+            if vm.gc.environments vm.gc.environments.previous = base_environment;
+            base_environment.previous = null;
+            vm.gc.environments       = base_environment;
+            vm.gc.environment_count += 1;
+        } else {
+            base_environment.next               = vm.gc.environment_pool;
+            base_environment.previous           = null;
+            vm.gc.environment_pool = base_environment;
+        }
+    }
+}
+
+execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_environment: *Environment, initial_callee_value: Value, $profile: bool) -> Value {
+    start_frame_count := vm.call_frames.count;
+
+    function             := initial_function;
+    call_final_arguments := initial_call_final_arguments;
+    this_value           := initial_this_value;
+    generator            := initial_generator;
+    parent_environment   := initial_parent_environment;
+    callee_value         := initial_callee_value;
+
+    vm.current_function  = initial_function;
+
+    old_realm := vm.current_realm;
+    if generator && generator.realm {
+        vm.current_realm = generator.realm;
+    }
+    defer vm.current_realm = old_realm;
+
+    environment: *Environment;
+
+    registers:      [] Value;
+    registers_data: *Value;
+
+    try_stack: *[..] Try_Context;
+
+    initial_try_count: s64;
+
+    constants_data: *Value;
+
+    instructions_pointer: *Instruction;
+    instruction_count:    int;
+
+    pc_pointer: *Instruction;
+    pc_end:     *Instruction;
+
+    globals_data: *Value;
+
+    last_value: Value;
+    base_environment:   *Environment;
+
+    needs_frame_init := true;
+
+    while true {
+        if needs_frame_init {
+            vm.current_function = function;
+
+            if vm.call_stack.count >= 200 {
+                throw_exception(vm, "RangeError: Maximum call stack size exceeded");
+                needs_frame_init = false;
+                continue;
+            }
+
+            environment = allocate_environment(vm);
+            base_environment = environment;
+
+            environment.parent      = parent_environment;
+            environment.is_captured = false;
+
+            array_add(*vm.call_stack, environment);
+
+            if !(function.flags & .IS_STRICT) {
+                if this_value.type == .UNDEFINED || this_value.type == .NULL || this_value.type == .EMPTY {
+                    found, index := get_global_index(vm, "globalThis");
+                    if found && index < vm.current_realm.globals.count {
+                        this_value = vm.current_realm.globals[index];
+                    }
+                } else if this_value.type == .BOOLEAN || this_value.type == .NUMBER || this_value.type == .STRING || this_value.type == .BIGINT || this_value.type == .SYMBOL {
+                    this_value = object_constructor(vm, .{}, .[this_value], false);
+                }
+            }
+
+            if (function.flags & .ARROW) && parent_environment environment.this_value = parent_environment.this_value;
+            else                                       environment.this_value = this_value;
+
+            program_counter := 0;
+
+            try_stack         = *vm.try_context_stack;
+            initial_try_count = try_stack.count;
+
+            if generator {
+                registers      = generator.generator_registers;
+                registers_data = registers.data;
+                program_counter = generator.generator_pc;
+                this_value     = generator.generator_this;
+                if generator.generator_arguments.count > 0 {
+                    call_final_arguments.data  = generator.generator_arguments.data;
+                    call_final_arguments.count = generator.generator_arguments.count;
+                }
+            } else {
+                if environment.values.allocated < function.locals_count array_resize(*environment.values, function.locals_count);
+                else                                            environment.values.count = function.locals_count;
+
+                registers      = environment.values;
+                registers_data = registers.data;
+
+                number_of_arguments_to_copy := function.arguments_count;
+
+                if (function.flags & .REST_PARAMETER) number_of_arguments_to_copy -= 1;
+
+                if call_final_arguments.count >= number_of_arguments_to_copy {
+                    if number_of_arguments_to_copy > 0 memcpy(registers_data, call_final_arguments.data, number_of_arguments_to_copy * size_of(Value));
+                } else {
+                    if call_final_arguments.count > 0                           memcpy(registers_data, call_final_arguments.data, call_final_arguments.count * size_of(Value));
+                    if number_of_arguments_to_copy > call_final_arguments.count memset(registers_data + call_final_arguments.count, 0, (number_of_arguments_to_copy - call_final_arguments.count) * size_of(Value));
+                }
+
+                if (function.flags & .REST_PARAMETER) {
+                    rest_array      := allocate_object(vm);
+                    rest_array.kind  = .ARRAY;
+
+                    if !rest_array.prototype rest_array.prototype = vm.array_prototype;
+
+                    for index: number_of_arguments_to_copy..call_final_arguments.count-1 {
+                        array_add(*rest_array.elements, call_final_arguments[index]);
+                        write_barrier(vm, rest_array, call_final_arguments[index]);
+                    }
+
+                    registers_data[number_of_arguments_to_copy] = .{ type = .ARRAY, object = rest_array };
+                }
+
+                if function.locals_count > function.arguments_count memset(registers.data + function.arguments_count, 0, (function.locals_count - function.arguments_count) * size_of(Value));
+            }
+
+            if (generator == null || generator.generator_pc == 0) && (function.flags & .USES_ARGUMENTS) {
+                args_obj := allocate_object(vm);
+                if !args_obj.prototype args_obj.prototype = vm.object_prototype;
+
+                for index: 0..call_final_arguments.count-1 {
+                    array_add(*args_obj.elements, call_final_arguments[index]);
+                    write_barrier(vm, args_obj, call_final_arguments[index]);
+                }
+
+                set_own_property(vm, args_obj, "length", .{ type = .NUMBER, number = cast(float64) call_final_arguments.count });
+                set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "length"), .{ type = .BOOLEAN, boolean = false });
+                set_own_property(vm, args_obj, make_attr_name("attr_writable_", "length"), .{ type = .BOOLEAN, boolean = true });
+                set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "length"), .{ type = .BOOLEAN, boolean = true });
+
+                if !(function.flags & .IS_STRICT) && !(function.flags & .NON_SIMPLE_PARAMS) && !(function.flags & .REST_PARAMETER) {
+                    args_obj.mapped_registers_data = registers_data;
+                    args_obj.mapped_parameter_count    = min(function.arguments_count, call_final_arguments.count);
+
+                    function_value := callee_value;
+                    if function_value.type != .FUNCTION && function_value.type != .NATIVE_FUNCTION {
+                        function_object := allocate_object(vm);
+                        function_object.bytecode_function = function;
+                        function_object.prototype = vm.function_prototype;
+                        function_value = Value.{ type = .FUNCTION, function = .{ function = function, environment = environment }, object = function_object };
+                    }
+                    set_own_property(vm, args_obj, "callee", function_value);
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = true });
+                } else {
+                    thrower := Value.{ type = .NATIVE_FUNCTION, native_function = strict_callee_thrower };
+                    set_own_property(vm, args_obj, "callee__getter__", thrower);
+                    set_own_property(vm, args_obj, "callee__setter__", thrower);
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "callee"), .{ type = .BOOLEAN, boolean = false });
+                }
+
+                found_iterator, iterator_value := lookup_property(vm, vm.array_prototype, "values");
+                if found_iterator {
+                    set_own_property(vm, args_obj, "@@Symbol.iterator", iterator_value);
+                    set_own_property(vm, args_obj, make_attr_name("attr_enumerable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = false });
+                    set_own_property(vm, args_obj, make_attr_name("attr_writable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = true });
+                    set_own_property(vm, args_obj, make_attr_name("attr_configurable_", "@@Symbol.iterator"), .{ type = .BOOLEAN, boolean = true });
+                }
+
+                registers_data[function.arguments_register] = .{ type = .OBJECT, object = args_obj };
+            }
+
+            constants_data       = vm.program.constants.data;
+            instructions_pointer = function.instructions.data;
+            instruction_count    = function.instructions.count;
+
+            pc_pointer = instructions_pointer + program_counter;
+            pc_end     = instructions_pointer + instruction_count;
+
+            globals_data = vm.current_realm.globals.data;
+        }
+
+        needs_frame_init = false;
+
+        while !vm.has_exception && pc_pointer < pc_end {
+            instruction := pc_pointer;
+            pc_pointer += 1;
+
+            #if profile {
+                vm.profiler.instruction_counts[cast(int) instruction.op_code] += 1;
+            }
+
+            if #complete instruction.op_code == {
+                case .LOAD_CONST;
+                    registers_data[instruction.dest] = constants_data[instruction.imm];
+                    last_value                       = registers_data[instruction.dest];
+
+                case .LOAD_GLOBAL;
+                    global_value := vm.current_realm.globals[instruction.imm];
+                    if global_value.type == .EMPTY {
+                        throw_exception(vm, tprint("ReferenceError: % is not defined", vm.program.globals[instruction.imm]));
+                    } else {
+                        registers_data[instruction.dest] = global_value;
+                        last_value                       = global_value;
+                    }
+
+                case .LOAD_GLOBAL_SAFE;
+                    registers_data[instruction.dest] = vm.current_realm.globals[instruction.imm];
+                    last_value                       = registers_data[instruction.dest];
+
+                case .STORE_GLOBAL;
+                    global_name := vm.program.globals[instruction.imm];
+                    if global_name == "NaN" || global_name == "undefined" || global_name == "Infinity" {
+                        is_strict := (function.flags & .IS_STRICT) != 0;
+                        if is_strict {
+                            throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", global_name));
+                        }
+                    } else {
+                        vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
+                        last_value                                 = vm.current_realm.globals[instruction.imm];
+                    }
+
+                case .LOAD_LOCAL;
+                    registers_data[instruction.dest] = registers_data[instruction.imm];
+                    last_value                       = registers_data[instruction.dest];
+
+                case .STORE_LOCAL;
+                    registers_data[instruction.imm] = registers_data[instruction.arg1];
+                    last_value                      = registers_data[instruction.imm];
+                    sync_argument_local(function, registers_data, instruction.imm);
+
+                case .LOAD_UPVALUE;
+                    level   := instruction.imm >> 16;
+                    index   := instruction.imm & 0xFFFF;
+                    current := environment;
+
+                    if level == 1 {
+                        if current current = current.parent;
+                    } else if level == 2 {
+                        if current current = current.parent;
+                        if current current = current.parent;
+                    } else {
+                        for 1..level {
+                            if current current = current.parent;
+                        }
+                    }
+                    if current && index < current.values.count {
+                        registers_data[instruction.dest] = current.values.data[index];
+                    } else {
+                        registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .STORE_UPVALUE;
+                    level   := instruction.imm >> 16;
+                    index   := instruction.imm & 0xFFFF;
+                    current := environment;
+
+                    if level == 1 {
+                        if current current = current.parent;
+                    } else if level == 2 {
+                        if current current = current.parent;
+                        if current current = current.parent;
+                    } else {
+                        for 1..level {
+                            if current current = current.parent;
+                        }
+                    }
+
+                    if current && index < current.values.count {
+                        current.values.data[index] = registers_data[instruction.arg1];
+                    }
+
+                    last_value = registers_data[instruction.arg1];
+
+                case .LOAD_THIS;
+                    registers_data[instruction.dest] = environment.this_value;
+                    last_value                       = registers_data[instruction.dest];
+
+                case .LOAD_FUNC;
+                    registers_data[instruction.dest].type                 = .FUNCTION;
+                    registers_data[instruction.dest].function.function    = vm.program.functions[instruction.imm];
+                    registers_data[instruction.dest].function.environment = environment;
+
+                    current := environment;
+                    while current {
+                        if current.is_captured break;
+
+                        current.is_captured = true;
+                        current             = current.parent;
+                    }
+
+                    loaded_function := vm.program.functions[instruction.imm];
+
+                    function_object                   := allocate_object(vm);
+                    function_object.bytecode_function = loaded_function;
+                    if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
+                        function_object.prototype = vm.async_generator_function_prototype;
+                    } else if loaded_function.flags & .ASYNC {
+                        function_object.prototype = vm.async_function_prototype;
+                    } else if loaded_function.flags & .GENERATOR {
+                        function_object.prototype = vm.generator_function_prototype;
+                    } else {
+                        function_object.prototype = vm.function_prototype;
+                    }
+
+                    registers_data[instruction.dest].object = function_object;
+                    func_len := loaded_function.arguments_count;
+                    if (loaded_function.flags & .REST_PARAMETER) && func_len > 0 {
+                        func_len -= 1;
+                    }
+                    set_own_property(vm, function_object, "length", .{ type = .NUMBER, number = cast(float64) func_len });
+                    set_own_property(vm, function_object, "name", .{ type = .STRING, s = loaded_function.name });
+
+                    if !(loaded_function.flags & .ARROW) {
+                        if (loaded_function.flags & .ASYNC) && (loaded_function.flags & .GENERATOR) {
+                            prototype_object := allocate_object(vm);
+                            found_prototype, prototype_value := lookup_property(vm, vm.async_generator_function_prototype, "prototype");
+                            if found_prototype && prototype_value.type == .OBJECT {
+                                prototype_object.prototype = prototype_value.object;
+                            } else {
+                                prototype_object.prototype = vm.object_prototype;
+                            }
+                            set_own_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
+                        } else if loaded_function.flags & .GENERATOR {
+                            prototype_object := allocate_object(vm);
+                            found_prototype, prototype_value := lookup_property(vm, vm.generator_function_prototype, "prototype");
+                            if found_prototype && prototype_value.type == .OBJECT {
+                                prototype_object.prototype = prototype_value.object;
+                            } else {
+                                prototype_object.prototype = vm.object_prototype;
+                            }
+                            set_own_property(vm, function_object, "prototype", .{ type = .OBJECT, object = prototype_object });
+                        } else if !(loaded_function.flags & .ASYNC) {
+                            prototype_object           := allocate_object(vm);
+                            prototype_object.prototype  = vm.object_prototype;
+
+                            prototype_value := Value.{
+                                type   = .OBJECT,
+                                object = prototype_object,
+                            };
+
+                            set_own_property(vm, function_object, "prototype", prototype_value);
+                            set_own_property(vm, prototype_object, "constructor", registers_data[instruction.dest]);
+                            set_own_property(vm, prototype_object, make_attr_name("attr_enumerable_", "constructor"), .{ type = .BOOLEAN, boolean = false });
+                        }
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .ADD;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type   = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number + value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_addition(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .SUB;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number - value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_subtraction(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .MUL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number * value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_multiply(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .DIV;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number / value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_divide(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .MOD;
+                    registers_data[instruction.dest] = values_modulo(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .EXPONENTIATION;
+                    registers_data[instruction.dest] = values_exponentiation(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .CALL;
+                    callee          := *registers_data[instruction.arg1];
+                    call_this_value := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
+                    arguments_count := instruction.imm & 0xFFFF;
+
+                    first_argument_register := instruction.imm >> 16;
+
+                    final_arguments: [] Value;
+                    final_arguments.data  = *registers_data[first_argument_register];
+                    final_arguments.count = arguments_count;
+
+                    if callee.type == .FUNCTION && !(callee.function.function.flags & .GENERATOR) && !(callee.function.function.flags & .ASYNC) {
+                        frame: Call_Frame;
+                        frame.function             = function;
+                        frame.environment                  = environment;
+                        frame.registers            = registers;
+                        frame.registers_data       = registers_data;
+                        frame.instructions_pointer = instructions_pointer;
+                        frame.pc_pointer           = pc_pointer;
+                        frame.pc_end               = pc_end;
+                        frame.dest_register        = instruction.dest;
+                        frame.initial_try_count    = initial_try_count;
+                        frame.generator            = generator;
+                        frame.realm                = vm.current_realm;
+                        frame.callee_value         = callee_value;
+
+                        array_add(*vm.call_frames, frame);
+
+                        callee_realm := ifx callee.object && callee.object.realm then callee.object.realm else vm.current_realm;
+                        vm.current_realm     = callee_realm;
+                        globals_data         = vm.current_realm.globals.data;
+
+                        function             = callee.function.function;
+                        call_final_arguments = final_arguments;
+                        this_value           = call_this_value;
+                        parent_environment   = callee.function.environment;
+                        generator            = null;
+                        callee_value         = callee.*;
+
+                        needs_frame_init = true;
+                        break;
+                    }
+                    else {
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
+                        registers_data[instruction.dest] = call_value(vm, call_this_value, callee.*, final_arguments, false);
+                        constants_data                   = vm.program.constants.data;
+                        globals_data                     = vm.current_realm.globals.data;
+                    }
+
+                    if vm.has_exception break;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .NEW_CALL;
+                    callee          := registers_data[instruction.arg1];
+                    call_this_value := ifx instruction.arg2 != 65535 registers_data[instruction.arg2] else Value.{};
+                    arguments_count := instruction.imm & 0xFFFF;
+
+                    first_argument_register := instruction.imm >> 16;
+
+                    final_arguments: [] Value;
+                    final_arguments.data  = *registers_data[first_argument_register];
+                    final_arguments.count = arguments_count;
+
+                    vm.current_function = function;
+                    vm.current_pc       = pc_pointer;
+                    registers_data[instruction.dest] = call_value(vm, call_this_value, callee, final_arguments, true);
+                    constants_data                   = vm.program.constants.data;
+                    globals_data                     = vm.current_realm.globals.data;
+
+                    run_microtasks(vm);
+
+                    if vm.has_exception break;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .NEW_OBJECT;
+                    object := allocate_object(vm);
+
+                    registers_data[instruction.dest].type   = .OBJECT;
+                    registers_data[instruction.dest].object = object;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .SET_FIELD;
+                    target_val := *registers_data[instruction.dest];
+                    if target_val.type == .NULL || target_val.type == .UNDEFINED {
+                        type_str := ifx target_val.type == .NULL then "null" else "undefined";
+                        property_name := vm.program.property_names[instruction.imm];
+                        throw_exception(vm, tprint("TypeError: Cannot set property '%' of %", property_name, type_str));
+                        break;
+                    }
+
+                    object := target_val.object;
+
+                    if object {
+                        property_name := vm.program.property_names[instruction.imm];
+
+                        if object.kind == .GLOBAL_PROXY {
+                            global_index := get_or_add_global_index(vm, property_name);
+                            target_realm := ifx object.realm then object.realm else vm.current_realm;
+
+                            target_realm.globals[global_index] = registers_data[instruction.arg1];
+                        } else {
+                            pic_set_field :: (vm: *Vm, object: *Gc_Object, offset: s32, value: Value) #expand {
+                                if offset < object.fields.count {
+                                    object.fields.data[offset] = value;
+
+                                    write_barrier(vm, object, value);
+                                } else {
+                                    while object.fields.count <= offset array_add(*object.fields, .{});
+
+                                    object.fields.data[offset] = value;
+
+                                    write_barrier(vm, object, value);
+                                }
+                            }
+
+                            pic_hit   := false;
+                            pic_count := instruction.inline_cache.count;
+
+                            for cache_index: 0..pic_count - 1 {
+                                if instruction.inline_cache.shapes[cache_index] == object.shape {
+                                    if object.shape && object.shape.has_attributes {
+                                        found_writable, writable_value := lookup_property(vm, object, make_attr_name("attr_writable_", property_name));
+                                        if found_writable && writable_value.type == .BOOLEAN && !writable_value.boolean {
+                                            pic_hit = true;
+                                            break;
+                                        }
+                                    }
+
+                                    pic_set_field(vm, object, instruction.inline_cache.offsets[cache_index], registers_data[instruction.arg1]);
+                                    if instruction.inline_cache.target_shapes[cache_index] object.shape = instruction.inline_cache.target_shapes[cache_index];
+                                    pic_hit = true;
+                                    break;
+                                }
+                            }
+
+                            if !pic_hit {
+                                if !object.shape object.shape = vm.root_shape;
+
+                                incoming_shape := object.shape;
+
+                                set_object_property(vm, object, property_name, registers_data[instruction.arg1], instruction.imm);
+
+                                if incoming_shape {
+                                    offset, shape_found := shape_lookup_property(object.shape, property_name, instruction.imm);
+
+                                    if shape_found {
+                                        add_inline_cache(*instruction.inline_cache, incoming_shape, cast(s32) offset, object.shape);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    last_value = registers_data[instruction.arg1];
+
+                case .GET_FIELD;
+                    value         := *registers_data[instruction.arg1];
+                    property_name := vm.program.property_names[instruction.imm];
+
+                    vm.last_looked_up_property = property_name;
+
+                    if value.type == .NULL || value.type == .UNDEFINED {
+                        type_str := ifx value.type == .NULL then "null" else "undefined";
+                        throw_exception(vm, tprint("TypeError: Cannot read property '%' of %", property_name, type_str));
+                        break;
+                    }
+
+                    if (value.type == .OBJECT || value.type == .ARRAY) && value.object {
+                        object := value.object;
+
+                        pic_hit   := false;
+                        pic_count := instruction.inline_cache.count;
+
+                        for cache_index: 0..pic_count - 1 {
+                            if instruction.inline_cache.shapes[cache_index] == object.shape {
+                                offset := instruction.inline_cache.offsets[cache_index];
+                                if offset < object.fields.count && object.fields.data[offset].type != .EMPTY {
+                                    registers_data[instruction.dest] = object.fields.data[offset];
+                                    pic_hit = true;
+                                }
+                                break;
+                            }
+                        }
+
+                        if !pic_hit {
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property_name, instruction.imm, has_receiver = true, receiver = value.*);
+
+                            if object.shape {
+                                offset, shape_found := shape_lookup_property(object.shape, property_name, instruction.imm);
+
+                                if shape_found {
+                                    add_inline_cache(*instruction.inline_cache, object.shape, cast(s32) offset);
+                                }
+                            }
+                        }
+                    } else if value.type == .STRING {
+                        if property_name == "length" {
+                            registers_data[instruction.dest].type   = .NUMBER;
+                            registers_data[instruction.dest].number = cast(float64) value.s.count;
+                        } else {
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.string_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
+                        }
+                    } else if value.type == .OBJECT || value.type == .ARRAY || value.type == .GENERATOR || value.type == .SYMBOL {
+                        current := ifx value.type == .GENERATOR value.generator_object else value.object;
+
+                        if current && current.kind == .GLOBAL_PROXY {
+                            found, global_index := get_global_index(vm, property_name);
+                            target_realm := ifx current.realm then current.realm else vm.current_realm;
+
+                            if found && target_realm.globals[global_index].type != .EMPTY {
+                                registers_data[instruction.dest] = target_realm.globals[global_index];
+                                if property_name == "globalThis" && registers_data[instruction.dest].type == .OBJECT {
+                                    registers_data[instruction.dest].object.kind = .GLOBAL_PROXY;
+                                }
+                            } else {
+                                registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                            }
+                        } else if current {
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm, has_receiver = true, receiver = value.*);
+                        } else {
+                            registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                        }
+                    } else if value.type == .FUNCTION || value.type == .NATIVE_FUNCTION {
+                        current := value.object;
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
+                        if current {
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, current, property_name, instruction.imm, has_receiver = true, receiver = value.*);
+                        } else {
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, vm.function_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
+                        }
+                    } else if value.type == .NUMBER {
+                        registers_data[instruction.dest] = get_property_or_undefined(vm, vm.number_prototype, property_name, instruction.imm);
+                    } else if value.type == .BOOLEAN {
+                        registers_data[instruction.dest] = get_property_or_undefined(vm, vm.boolean_prototype, property_name, instruction.imm);
+                    } else {
+                        registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .DELETE_PROPERTY;
+                    object_value := registers_data[instruction.arg1];
+                    property_name: string;
+                    if instruction.imm == -1 {
+                        property_value := registers_data[instruction.arg2];
+                        if property_value.type == .SYMBOL {
+                            property_name = get_symbol_string_key(*property_value, vm);
+                        } else {
+                            property_name = value_to_string(vm, property_value);
+                        }
+                    } else {
+                        property_name = vm.program.property_names[instruction.imm];
+                    }
+
+                    success := true;
+                    if object_value.type == .OBJECT || object_value.type == .ARRAY || object_value.type == .FUNCTION || object_value.type == .NATIVE_FUNCTION {
+                        object := object_value.object;
+                        if object {
+                            success = delete_property(vm, object, property_name);
+                        }
+                    } else if object_value.type == .UNDEFINED || object_value.type == .NULL {
+                        throw_exception(vm, tprint("TypeError: Cannot delete property '%' of %", property_name, value_to_string(vm, object_value)));
+                        break;
+                    }
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+                    registers_data[instruction.dest].boolean = success;
+                    last_value = registers_data[instruction.dest];
+
+                case .DELETE_GLOBAL;
+                    name := vm.program.globals[instruction.imm];
+                    success := true;
+                    if name == "undefined" || name == "NaN" || name == "Infinity" {
+                        success = false;
+                    } else {
+                        found, index := get_global_index(vm, name);
+                        if found {
+                            vm.current_realm.globals[index] = .{ type = .EMPTY };
+                        }
+                    }
+
+                    if !success && (function.flags & .IS_STRICT) {
+                        throw_exception(vm, tprint("TypeError: Cannot delete property '%'", name));
+                        break;
+                    }
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+                    registers_data[instruction.dest].boolean = success;
+                    last_value = registers_data[instruction.dest];
+
+                case .NEW_ARRAY;
+                    object           := allocate_object(vm);
+                    object.kind       = .ARRAY;
+                    object.prototype  = vm.array_prototype;
+
+                    if instruction.imm > 0 array_resize(*object.elements, instruction.imm);
+
+                    registers_data[instruction.dest].type   = .ARRAY;
+                    registers_data[instruction.dest].object = object;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .ARRAY_GET;
+                    value    := *registers_data[instruction.arg1];
+                    property := *registers_data[instruction.arg2];
+
+                    if value.type == .OBJECT || value.type == .ARRAY || value.type == .SYMBOL || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION || value.type == .GENERATOR {
+                        object := value.object;
+
+                        if property.type == .NUMBER {
+                            index  := cast(int) property.number;
+                            if object {
+                                if cast(float64) index == property.number && index >= 0 && index < 1048576 {
+                                    if is_typed_array(object.kind) {
+                                        length := get_typed_array_length(object);
+                                        if index >= 0 && index < length {
+                                            registers_data[instruction.dest] = .{ type = .NUMBER, number = get_typed_array_element(object, index) };
+                                        } else {
+                                            registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                                        }
+                                    } else {
+                                        if index >= 0 && index < object.elements.count && object.elements[index].type != .EMPTY && !(object.shape && object.shape.has_accessors) {
+                                            registers_data[instruction.dest] = object.elements[index];
+                                        } else {
+                                            vm.current_function = function;
+                                            vm.current_pc       = pc_pointer;
+                                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property.*), has_receiver = true, receiver = value.*);
+                                        }
+                                    }
+                                } else {
+                                    vm.current_function = function;
+                                    vm.current_pc       = pc_pointer;
+                                    registers_data[instruction.dest] = get_property_or_undefined(vm, object, value_to_string(vm, property.*), has_receiver = true, receiver = value.*);
+                                }
+                            } else {
+                                registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                            }
+                        } else if property.type == .STRING {
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property.s, has_receiver = true, receiver = value.*);
+                        } else if property.type == .SYMBOL {
+                            symbol_name := get_symbol_string_key(property, vm);
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, symbol_name, has_receiver = true, receiver = value.*);
+                        } else {
+                            vm.current_function = function;
+                            vm.current_pc       = pc_pointer;
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, abstract_to_string(vm, property.*), has_receiver = true, receiver = value.*);
+                        }
+                    } else if value.type == .STRING {
+                        if property.type == .NUMBER {
+                            index := cast(int) property.number;
+
+                            if index >= 0 && index < value.s.count {
+                                registers_data[instruction.dest].type = .STRING;
+                                registers_data[instruction.dest].s  = slice(value.s, index, 1);
+                            } else {
+                                registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                            }
+                        } else if property.type == .STRING {
+                            if property.s == "length" {
+                                registers_data[instruction.dest].type   = .NUMBER;
+                                registers_data[instruction.dest].number = cast(float64) value.s.count;
+                            } else {
+                                registers_data[instruction.dest] = get_property_or_undefined(vm, vm.string_prototype, property.s);
+                            }
+                        } else {
+                            registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                        }
+                    } else {
+                        registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                    }
+
+                    if vm.has_exception break;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .ARRAY_SET;
+                    object := registers_data[instruction.arg1].object;
+                    index  := instruction.imm;
+
+                    if object {
+                        while object.elements.count <= index array_add(*object.elements, .{});
+
+                        object.elements[index] = registers_data[instruction.arg2];
+
+                        write_barrier(vm, object, registers_data[instruction.arg2]);
+                    }
+
+                    last_value = registers_data[instruction.arg2];
+
+                case .COMPUTED_SET; #through;
+                case .COMPUTED_SET_GETTER; #through;
+                case .COMPUTED_SET_SETTER; #through;
+                case .COMPUTED_SET_METHOD; #through;
+                case .COMPUTED_SET_METHOD_GETTER; #through;
+                case .COMPUTED_SET_METHOD_SETTER;
+                    object   := registers_data[instruction.dest].object;
+                    property := *registers_data[instruction.arg1];
+                    value    := registers_data[instruction.arg2];
+
+                    if object {
+                        prop_name := "";
+                        raw_name  := "";
+                        if property.type == .STRING {
+                            prop_name = property.s;
+                            raw_name  = property.s;
+                        } else if property.type == .SYMBOL {
+                            prop_name = get_symbol_string_key(property, vm);
+                            raw_name  = prop_name;
+                        } else if property.type == .NUMBER {
+                            index := cast(int) property.number;
+                            if cast(float64) index == property.number && index >= 0 && index < 1048576 {
+                                if is_typed_array(object.kind) {
+                                    length := get_typed_array_length(object);
+                                    if index < length {
+                                        set_typed_array_element(object, index, value_to_number(value));
+                                    }
+                                    last_value = value;
+                                    break;
+                                } else if instruction.op_code == .COMPUTED_SET && !(object.shape && (object.shape.has_accessors || object.shape.has_attributes)) {
+                                    while object.elements.count <= index array_add(*object.elements, .{});
+                                    object.elements[index] = value;
+                                    if object.mapped_registers_data && index < object.mapped_parameter_count {
+                                        object.mapped_registers_data[index] = value;
+                                    }
+                                    write_barrier(vm, object, value);
+                                    last_value = value;
+                                    break;
+                                }
+                            }
+                            prop_name = abstract_to_string(vm, property.*);
+                            raw_name  = prop_name;
+                            if vm.has_exception break;
+                        } else {
+                            prop_name = abstract_to_string(vm, property.*);
+                            raw_name  = prop_name;
+                            if vm.has_exception break;
+                        }
+
+                        dest_val := registers_data[instruction.dest];
+                        if (instruction.op_code == .COMPUTED_SET_METHOD || instruction.op_code == .COMPUTED_SET_METHOD_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER) && dest_val.type == .FUNCTION && raw_name == "prototype" {
+                            throw_exception(vm, "TypeError: Cannot define static method named 'prototype'");
+                            break;
+                        }
+
+                        if instruction.op_code == .COMPUTED_SET_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_GETTER {
+                            prop_name = tprint("%__getter__", prop_name);
+                        } else if instruction.op_code == .COMPUTED_SET_SETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
+                            prop_name = tprint("%__setter__", prop_name);
+                        }
+
+                        set_object_property(vm, object, prop_name, value);
+
+                        if instruction.op_code == .COMPUTED_SET_METHOD || instruction.op_code == .COMPUTED_SET_METHOD_GETTER || instruction.op_code == .COMPUTED_SET_METHOD_SETTER {
+                            set_object_property(vm, object, make_attr_name("attr_enumerable_", raw_name), .{ type = .BOOLEAN, boolean = false });
+                        }
+                    }
+
+                    last_value = value;
+
+                case .RETURN;
+                    if (function.flags & .USES_ARGUMENTS) && !(function.flags & .IS_STRICT) {
+                        args_val := registers_data[function.arguments_register];
+                        if args_val.type == .OBJECT && args_val.object {
+                            args_val.object.mapped_registers_data = null;
+                            args_val.object.mapped_parameter_count    = 0;
+                        }
+                    }
+
+                    if generator {
+                        if generator.kind == .ASYNC_EXECUTION promise_resolve_inner(vm, generator.async_promise, registers_data[instruction.arg1]);
+
+                        generator.generator_closed = true;
+                    }
+
+                    return_value := registers_data[instruction.arg1];
+
+                    vm.call_stack.count -= 1;
+                    clean_up_frame_environments(vm, environment, base_environment);
+
+                    if vm.call_frames.count == start_frame_count {
+                        try_stack.count = initial_try_count;
+                        return return_value;
+                    } else {
+                        try_stack.count = initial_try_count;
+                        vm.call_frames.count -= 1;
+                        frame := *vm.call_frames.data[vm.call_frames.count];
+
+                        function             = frame.function;
+                        vm.current_function  = function;
+                        environment                  = frame.environment;
+                        base_environment     = frame.environment;
+                        registers            = frame.registers;
+                        registers_data       = frame.registers_data;
+                        try_stack            = *vm.try_context_stack;
+                        initial_try_count    = frame.initial_try_count;
+                        constants_data       = vm.program.constants.data;
+                        instructions_pointer = frame.instructions_pointer;
+                        pc_pointer           = frame.pc_pointer;
+                        pc_end               = frame.pc_end;
+                        if frame.realm vm.current_realm = frame.realm;
+                        globals_data         = vm.current_realm.globals.data;
+                        generator            = frame.generator;
+                        callee_value         = frame.callee_value;
+
+                        registers_data[frame.dest_register] = return_value;
+                        last_value = return_value;
+                        needs_frame_init = false;
+
+                        break;
+                    }
+
+                case .EQUAL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = value_1.number == value_2.number;
+                    else                                        registers_data[instruction.dest].boolean = values_equal(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .NOT_EQUAL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = (isnan(value_1.number) || isnan(value_2.number) || value_1.number != value_2.number);
+                    else                                        registers_data[instruction.dest].boolean = !values_equal(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .LESS_THAN;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = value_1.number < value_2.number;
+                    else                                        registers_data[instruction.dest].boolean = values_less_than(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .GREATER_THAN;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = value_1.number > value_2.number;
+                    else                                        registers_data[instruction.dest].boolean = values_greater_than(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .LESS_THAN_EQUAL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = value_1.number <= value_2.number;
+                    else                                        registers_data[instruction.dest].boolean = values_less_than_equal(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .GREATER_THAN_EQUAL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = value_1.number >= value_2.number;
+                    else                                        registers_data[instruction.dest].boolean = values_greater_than_equal(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .STRICT_EQUAL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = value_1.number == value_2.number;
+                    else                                        registers_data[instruction.dest].boolean = values_strict_equal(value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .STRICT_NOT_EQUAL;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type = .BOOLEAN;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER registers_data[instruction.dest].boolean = (isnan(value_1.number) || isnan(value_2.number) || value_1.number != value_2.number);
+                    else                                        registers_data[instruction.dest].boolean = !values_strict_equal(value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .INSTANCEOF;
+                    left  := *registers_data[instruction.arg1];
+                    right := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type    = .BOOLEAN;
+                    registers_data[instruction.dest].boolean = false;
+
+                    if (right.type == .OBJECT || right.type == .FUNCTION || right.type == .NATIVE_FUNCTION) && right.object {
+                        found, target_protototype_value := lookup_property(vm, right.object, "prototype");
+
+                        if found && (target_protototype_value.type == .OBJECT || target_protototype_value.type == .ARRAY) && target_protototype_value.object {
+                            target_prototype := target_protototype_value.object;
+
+                            current: *Gc_Object;
+                            if left.type == {
+                                case .OBJECT;          current = left.object;
+                                case .ARRAY;           current = left.object;
+                                case .FUNCTION;        current = left.object;
+                                case .NATIVE_FUNCTION; current = left.object;
+                                case .GENERATOR;       current = left.generator_object;
+                            }
+
+                            while current {
+                                current = current.prototype;
+
+                                if current == target_prototype {
+                                    registers_data[instruction.dest].boolean = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .IN;
+                    left  := *registers_data[instruction.arg1];
+                    right := *registers_data[instruction.arg2];
+
+                    registers_data[instruction.dest].type    = .BOOLEAN;
+                    registers_data[instruction.dest].boolean = false;
+
+                    if (right.type == .OBJECT || right.type == .ARRAY || right.type == .FUNCTION || right.type == .NATIVE_FUNCTION) && right.object {
+                        name := value_to_string(vm, left.*);
+                        if !vm.has_exception {
+                            registers_data[instruction.dest].boolean = has_property(vm, right.object, name);
+                        }
+                    } else if right.type != .UNDEFINED && right.type != .NULL {
+                        throw_exception(vm, "TypeError: Cannot use 'in' operator to search in a non-object");
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .BITWISE_AND;
+                    registers_data[instruction.dest] = values_bitwise_and(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .BITWISE_OR;
+                    registers_data[instruction.dest] = values_bitwise_or(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .BITWISE_XOR;
+                    registers_data[instruction.dest] = values_bitwise_xor(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .LEFT_SHIFT;
+                    registers_data[instruction.dest] = values_left_shift(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .RIGHT_SHIFT;
+                    registers_data[instruction.dest] = values_right_shift(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .UNSIGNED_RIGHT_SHIFT;
+                    registers_data[instruction.dest] = values_unsigned_right_shift(vm, registers_data[instruction.arg1], registers_data[instruction.arg2]);
+                    last_value                       = registers_data[instruction.dest];
+
+                case .JUMP;
+                    pc_pointer = instructions_pointer + instruction.imm;
+
+                case .JUMP_IF_FALSE;
+                    value  := *registers_data[instruction.arg1];
+                    truthy := false;
+
+                    if      value.type == .BOOLEAN truthy = value.boolean;
+                    else if value.type == .NUMBER  truthy = value.number != 0 && value.number == value.number;
+                    else                           truthy = is_truthy(value.*);
+
+                    if !truthy pc_pointer = instructions_pointer + instruction.imm;
+
+                case .JUMP_IF_TRUE;
+                    value  := *registers_data[instruction.arg1];
+                    truthy := false;
+
+                    if      value.type == .BOOLEAN truthy = value.boolean;
+                    else if value.type == .NUMBER  truthy = value.number != 0 && value.number == value.number;
+                    else                           truthy = is_truthy(value.*);
+
+                    if truthy pc_pointer = instructions_pointer + instruction.imm;
+
+                case .JUMP_IF_NOT_NULLISH;
+                    value := *registers_data[instruction.arg1];
+
+                    if value.type != .UNDEFINED && value.type != .NULL pc_pointer = instructions_pointer + instruction.imm;
+
+                case .MOVE;
+                    registers_data[instruction.dest] = registers_data[instruction.arg1];
+                    last_value = registers_data[instruction.dest];
+
+                case .LOGICAL_NOT;
+                    registers_data[instruction.dest].type    = .BOOLEAN;
+                    registers_data[instruction.dest].boolean = !is_truthy(registers_data[instruction.arg1]);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .UNARY_MINUS;
+                    operand_value := registers_data[instruction.arg1];
+                    primitive_value := to_primitive(vm, operand_value, .NUMBER);
+                    if vm.has_exception break;
+
+                    if primitive_value.type == .BIGINT {
+                        registers_data[instruction.dest].type       = .BIGINT;
+                        registers_data[instruction.dest].bigint_val = -primitive_value.bigint_val;
+                    } else {
+                        number_value := abstract_to_number(vm, primitive_value);
+                        if vm.has_exception break;
+                        registers_data[instruction.dest].type   = .NUMBER;
+                        registers_data[instruction.dest].number = -number_value;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .UNARY_PLUS;
+                    operand_value := registers_data[instruction.arg1];
+                    number_value := abstract_to_number(vm, operand_value);
+                    if vm.has_exception break;
+
+                    registers_data[instruction.dest].type   = .NUMBER;
+                    registers_data[instruction.dest].number = number_value;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .TO_STRING;
+                    operand_value := registers_data[instruction.arg1];
+                    string_value := abstract_to_string(vm, operand_value);
+                    if vm.has_exception break;
+
+                    registers_data[instruction.dest].type = .STRING;
+                    registers_data[instruction.dest].s    = string_value;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .SET_PROTOTYPE;
+                    target    := *registers_data[instruction.dest];
+                    prototype := *registers_data[instruction.arg1];
+
+                    if target.object {
+                        if prototype.object {
+                            target.object.prototype = prototype.object;
+                            write_barrier_object(vm, target.object, prototype.object);
+                        } else if prototype.type == .NULL {
+                            target.object.prototype = null;
+                        }
+                    }
+
+                case .GET_PROTOTYPE;
+                    target := *registers_data[instruction.arg1];
+                    target_object := ifx target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION then target.object else null;
+                    if target_object {
+                        prototype := target_object.prototype;
+                        if prototype && prototype.prototype && (target.type == .OBJECT || target.type == .ARRAY) {
+                            prototype = prototype.prototype;
+                        }
+                        if prototype {
+                            registers_data[instruction.dest] = Value.{ type = .OBJECT, object = prototype };
+                        } else {
+                            registers_data[instruction.dest] = Value.{ type = .NULL };
+                        }
+                    } else {
+                        registers_data[instruction.dest] = Value.{ type = .NULL };
+                    }
+                case .REQUIRE_OBJECT_COERCIBLE;
+                    value_to_check := *registers_data[instruction.arg1];
+                    if value_to_check.type == .UNDEFINED || value_to_check.type == .NULL {
+                        throw_exception(vm, "TypeError: Cannot destructure 'undefined' or 'null'");
+                        break;
+                    }
+
+                case .SUPER_CALL;
+                    print("Error: super is not implemented yet.\n");
+                    return .{ type = .UNDEFINED };
+
+                case .ADD_CONST;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *constants_data[instruction.imm];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type   = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number + value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_addition(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .SUB_CONST;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *constants_data[instruction.imm];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type   = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number - value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_subtraction(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .ADD_REG_REG;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER {
+                        registers_data[instruction.dest].type   = .NUMBER;
+                        registers_data[instruction.dest].number = value_1.number + value_2.number;
+                    } else {
+                        registers_data[instruction.dest] = values_addition(vm, value_1.*, value_2.*);
+
+                        if vm.has_exception break;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .JUMP_IF_LESS_THAN;
+                    value_1 := *registers_data[instruction.arg1];
+                    value_2 := *registers_data[instruction.arg2];
+
+                    jump := false;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER jump = value_1.number < value_2.number;
+                    else                                        jump = values_less_than(vm, value_1.*, value_2.*);
+
+                    if jump pc_pointer = instructions_pointer + instruction.imm;
+
+                case .INC_LOCAL;
+                    v := *registers_data[instruction.imm];
+
+                    if v.type == .NUMBER {
+                        v.number += 1;
+                    } else {
+                        one := Value.{ type = .NUMBER, number = 1 };
+
+                        registers_data[instruction.imm] = values_addition(vm, v.*, one);
+                    }
+
+                    last_value = registers_data[instruction.imm];
+                    sync_argument_local(function, registers_data, instruction.imm);
+
+                case .DEC_LOCAL;
+                    v := *registers_data[instruction.imm];
+
+                    if v.type == .NUMBER {
+                        v.number -= 1;
+                    } else {
+                        one := Value.{ type = .NUMBER, number = 1 };
+
+                        registers_data[instruction.imm] = values_subtraction(vm, v.*, one);
+                    }
+
+                    last_value = registers_data[instruction.imm];
+                    sync_argument_local(function, registers_data, instruction.imm);
+
+                case .ADD_LOCAL_LOCAL;
+                    value_1 := *registers_data[instruction.dest];
+                    value_2 := *registers_data[instruction.arg1];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER value_1.number += value_2.number;
+                    else                                        registers_data[instruction.dest] = values_addition(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .SUB_LOCAL_LOCAL;
+                    value_1 := *registers_data[instruction.dest];
+                    value_2 := *registers_data[instruction.arg1];
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER value_1.number -= value_2.number;
+                    else                                        registers_data[instruction.dest] = values_subtraction(vm, value_1.*, value_2.*);
+
+                    last_value = registers_data[instruction.dest];
+
+                case .JUMP_IF_LOCAL_LESS_THAN_CONST;
+                    value_1 := *registers_data[instruction.dest];
+                    value_2 := *constants_data[instruction.arg1];
+
+                    jump := false;
+
+                    if value_1.type == .NUMBER && value_2.type == .NUMBER jump = value_1.number < value_2.number;
+                    else                                        jump = values_less_than(vm, value_1.*, value_2.*);
+
+                    if jump pc_pointer = instructions_pointer + instruction.imm;
+
+                case .TYPEOF;
+                    type_name := "undefined";
+                    value     := *registers_data[instruction.arg1];
+
+                    if #complete value.type == {
+                        case .UNDEFINED;       type_name = "undefined";
+                        case .NULL;            type_name = "object";
+                        case .NUMBER;          type_name = "number";
+                        case .BOOLEAN;         type_name = "boolean";
+                        case .STRING;          type_name = "string";
+                        case .FUNCTION;        type_name = "function";
+                        case .NATIVE_FUNCTION; type_name = "function";
+                        case .OBJECT;
+                            if value.object && value.object.kind == .PROXY && is_callable_value(vm, value.*) {
+                                type_name = "function";
+                            } else {
+                                type_name = "object";
+                            }
+                        case .ARRAY;           type_name = "object";
+                        case .GENERATOR;       type_name = "object";
+                        case .SYMBOL;          type_name = "symbol";
+                        case .BIGINT;          type_name = "bigint";
+                        case .EMPTY;           type_name = "undefined";
+                    }
+
+                    registers_data[instruction.dest].type = .STRING;
+                    registers_data[instruction.dest].s    = type_name;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .THROW;
+                    throw_exception(vm, registers_data[instruction.arg1]);
+
+                    if generator && generator.kind == .ASYNC_EXECUTION {
+                        promise_reject_inner(vm, generator.async_promise, registers_data[instruction.arg1]);
+                        vm.has_exception = false;
+                    }
+
+                    if vm.has_exception break;
+
+                    continue;
+
+                case .YIELD;
+                    if generator {
+                        generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
+
+                        vm.call_stack.count -= 1;
+                        clean_up_frame_environments(vm, environment, base_environment);
+
+                        try_stack.count = initial_try_count;
+
+                        return registers_data[instruction.arg1];
+                    }
+
+                    return .{};
+
+                case .AWAIT;
+                    awaited_value := *registers_data[instruction.arg1];
+
+                    awaited_promise: Value;
+
+                    if awaited_value.type == .OBJECT && awaited_value.object && awaited_value.object.kind == .PROMISE {
+                        awaited_promise = awaited_value.*;
+                    } else {
+                        awaited_promise = allocate_promise(vm);
+                        promise_resolve_inner(vm, awaited_promise, awaited_value.*);
+                    }
+
+                    if generator && (generator.kind == .ASYNC_EXECUTION || (generator.kind == .GENERATOR && (function.flags & .ASYNC))) {
+                        generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
+
+                        resumer_object := allocate_object(vm);
+                        while resumer_object.fields.count <= 2 array_add(*resumer_object.fields, .{});
+                        resumer_object.fields[0] = .{ type = .OBJECT, object = generator };
+                        write_barrier_object(vm, resumer_object, generator);
+                        resumer_object.fields[1] = .{ type = .NUMBER, number = cast(float64) instruction.dest };
+
+                        resumer_value := Value.{
+                            type            = .NATIVE_FUNCTION,
+                            native_function = async_resumer,
+                            object          = resumer_object,
+                        };
+
+                        reject_resumer_object := allocate_object(vm);
+                        while reject_resumer_object.fields.count <= 2 array_add(*reject_resumer_object.fields, .{});
+                        reject_resumer_object.fields[0] = .{ type = .OBJECT, object = generator };
+                        write_barrier_object(vm, reject_resumer_object, generator);
+                        reject_resumer_object.fields[1] = .{ type = .NUMBER, number = cast(float64) instruction.dest };
+                        reject_resumer_object.fields[2] = .{ type = .BOOLEAN, boolean = true };
+
+                        reject_resumer_value := Value.{
+                            type            = .NATIVE_FUNCTION,
+                            native_function = async_resumer,
+                            object          = reject_resumer_object,
+                        };
+
+                        promise_then(vm, awaited_promise, .[resumer_value, reject_resumer_value], false);
+
+                        vm.call_stack.count -= 1;
+                        clean_up_frame_environments(vm, environment, base_environment);
+                        return .{};
+                    }
+
+                    vm.call_stack.count -= 1;
+                    clean_up_frame_environments(vm, environment, base_environment);
+                    return .{};
+
+                case .IMPORT;
+                    source_path := vm.program.constants[instruction.imm].s;
+
+                    found := false;
+                    for vm.loaded_modules if it.path == source_path {
+                        registers_data[instruction.dest] = it.exports;
+                        found                            = true;
+
+                        break;
+                    }
+
+                    if !found {
+                        content, success := read_entire_file(source_path);
+
+                        if !success {
+                            throw_exception(vm, tprint("Could not load module: %", source_path));
+                        } else {
+                            defer free(content);
+
+                            module_function: *Bytecode_Function;
+                            {
+                                push_allocator(temp);
+
+                                error, error_message, tokens := tokenize(content);
+
+                                if error {
+                                    throw_exception(vm, allocate_string(vm, error_message));
+
+                                    return .{};
+                                }
+
+                                ast := build_ast(content, tokens);
+
+                                if ast.has_error {
+                                    throw_exception(vm, allocate_string(vm, ast.error_message));
+
+                                    return .{};
+                                }
+
+                                {
+                                    push_allocator(vm.program.functions.allocator);
+                                    module_function = generate_module_bytecode(ast, vm.program, source_path);
+                                }
+
+                                if vm.program.has_error {
+                                    throw_exception(vm, allocate_string(vm, vm.program.error_message));
+
+                                    return .{};
+                                }
+                            }
+
+                            old_realm := vm.current_realm;
+
+                            vm.current_realm         = New(Realm);
+                            vm.current_realm.globals = NewArray(vm.program.globals.count, Value);
+                            for global_index: 0..vm.current_realm.globals.count-1 {
+                                is_declared := global_index < vm.program.declared_globals.count && vm.program.declared_globals[global_index];
+                                vm.current_realm.globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+                            }
+
+                            array_add(*vm.realms, vm.current_realm);
+
+                            init_common_vm_globals(vm);
+
+                            old_exports := vm.current_exports;
+
+                            vm.current_exports = allocate_object(vm);
+
+                            execute_function(vm, module_function);
+
+                            module_exports := Value.{
+                                type   = .OBJECT,
+                                object = vm.current_exports,
+                            };
+
+                            entry := Module_Entry.{
+                                path    = copy_string(source_path),
+                                exports = module_exports,
+                            };
+
+                            array_add(*vm.loaded_modules, entry);
+
+                            registers_data[instruction.dest] = module_exports;
+
+                            vm.current_exports = old_exports;
+                            vm.current_realm   = old_realm;
+
+                            globals_data = vm.current_realm.globals.data;
+                        }
+                    }
+
+                    if vm.has_exception break;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .DYNAMIC_IMPORT;
+                    source_path_value := *registers_data[instruction.arg1];
+                    if source_path_value.type != .STRING {
+                        throw_exception(vm, "Dynamic import requires a string argument.");
+                        break;
+                    }
+                    source_path := source_path_value.s;
+
+                    import_promise := promise_constructor(vm, .{}, .[], true);
+                    registers_data[instruction.dest] = import_promise;
+
+                    found := false;
+                    for vm.loaded_modules if it.path == source_path {
+                        promise_resolve_inner(vm, import_promise, it.exports);
+                        found = true;
+                        break;
+                    }
+
+                    if !found {
+                        content, success := read_entire_file(source_path);
+
+                        if !success {
+                            promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, tprint("Could not load module: %", source_path)) });
+                        } else {
+                            defer free(content);
+
+                            module_function: *Bytecode_Function;
+                            {
+                                push_allocator(temp);
+                                error, error_message, tokens := tokenize(content);
+                                if error {
+                                    promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, error_message) });
+                                    continue;
+                                }
+
+                                ast := build_ast(content, tokens);
+                                if ast.has_error {
+                                    promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, ast.error_message) });
+                                    continue;
+                                }
+
+                                {
+                                    push_allocator(vm.program.functions.allocator);
+                                    module_function = generate_module_bytecode(ast, vm.program, source_path);
+                                }
+
+                                if vm.program.has_error {
+                                    promise_reject_inner(vm, import_promise, .{ type = .STRING, s = allocate_string(vm, vm.program.error_message) });
+                                    continue;
+                                }
+                            }
+
+                            old_realm := vm.current_realm;
+                            vm.current_realm         = New(Realm);
+                            vm.current_realm.globals = NewArray(vm.program.globals.count, Value);
+                            for global_index: 0..vm.current_realm.globals.count-1 {
+                                is_declared := global_index < vm.program.declared_globals.count && vm.program.declared_globals[global_index];
+                                vm.current_realm.globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+                            }
+                            array_add(*vm.realms, vm.current_realm);
+                            init_common_vm_globals(vm);
+
+                            old_exports := vm.current_exports;
+                            vm.current_exports = allocate_object(vm);
+
+                            module_result := execute_function(vm, module_function);
+
+                            module_exports := Value.{
+                                type   = .OBJECT,
+                                object = vm.current_exports,
+                            };
+
+                            entry := Module_Entry.{
+                                path    = copy_string(source_path),
+                                exports = module_exports,
+
+                            };
+                            array_add(*vm.loaded_modules, entry);
+
+                            promise_resolve_inner(vm, import_promise, module_exports);
+
+                            vm.current_exports = old_exports;
+                            vm.current_realm   = old_realm;
+
+                            globals_data = vm.current_realm.globals.data;
+                        }
+                    }
+
+                    if vm.has_exception break;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .EXPORT;
+                    if !vm.current_exports vm.current_exports = allocate_object(vm);
+
+                    if instruction.imm == -2 {
+                        other_module := *registers_data[instruction.arg1];
+
+                        if other_module.type == .OBJECT {
+                            object := other_module.object;
+
+                            if object.shape {
+                                for object.shape.property_names {
+                                    if it == "default" continue;
+
+                                    if it_index < object.fields.count {
+                                        value := object.fields[it_index];
+
+                                        if value.type != .UNDEFINED set_object_property(vm, vm.current_exports, it, value);
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        property_name: string;
+
+                        if instruction.imm == -1 property_name = "default";
+                        else                     property_name = vm.program.property_names[instruction.imm];
+
+                        set_object_property(vm, vm.current_exports, property_name, registers_data[instruction.arg1]);
+                    }
+
+                    last_value = registers_data[instruction.arg1];
+
+                case .TRY_CONTEXT;
+                    try_context := Try_Context.{
+                        catch_pc  = cast(int) instruction.imm,
+                        catch_reg = instruction.arg1,
+                    };
+
+                    array_add(try_stack, try_context);
+
+                case .POP_TRY_CONTEXT;
+                    if try_stack.count > initial_try_count try_stack.count -= 1;
+
+                case .GET_KEYS;
+                    argument := registers_data[instruction.arg1];
+
+                    result := allocate_object(vm);
+                    result.kind      = .ARRAY;
+                    result.prototype = vm.array_prototype;
+
+                    if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .STRING || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION || argument.type == .GENERATOR {
+                        seen_keys: Table(string, bool);
+                        seen_keys.allocator = temp;
+
+                        if argument.type == .STRING {
+                            for 0..argument.s.count-1 {
+                                key := allocate_string(vm, tprint("%", it));
+                                value := Value.{ type = .STRING, s = key };
+                                array_add(*result.elements, value);
+                                table_add(*seen_keys, key, true);
+                            }
+                        }
+
+                        curr_obj := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
+                        while curr_obj {
+                            for curr_obj.elements {
+                                if it.type == .UNDEFINED || it.type == .EMPTY continue;
+                                if curr_obj.shape && curr_obj.shape.has_attributes {
+                                    found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+                                    if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
+                                }
+                                key := allocate_string(vm, tprint("%", it_index));
+                                if !table_contains(*seen_keys, key) {
+                                    value := Value.{ type = .STRING, s = key };
+                                    array_add(*result.elements, value);
+                                    table_add(*seen_keys, key, true);
+                                }
+                            }
+
+                            if curr_obj.shape {
+                                for curr_obj.shape.property_names {
+                                    if starts_with(it, "@@") || starts_with(it, "attr_") continue;
+                                    prop_name := it;
+                                    if curr_obj.shape.has_accessors {
+                                        if ends_with(it, "__getter__") {
+                                            prop_name = slice(it, 0, it.count - 10);
+                                        } else if ends_with(it, "__setter__") {
+                                            prop_name = slice(it, 0, it.count - 10);
+                                        }
+                                    }
+                                    if it_index >= curr_obj.fields.count continue;
+                                    if curr_obj.fields[it_index].type == .UNDEFINED || curr_obj.fields[it_index].type == .EMPTY continue;
+
+                                    is_enum := true;
+                                    if prop_name == "cause" || prop_name == "message" || prop_name == "name" || prop_name == "length" || prop_name == "prototype" || prop_name == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
+                                        is_enum = false;
+                                    }
+                                    if curr_obj.shape && curr_obj.shape.has_attributes {
+                                        found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", prop_name));
+                                        if found_enum_attr && enum_attr_val.type == .BOOLEAN {
+                                            is_enum = enum_attr_val.boolean;
+                                        }
+                                    }
+                                    if !is_enum continue;
+
+                                    if !table_contains(*seen_keys, prop_name) {
+                                        value := Value.{ type = .STRING, s = prop_name };
+                                        array_add(*result.elements, value);
+                                        table_add(*seen_keys, prop_name, true);
+                                    }
+                                }
+                            }
+
+                            curr_obj = curr_obj.prototype;
+                        }
+                    }
+
+                    registers_data[instruction.dest] = .{ type = .OBJECT, object = result };
+
+                case .ITERATOR_NEXT;
+                    iterable := *registers_data[instruction.arg1];
+                    index_reg := *registers_data[instruction.arg2];
+
+                    if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
+                        object := iterable.object;
+                        index  := cast(int) index_reg.number;
+
+                        if index < object.elements.count {
+                            registers_data[instruction.dest] = object.elements[index];
+                            index_reg.number += 1.0;
+                        } else {
+                            pc_pointer = instructions_pointer + instruction.imm;
+                        }
+                    } else if iterable.type == .OBJECT && is_typed_array(iterable.object.kind) && iterable.object {
+                        object := iterable.object;
+                        index  := cast(int) index_reg.number;
+
+                        if index < get_typed_array_length(object) {
+                            registers_data[instruction.dest] = .{ type = .NUMBER, number = get_typed_array_element(object, index) };
+                            index_reg.number += 1.0;
+                        } else {
+                            pc_pointer = instructions_pointer + instruction.imm;
+                        }
+                    } else {
+                        pc_pointer = instructions_pointer + instruction.imm;
+                    }
+
+                    last_value = registers_data[instruction.dest];
+
+                case .ITERATOR_CLOSE;
+                    iterable := *registers_data[instruction.arg1];
+
+                    if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
+                        iterable.object.primitive_value = .{ type = .NUMBER, number = 0.0 };
+                    }
+
+                case .ARRAY_APPEND;
+                    array_value := *registers_data[instruction.arg1];
+                    iterable    := *registers_data[instruction.arg2];
+
+                    if (array_value.type == .ARRAY || (array_value.type == .OBJECT && array_value.object.kind == .ARRAY)) && array_value.object {
+                        object := array_value.object;
+
+                        if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
+                            for iterable.object.elements {
+                                if it.type != .UNDEFINED {
+                                    array_add(*object.elements, it);
+                                    write_barrier(vm, object, it);
+                                }
+                            }
+                        } else if iterable.type == .STRING {
+                            for index: 0..iterable.s.count - 1 {
+                                value := Value.{
+                                    type = .STRING,
+                                    s    = slice(iterable.s, index, 1),
+                                };
+
+                                array_add(*object.elements, value);
+                                write_barrier(vm, object, value);
+                            }
+                        }
+                    }
+
+                case .OBJECT_SPREAD;
+                    destination_object := registers_data[instruction.dest].object;
+                    source_value       := *registers_data[instruction.arg1];
+
+                    if destination_object && (source_value.type == .OBJECT || source_value.type == .ARRAY) && source_value.object {
+                        source_object := source_value.object;
+
+                        if source_object.shape {
+                            for source_object.shape.property_names {
+                                if it_index < source_object.fields.count {
+                                    if source_object.fields[it_index].type != .UNDEFINED {
+                                        set_object_property(vm, destination_object, it, source_object.fields[it_index]);
+                                    }
+                                }
+                            }
+                        }
+
+                        for source_object.elements {
+                            if it.type != .UNDEFINED {
+                                key_string := tprint("%", it_index);
+                                set_object_property(vm, destination_object, key_string, it);
+                            }
+                        }
+                    }
+
+                case .ARRAY_PUSH;
+                    array_value := *registers_data[instruction.arg1];
+
+                    if (array_value.type == .ARRAY || (array_value.type == .OBJECT && array_value.object.kind == .ARRAY)) && array_value.object {
+                        array_add(*array_value.object.elements, registers_data[instruction.arg2]);
+                        write_barrier(vm, array_value.object, registers_data[instruction.arg2]);
+                    }
+
+                case .NEW_CALL_APPLY;
+                    callee          := registers_data[instruction.arg1];
+                    arguments_array := *registers_data[instruction.arg2];
+
+                    if arguments_array.type == .ARRAY && arguments_array.object {
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
+                        result := call_value(vm, .{}, callee, arguments_array.object.elements, true);
+                        constants_data = vm.program.constants.data;
+                        globals_data   = vm.current_realm.globals.data;
+
+                        registers_data[instruction.dest] = result;
+
+                        last_value = result;
+                    }
+
+                case .CALL_APPLY;
+                    callee          := registers_data[instruction.arg1];
+                    this_value      := ifx instruction.arg2 == 65535 Value.{} else registers_data[instruction.arg2];
+                    arguments_array := *registers_data[instruction.imm];
+
+                    if arguments_array.type == .ARRAY && arguments_array.object {
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
+                        result := call_value(vm, this_value, callee, arguments_array.object.elements, false);
+                        constants_data = vm.program.constants.data;
+                        globals_data   = vm.current_realm.globals.data;
+
+                        registers_data[instruction.dest] = result;
+
+                        last_value = result;
+                    }
+
+                case .ARRAY_SLICE;
+                    destination_register := instruction.dest;
+                    source_value         := *registers_data[instruction.arg1];
+                    start_index          := instruction.imm;
+
+                    if (source_value.type == .ARRAY || (source_value.type == .OBJECT && source_value.object.kind == .ARRAY)) && source_value.object {
+                        source_object := source_value.object;
+
+                        new_object      := allocate_object(vm);
+                        new_object.kind  = .ARRAY;
+
+                        if start_index < source_object.elements.count {
+                            for start_index..source_object.elements.count - 1 {
+                                array_add(*new_object.elements, source_object.elements[it]);
+                                write_barrier(vm, new_object, source_object.elements[it]);
+                            }
+                        }
+
+                        registers_data[destination_register].type   = .ARRAY;
+                        registers_data[destination_register].object = new_object;
+                    } else {
+                        registers_data[destination_register].type        = .ARRAY;
+                        registers_data[destination_register].object      = allocate_object(vm);
+                        registers_data[destination_register].object.kind = .ARRAY;
+                    }
+
+                case .NEW_ITERATION_ENV;
+                    new_environment := allocate_environment(vm);
+                    new_environment.parent      = environment;
+                    new_environment.this_value  = environment.this_value;
+                    new_environment.is_captured = false;
+                    src_registers := ifx (generator && environment == base_environment) generator.generator_registers else environment.values;
+                    if src_registers.count > 0 {
+                        array_resize(*new_environment.values, src_registers.count);
+                        for index: 0..src_registers.count-1 new_environment.values[index] = src_registers[index];
+                    }
+                    environment = new_environment;
+                    registers_data = environment.values.data;
+
+                case .POP_ENV;
+                    if environment != base_environment && environment.parent {
+                        previous_environment := environment.parent;
+                        if environment.is_captured {
+                            environment.next = vm.gc.environments;
+                            if vm.gc.environments vm.gc.environments.previous = environment;
+                            environment.previous = null;
+                            vm.gc.environments       = environment;
+                            vm.gc.environment_count += 1;
+                        } else {
+                            environment.next               = vm.gc.environment_pool;
+                            environment.previous           = null;
+                            vm.gc.environment_pool = environment;
+                        }
+
+                        dest_registers := ifx (generator && previous_environment == base_environment) generator.generator_registers else previous_environment.values;
+                        if dest_registers.count > 0 && environment.values.count > 0 {
+                            for index: 0..min(dest_registers.count-1, environment.values.count-1) dest_registers[index] = environment.values[index];
+                        }
+                        environment = previous_environment;
+                    }
+                    registers_data = ifx (generator && environment == base_environment) generator.generator_registers.data else environment.values.data;
+            }
+        }
+
+        if needs_frame_init continue;
+
+        if vm.has_exception {
+            if !vm.has_stack_trace {
+                generate_stack_trace(vm, function, pc_pointer);
+                vm.has_stack_trace = true;
+            }
+
+            if try_stack.count > initial_try_count {
+                try_context := try_stack.data[try_stack.count - 1];
+                try_stack.count -= 1;
+                pc_pointer = instructions_pointer + try_context.catch_pc;
+                if try_context.catch_reg != 65535 registers_data[try_context.catch_reg] = vm.exception;
+                vm.has_exception = false;
+                vm.has_stack_trace = false;
+                vm.stack_trace = "";
+                vm.exception     = .{};
+                continue;
+            } else {
+                vm.call_stack.count -= 1;
+                clean_up_frame_environments(vm, environment, base_environment);
+
+                if vm.call_frames.count == start_frame_count {
+                    try_stack.count = initial_try_count;
+                    return .{};
+                } else {
+                    try_stack.count = initial_try_count;
+                    vm.call_frames.count -= 1;
+                    frame := *vm.call_frames.data[vm.call_frames.count];
+
+                    function             = frame.function;
+                    vm.current_function  = function;
+                    environment                  = frame.environment;
+                    base_environment     = frame.environment;
+                    registers            = frame.registers;
+                    registers_data       = frame.registers_data;
+                    try_stack            = *vm.try_context_stack;
+                    initial_try_count    = frame.initial_try_count;
+                    constants_data       = vm.program.constants.data;
+                    instructions_pointer = frame.instructions_pointer;
+                    pc_pointer           = frame.pc_pointer;
+                    pc_end               = frame.pc_end;
+                    if frame.realm vm.current_realm = frame.realm;
+                    globals_data         = vm.current_realm.globals.data;
+                    generator            = frame.generator;
+
+                    needs_frame_init = false;
+                    continue;
+                }
+            }
+        } else if pc_pointer >= pc_end {
+            if generator generator.generator_closed = true;
+
+            vm.call_stack.count -= 1;
+            clean_up_frame_environments(vm, environment, base_environment);
+
+            return_value := ifx (function.flags & .TOP_LEVEL) then last_value else Value.{ type = .UNDEFINED };
+
+            if vm.call_frames.count == start_frame_count {
+                try_stack.count = initial_try_count;
+                return return_value;
+            } else {
+                try_stack.count = initial_try_count;
+                vm.call_frames.count -= 1;
+                frame := *vm.call_frames.data[vm.call_frames.count];
+
+                function             = frame.function;
+                vm.current_function  = function;
+                environment                  = frame.environment;
+                base_environment     = frame.environment;
+                registers            = frame.registers;
+                registers_data       = frame.registers_data;
+                try_stack            = *vm.try_context_stack;
+                initial_try_count    = frame.initial_try_count;
+                constants_data       = vm.program.constants.data;
+                instructions_pointer = frame.instructions_pointer;
+                pc_pointer           = frame.pc_pointer;
+                pc_end               = frame.pc_end;
+                if frame.realm vm.current_realm = frame.realm;
+                globals_data         = vm.current_realm.globals.data;
+                generator            = frame.generator;
+
+                registers_data[frame.dest_register] = return_value;
+                last_value = return_value;
+                needs_frame_init = false;
+                continue;
+            }
+        }
+    }
+
+    return last_value;
+}
+
+eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count == 0 return .{ type = .UNDEFINED };
+    if arguments[0].type != .STRING return arguments[0];
+
+    eval_realm := vm.current_realm;
+    if this.type == .OBJECT && this.object && this.object.realm {
+        eval_realm = this.object.realm;
+    }
+
+    old_realm := vm.current_realm;
+    vm.current_realm = eval_realm;
+    defer vm.current_realm = old_realm;
+
+    code := arguments[0].s;
+
+    is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
+
+    has_error: bool;
+    error_message: string;
+    old_globals_count := vm.program.globals.count;
+    eval_func: *Bytecode_Function;
+    {
+        state := get_temporary_storage_mark();
+        defer set_temporary_storage_mark(state);
+
+        tokens: [] Token;
+        ast: *Ast_Program;
+        {
+            push_allocator(temp);
+            has_error, error_message, tokens = tokenize(code);
+            if !has_error {
+                ast = build_ast(code, tokens, is_strict = is_caller_strict);
+                if ast.has_error {
+                    has_error = true;
+                    error_message = ast.error_message;
+                }
+            }
+        }
+
+        if !has_error {
+            push_allocator(context.default_allocator);
+            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict);
+        }
+    }
+
+    if has_error {
+        throw_exception(vm, tprint("SyntaxError: %", error_message));
+        return .{};
+    }
+
+    if vm.program.globals.count > old_globals_count {
+        for r: vm.realms {
+            if r.globals.count < vm.program.globals.count {
+                old_count := r.globals.count;
+                new_count := vm.program.globals.count;
+                new_globals: [] Value;
+                {
+                    push_allocator(context.default_allocator);
+                    new_globals = NewArray(new_count, Value);
+                }
+                memcpy(new_globals.data, r.globals.data, old_count * size_of(Value));
+                for global_index: old_count..new_count-1 {
+                    is_declared := global_index < vm.program.declared_globals.count && vm.program.declared_globals[global_index];
+                    new_globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+                }
+                old_data := r.globals.data;
+                r.globals = new_globals;
+                if old_data free(old_data);
+            }
+        }
+    }
+
+    if vm.program.has_error {
+        throw_exception(vm, tprint("SyntaxError: %", vm.program.error_message));
+        vm.program.has_error = false;
+        vm.program.error_message = "";
+        return .{};
+    }
+
+    if !eval_func return .{ type = .UNDEFINED };
+
+    result := execute_function(vm, eval_func, .[], .{});
+    return result;
+}
+
+realm_constructor :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
+    realm_object           := allocate_object(vm);
+    realm_object.prototype  = null;
+
+    realm         := New(Realm);
+    realm.globals  = NewArray(vm.program.globals.count, Value);
+    for global_index: 0..realm.globals.count-1 {
+        is_declared := global_index < vm.program.declared_globals.count && vm.program.declared_globals[global_index];
+        realm.globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+    }
+
+    array_add(*vm.realms, realm);
+
+    old_realm := vm.current_realm;
+
+    vm.current_realm = realm;
+
+    init_common_vm_globals(vm);
+
+    realm.async_function_prototype = vm.async_function_prototype;
+    realm.generator_function_prototype = vm.generator_function_prototype;
+    realm.async_generator_function_prototype = vm.async_generator_function_prototype;
+
+    vm.current_realm = old_realm;
+
+    realm_object.realm = realm;
+
+    import_value := Value.{
+        type            = .NATIVE_FUNCTION,
+        native_function = realm_import,
+    };
+
+    set_object_property(vm, realm_object, "import", import_value);
+
+    run_value := Value.{
+        type            = .NATIVE_FUNCTION,
+        native_function = realm_run,
+    };
+
+    set_object_property(vm, realm_object, "run", run_value);
+
+    return .{ type = .OBJECT, object = realm_object };
+}
+
+realm_run :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
+    if this.type == .OBJECT && this.object.realm && final_arguments.count > 0 {
+        callee := final_arguments[0];
+
+        if callee.type == .FUNCTION {
+            old_realm        := vm.current_realm;
+            vm.current_realm  = this.object.realm;
+
+            function_arguments: [] Value;
+            if final_arguments.count > 1 {
+                view       := final_arguments;
+                view.data  += 1;
+                view.count -= 1;
+
+                function_arguments = view;
+            }
+
+            result := call_value(vm, .{}, callee, function_arguments);
+
+            vm.current_realm = old_realm;
+
+            return result;
+        }
+    }
+
+    return .{ type = .UNDEFINED };
+}
+
+realm_import :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
+    if this.type == .OBJECT && this.object.realm && final_arguments.count > 0 {
+        name_value := final_arguments[0];
+
+        if name_value.type == .STRING {
+            name := name_value.s;
+
+            found, index := get_global_index(vm, name);;
+            if found return this.object.realm.globals[index];
+        }
+    }
+
+    return .{ type = .UNDEFINED };
+}
+
+generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
+    generator_object: *Gc_Object;
+
+    if      this.type == .GENERATOR                                generator_object = this.generator_object;
+    else if this.type == .OBJECT && this.object.kind == .GENERATOR generator_object = this.object;
+
+    is_async := generator_object && generator_object.generator_function && ((generator_object.generator_function.flags & .ASYNC) != 0);
+
+    if !generator_object || generator_object.generator_closed {
+        result := allocate_object(vm);
+
+        set_object_property(vm, result, "value", .{ type = .UNDEFINED });
+        set_object_property(vm, result, "done", .{ type = .BOOLEAN, boolean = true });
+
+        if is_async {
+            promise_value := allocate_promise(vm);
+            promise_resolve_inner(vm, promise_value, .{ type = .OBJECT, object = result });
+            return promise_value;
+        }
+
+        return .{ type = .OBJECT, object = result };
+    }
+
+    if generator_object.generator_executing {
+        throw_exception(vm, "TypeError: Generator is already executing");
+        return .{ type = .UNDEFINED };
+    }
+
+    generator_object.generator_executing = true;
+    function_result := execute_function(vm, generator_object.generator_function, .[], .{}, generator_object);
+    generator_object.generator_executing = false;
+
+    if vm.has_exception {
+        generator_object.generator_closed = true;
+        exc := vm.exception;
+        vm.has_exception = false;
+        if is_async {
+            promise_value := allocate_promise(vm);
+            promise_reject_inner(vm, promise_value, exc);
+            return promise_value;
+        }
+        throw_exception(vm, exc);
+    }
+
+    is_done         := generator_object.generator_closed;
+    result          := allocate_object(vm);
+
+    set_object_property(vm, result, "value", function_result);
+    set_object_property(vm, result, "done", .{ type = .BOOLEAN, boolean = is_done });
+
+    if is_async {
+        promise_value := allocate_promise(vm);
+        promise_resolve_inner(vm, promise_value, .{ type = .OBJECT, object = result });
+        return promise_value;
+    }
+
+    return .{ type = .OBJECT, object = result };
+}
+
+snprintf_f64 :: (buffer: *u8, size: u64, format_string: *u8, value: float64) -> s32 #c_call #foreign libc "snprintf";
+
+async_resumer :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
+    function_object := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;
+    if function_object && function_object.fields.count >= 2 {
+        async_object         := function_object.fields[0].object;
+        destination_register := cast(int) function_object.fields[1].number;
+        is_rejected          := (function_object.fields.count > 2 && function_object.fields[2].type == .BOOLEAN && function_object.fields[2].boolean);
+        resolved_value       := ifx final_arguments.count > 0 final_arguments[0] else Value.{};
+
+        if is_rejected {
+            vm.has_exception = true;
+            vm.exception     = resolved_value;
+        } else {
+            async_object.generator_registers[destination_register] = resolved_value;
+        }
+
+        execute_function(vm, async_object.generator_function, .[], .{}, async_object);
+        if vm.has_exception {
+            exception := vm.exception;
+            vm.has_exception = false;
+            if async_object.async_promise.type == .OBJECT {
+                promise_reject_inner(vm, async_object.async_promise, exception);
+            }
+        }
+    }
+
+    return .{};
+}
+
+generate_stack_trace :: (vm: *Vm, current_function: *Bytecode_Function, current_pc: *Instruction) {
+    builder: String_Builder;
+    init_string_builder(*builder);
+    defer free_buffers(*builder);
+
+    append_stack_frame(vm, *builder, current_function, current_pc);
+
+    for index: 0 .. vm.call_frames.count - 1 {
+        frame_index := vm.call_frames.count - 1 - index;
+        frame := vm.call_frames[index];
+        append_stack_frame(vm, *builder, frame.function, frame.pc_pointer);
+    }
+
+    vm.stack_trace = allocate_string_from_builder(vm, *builder);
+}
+
+append_stack_frame :: (vm: *Vm, builder: *String_Builder, function: *Bytecode_Function, instruction_pointer: *Instruction) {
+    name := function.name;
+    if !name name = "<anonymous>";
+
+    line: u32 = 0;
+    if instruction_pointer {
+        instruction := instruction_pointer - 1;
+        line = instruction.line;
+    }
+
+    print_to_builder(builder, "    at % (line %)\n", name, line);
+}

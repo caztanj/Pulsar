@@ -1,38 +1,3 @@
-init_gc :: (gc: *Gc) {
-    gc.young_objects      = null;
-    gc.young_object_count = 0;
-    gc.old_objects        = null;
-    gc.old_object_count   = 0;
-    gc.young_threshold    = 4096;
-    gc.old_threshold      = 32768;
-    gc.environments       = null;
-    gc.environment_count  = 0;
-    gc.allocated_strings      = null;
-    gc.allocated_string_count = 0;
-    gc.string_threshold       = 10000;
-}
-
-allocate_environment :: inline (vm: *Vm) -> *Environment {
-    environment: *Environment;
-
-    if vm.gc.environment_pool {
-        environment            = vm.gc.environment_pool;
-        vm.gc.environment_pool = environment.next;
-        environment.values.count = 0;
-    } else {
-        environment = New(Environment);
-    }
-
-    environment.marked      = false;
-    environment.is_captured = false;
-    environment.parent      = null;
-    environment.next        = null;
-    environment.previous    = null;
-
-    return environment;
-}
-
-
 allocate_object :: (vm: *Vm) -> *Gc_Object {
     if vm.gc.young_object_count >= vm.gc.young_threshold {
         if vm.gc.old_object_count >= vm.gc.old_threshold collect_garbage_major(vm);
@@ -76,7 +41,7 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.viewed_fixed_length          = -1;
         object.array_length                 = 0;
         object.mapped_registers_data        = null;
-        object.mapped_param_count           = 0;
+        object.mapped_parameter_count           = 0;
     } else {
         push_allocator(context.default_allocator);
         object       = New(Gc_Object);
@@ -99,120 +64,234 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
     return object;
 }
 
-mark_roots :: (vm: *Vm, $is_minor: bool) {
-    for realm: vm.realms {
-        for realm.globals mark_value(vm, it, is_minor);
-    }
+collect_garbage_major :: (vm: *Vm) {
+    push_allocator(context.default_allocator);
+    mark_roots(vm, false);
 
-    for vm.call_stack     mark_environment(vm, it);
-    for vm.loaded_modules mark_value(vm, it.exports, is_minor);
+    sweep_list :: (vm: *Vm, list_head: **Gc_Object, list_count: *int) {
+        previous: *Gc_Object;
+        current := list_head.*;
 
-    if vm.current_exports mark_object(vm, vm.current_exports, is_minor);
-    if vm.has_exception   mark_value(vm, vm.exception, is_minor);
+        while current {
+            if !current.marked {
+                unreachable := current;
+                current      = current.next;
 
-    for vm.microtask_queue {
-        mark_value(vm, it.callback, is_minor);
-        mark_value(vm, it.arg, is_minor);
-    }
+                if previous previous.next = current;
+                else        list_head.*   = current;
 
-    for vm.timer_queue {
-        mark_value(vm, it.callback, is_minor);
-        for arg: it.arguments mark_value(vm, arg, is_minor);
-    }
+                gc_array_reset(*unreachable.fields);
+                gc_array_reset(*unreachable.elements);
 
-    for vm.global_symbol_registry {
-        mark_value(vm, it.symbol, is_minor);
-    }
-
-    for vm.builtin_prototypes mark_object(vm, it, is_minor);
-
-    if !is_minor {
-        vm.root_shape.marked = true;
-
-        if vm.program {
-            for func: vm.program.functions {
-                for *instruction: func.instructions {
-                    for i: 0..instruction.inline_cache.count - 1 {
-                        if instruction.inline_cache.shapes[i] {
-                            instruction.inline_cache.shapes[i].marked = true;
-                        }
-                        if instruction.inline_cache.target_shapes[i] {
-                            instruction.inline_cache.target_shapes[i].marked = true;
-                        }
-                    }
+                if unreachable.kind == .MAP || unreachable.kind == .SET || unreachable.kind == .WEAK_MAP {
+                    array_free(unreachable.map_entries);
+                    unreachable.map_entries.count = 0;
+                    unreachable.map_entries.allocated = 0;
+                    unreachable.map_entries.data = null;
+                } else if unreachable.kind == .PROMISE {
+                    array_free(unreachable.promise_then_callbacks);
+                    unreachable.promise_then_callbacks.count = 0;
+                    unreachable.promise_then_callbacks.allocated = 0;
+                    unreachable.promise_then_callbacks.data = null;
+                } else if unreachable.kind == .GENERATOR || unreachable.kind == .ASYNC_EXECUTION {
+                    array_free(unreachable.generator_registers);
+                    unreachable.generator_registers.count = 0;
+                    unreachable.generator_registers.allocated = 0;
+                    unreachable.generator_registers.data = null;
+                    array_free(unreachable.generator_arguments);
+                    unreachable.generator_arguments.count = 0;
+                    unreachable.generator_arguments.allocated = 0;
+                    unreachable.generator_arguments.data = null;
+                } else if unreachable.kind == .REGEXP {
+                    Uniform.uninit(*unreachable.regexp);
+                } else if is_typed_array(unreachable.kind) {
+                    if unreachable.primitive_value.s.data && !unreachable.viewed_array_buffer free(unreachable.primitive_value.s.data);
+                } else if unreachable.kind == .ARRAY_BUFFER || unreachable.kind == .SHARED_ARRAY_BUFFER {
+                    if unreachable.primitive_value.s.data free(unreachable.primitive_value.s.data);
                 }
+
+                unreachable.next   = vm.gc.object_pool;
+                vm.gc.object_pool  = unreachable;
+                list_count.*      -= 1;
+            } else {
+                current.marked = false;
+                previous       = current;
+                current        = current.next;
             }
         }
     }
+
+    sweep_list(vm, *vm.gc.young_objects, *vm.gc.young_object_count);
+    sweep_list(vm, *vm.gc.old_objects, *vm.gc.old_object_count);
+
+    sweep_environments(vm, true);
+    sweep_strings(vm);
+
+    if vm.gc.allocated_string_count >= vm.gc.string_threshold / 2 {
+        vm.gc.string_threshold = max(10000, vm.gc.allocated_string_count * 2);
+    }
 }
 
-mark_object :: (vm: *Vm, object: *Gc_Object, $is_minor: bool = false) {
-    if !object || object.marked return;
-    #if is_minor if object.is_old return;
+Gc_Object_Kind :: enum u8 {
+    PLAIN;
+    ARRAY;
+    PROMISE;
+    BOOLEAN_WRAPPER;
+    GENERATOR;
+    ASYNC_EXECUTION;
+    GLOBAL_PROXY;
+    PROXY;
+    MAP;
+    SET;
+    DATE;
+    NUMBER_WRAPPER;
+    STRING_WRAPPER;
+    UINT8_ARRAY;
+    INT8_ARRAY;
+    UINT16_ARRAY;
+    INT16_ARRAY;
+    UINT32_ARRAY;
+    INT32_ARRAY;
+    FLOAT32_ARRAY;
+    FLOAT64_ARRAY;
+    UINT8_CLAMPED_ARRAY;
+    BIGINT64_ARRAY;
+    BIGUINT64_ARRAY;
+    ARRAY_BUFFER;
+    SHARED_ARRAY_BUFFER;
+    REGEXP;
+    SYMBOL;
+    DATA_VIEW;
+    BIGINT_WRAPPER;
+    ERROR;
+    FINALIZATION_REGISTRY;
+    WEAK_REF;
+    WEAK_MAP;
+    WEAK_SET;
+    MAP_ITERATOR;
+    SET_ITERATOR;
+    ARRAY_ITERATOR;
+}
 
-    object.marked = true;
+Gc_Object :: struct {
+    marked:            bool;
+    is_old:            bool;
+    in_remembered_set: bool;
+    is_detached:       bool;
+    is_not_constructor: bool;
+    is_callable:        bool;
 
-    if object.prototype mark_object(vm, object.prototype, is_minor);
-    if object.shape object.shape.marked = true;
-    if object.viewed_array_buffer mark_object(vm, object.viewed_array_buffer, is_minor);
+    kind:   Gc_Object_Kind;
 
-    for object.fields      mark_value(vm, it, is_minor);
-    for object.elements    mark_value(vm, it, is_minor);
+    bytecode_function: *Bytecode_Function;
 
-    if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP || object.kind == .WEAK_SET {
-        for object.map_entries mark_value(vm, it, is_minor);
-    } else if object.kind == .MAP_ITERATOR || object.kind == .SET_ITERATOR || object.kind == .ARRAY_ITERATOR {
-        if object.iterated_object mark_object(vm, object.iterated_object, is_minor);
-    } else if object.kind == .PROMISE {
-        mark_value(vm, object.promise_result, is_minor);
-        for object.promise_then_callbacks mark_value(vm, it, is_minor);
-    } else if object.kind == .GENERATOR || object.kind == .ASYNC_EXECUTION {
-        for object.generator_registers mark_value(vm, it, is_minor);
-        for object.generator_arguments mark_value(vm, it, is_minor);
-        mark_value(vm, object.generator_this, is_minor);
-        mark_value(vm, object.async_promise, is_minor);
+    next: *Gc_Object;
+
+    prototype: *Gc_Object;
+
+    fields:   [..] Value;
+    elements: [..] Value;
+
+    shape: *Shape;
+
+    realm: *Realm;
+
+    mapped_registers_data: *Value;
+    mapped_parameter_count:    int;
+
+    union {
+        primitive_value: Value;
+
+        map_entries: [..] Value;
+
+        struct {
+            iterated_object: *Gc_Object;
+            iterator_index:  int;
+            iterator_kind:   int;
+        };
+
+        struct {
+            promise_status:         Promise_Status;
+            promise_result:         Value;
+            promise_then_callbacks: [..] Value;
+        };
+
+        struct {
+            async_promise:       Value;
+            generator_pc:        int;
+            generator_registers: [..] Value;
+            generator_arguments: [..] Value;
+            generator_this:      Value;
+            generator_function:      *Bytecode_Function;
+            generator_closed:    bool;
+            generator_executing: bool;
+        };
+
+        regexp: Uniform.Regexp;
+    };
+
+    viewed_array_buffer: *Gc_Object;
+    viewed_byte_offset:  int;
+    viewed_fixed_length: int = -1;
+    array_length:        u32;
+}
+
+Gc :: struct {
+    young_objects:      *Gc_Object;
+    young_object_count: int;
+    young_threshold:    int;
+
+    old_objects:      *Gc_Object;
+    old_object_count: int;
+    old_threshold:    int;
+
+    remembered_set:          [..] *Gc_Object;
+
+    object_pool:             *Gc_Object;
+
+    environments:      *Environment;
+    environment_count: int;
+
+    environment_pool:  *Environment;
+    allocated_strings: *String_Header;
+    allocated_string_count: int;
+    string_threshold:       int;
+}
+
+#scope_module
+
+init_gc :: (gc: *Gc) {
+    gc.young_objects      = null;
+    gc.young_object_count = 0;
+    gc.old_objects        = null;
+    gc.old_object_count   = 0;
+    gc.young_threshold    = 4096;
+    gc.old_threshold      = 32768;
+    gc.environments       = null;
+    gc.environment_count  = 0;
+    gc.allocated_strings      = null;
+    gc.allocated_string_count = 0;
+    gc.string_threshold       = 10000;
+}
+
+allocate_environment :: inline (vm: *Vm) -> *Environment {
+    environment: *Environment;
+
+    if vm.gc.environment_pool {
+        environment            = vm.gc.environment_pool;
+        vm.gc.environment_pool = environment.next;
+        environment.values.count = 0;
     } else {
-        mark_value(vm, object.primitive_value, is_minor);
+        environment = New(Environment);
     }
-}
 
-mark_environment :: (vm: *Vm, environment: *Environment) {
-    if !environment       return;
-    if environment.marked return;
+    environment.marked      = false;
+    environment.is_captured = false;
+    environment.parent      = null;
+    environment.next        = null;
+    environment.previous    = null;
 
-    environment.marked = true;
-
-    for environment.values mark_value(vm, it);
-
-    mark_environment(vm, environment.parent);
-}
-
-mark_value :: (vm: *Vm, value: Value, $is_minor: bool = false) {
-    if value.type == {
-        case .OBJECT; #through;
-        case .ARRAY; #through;
-        case .NATIVE_FUNCTION;
-            mark_object(vm, value.object, is_minor);
-        case .FUNCTION;
-            mark_object(vm, value.object, is_minor);
-            mark_environment(vm, value.function.environment);
-        case .GENERATOR;
-            mark_object(vm, value.generator_object, is_minor);
-        case .STRING;
-            if value.s.data && value.s.count > 0 {
-                header := (cast(*String_Header) value.s.data) - 1;
-                if header.magic == 0x53545247 && header.count == value.s.count {
-                    header.marked = true;
-                }
-            }
-    }
-}
-
-extract_gc_object :: inline (value: Value) -> *Gc_Object {
-    if value.type == .GENERATOR                                                                                   return value.generator_object;
-    if value.type == .OBJECT || value.type == .ARRAY || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION return value.object;
-
-    return null;
+    return environment;
 }
 
 write_barrier :: inline (vm: *Vm, object: *Gc_Object, value: Value) {
@@ -238,95 +317,6 @@ write_barrier_object :: inline (vm: *Vm, object: *Gc_Object, target: *Gc_Object)
 
         array_add(*vm.gc.remembered_set, object);
     }
-}
-
-sweep_strings :: (vm: *Vm) {
-    push_allocator(context.default_allocator);
-    curr := vm.gc.allocated_strings;
-    while curr {
-        next := curr.next;
-        if !curr.marked {
-            if curr.previous curr.previous.next = curr.next;
-            else vm.gc.allocated_strings = curr.next;
-
-            if curr.next curr.next.previous = curr.previous;
-
-            free(curr);
-            vm.gc.allocated_string_count -= 1;
-        } else {
-            curr.marked = false;
-        }
-        curr = next;
-    }
-}
-
-sweep_environments :: (vm: *Vm, is_major := false) {
-    push_allocator(context.default_allocator);
-    previous_env: *Environment;
-
-    current_env := vm.gc.environments;
-    while current_env {
-        if !current_env.marked {
-            unreachable := current_env;
-            current_env  = current_env.next;
-
-            if previous_env previous_env.next  = current_env;
-            else            vm.gc.environments = current_env;
-
-            if current_env current_env.previous = previous_env;
-
-            gc_array_reset(*unreachable.values);
-
-            unreachable.next       = vm.gc.environment_pool;
-            vm.gc.environment_pool = unreachable;
-
-            vm.gc.environment_count -= 1;
-        } else {
-            current_env.marked   = false;
-            current_env.previous = previous_env;
-            if is_major current_env.is_captured = true;
-
-            previous_env = current_env;
-            current_env  = current_env.next;
-        }
-    }
-
-    for vm.call_stack it.marked = false;
-}
-
-sweep_shapes :: (vm: *Vm) {
-    to_remove: [..] string;
-
-    for current_shape: vm.shapes {
-        if current_shape.marked {
-            for target_shape, name: current_shape.transitions {
-                if !target_shape.marked array_add(*to_remove, name);
-            }
-            for name: to_remove table_remove(*current_shape.transitions, name);
-            to_remove.count = 0;
-        }
-    }
-
-    array_free(to_remove);
-
-    surviving_shapes: [..] *Shape;
-
-    for vm.shapes {
-        if !it.marked {
-            array_free(it.property_names);
-            array_free(it.fast_offsets);
-            deinit(*it.property_offsets);
-            deinit(*it.transitions);
-            free(it);
-        } else {
-            it.marked = false;
-            array_add(*surviving_shapes, it);
-        }
-    }
-
-    array_free(vm.shapes);
-
-    vm.shapes = surviving_shapes;
 }
 
 collect_garbage_minor :: (vm: *Vm) {
@@ -427,207 +417,220 @@ collect_garbage_minor :: (vm: *Vm) {
     sweep_environments(vm);
 }
 
-collect_garbage_major :: (vm: *Vm) {
-    push_allocator(context.default_allocator);
-    mark_roots(vm, false);
+#scope_file
 
-    sweep_list :: (vm: *Vm, list_head: **Gc_Object, list_count: *int) {
-        previous: *Gc_Object;
-        current := list_head.*;
+mark_roots :: (vm: *Vm, $is_minor: bool) {
+    for realm: vm.realms {
+        for realm.globals mark_value(vm, it, is_minor);
+    }
 
-        while current {
-            if !current.marked {
-                unreachable := current;
-                current      = current.next;
+    for vm.call_stack     mark_environment(vm, it);
+    for vm.loaded_modules mark_value(vm, it.exports, is_minor);
 
-                if previous previous.next = current;
-                else        list_head.*   = current;
+    if vm.current_exports mark_object(vm, vm.current_exports, is_minor);
+    if vm.has_exception   mark_value(vm, vm.exception, is_minor);
 
-                gc_array_reset(*unreachable.fields);
-                gc_array_reset(*unreachable.elements);
+    for vm.microtask_queue {
+        mark_value(vm, it.callback, is_minor);
+        mark_value(vm, it.argument, is_minor);
+    }
 
-                if unreachable.kind == .MAP || unreachable.kind == .SET || unreachable.kind == .WEAK_MAP {
-                    array_free(unreachable.map_entries);
-                    unreachable.map_entries.count = 0;
-                    unreachable.map_entries.allocated = 0;
-                    unreachable.map_entries.data = null;
-                } else if unreachable.kind == .PROMISE {
-                    array_free(unreachable.promise_then_callbacks);
-                    unreachable.promise_then_callbacks.count = 0;
-                    unreachable.promise_then_callbacks.allocated = 0;
-                    unreachable.promise_then_callbacks.data = null;
-                } else if unreachable.kind == .GENERATOR || unreachable.kind == .ASYNC_EXECUTION {
-                    array_free(unreachable.generator_registers);
-                    unreachable.generator_registers.count = 0;
-                    unreachable.generator_registers.allocated = 0;
-                    unreachable.generator_registers.data = null;
-                    array_free(unreachable.generator_arguments);
-                    unreachable.generator_arguments.count = 0;
-                    unreachable.generator_arguments.allocated = 0;
-                    unreachable.generator_arguments.data = null;
-                } else if unreachable.kind == .REGEXP {
-                    Uniform.uninit(*unreachable.regexp);
-                } else if is_typed_array(unreachable.kind) {
-                    if unreachable.primitive_value.s.data && !unreachable.viewed_array_buffer free(unreachable.primitive_value.s.data);
-                } else if unreachable.kind == .ARRAY_BUFFER || unreachable.kind == .SHARED_ARRAY_BUFFER {
-                    if unreachable.primitive_value.s.data free(unreachable.primitive_value.s.data);
+    for vm.timer_queue {
+        mark_value(vm, it.callback, is_minor);
+        for argument: it.arguments mark_value(vm, argument, is_minor);
+    }
+
+    for vm.global_symbol_registry {
+        mark_value(vm, it.symbol, is_minor);
+    }
+
+    for vm.builtin_prototypes mark_object(vm, it, is_minor);
+
+    if !is_minor {
+        vm.root_shape.marked = true;
+
+        if vm.program {
+            for function: vm.program.functions {
+                for *instruction: function.instructions {
+                    for cache_index: 0..instruction.inline_cache.count - 1 {
+                        if instruction.inline_cache.shapes[cache_index] {
+                            instruction.inline_cache.shapes[cache_index].marked = true;
+                        }
+                        if instruction.inline_cache.target_shapes[cache_index] {
+                            instruction.inline_cache.target_shapes[cache_index].marked = true;
+                        }
+                    }
                 }
-
-                unreachable.next   = vm.gc.object_pool;
-                vm.gc.object_pool  = unreachable;
-                list_count.*      -= 1;
-            } else {
-                current.marked = false;
-                previous       = current;
-                current        = current.next;
             }
         }
     }
-
-    sweep_list(vm, *vm.gc.young_objects, *vm.gc.young_object_count);
-    sweep_list(vm, *vm.gc.old_objects, *vm.gc.old_object_count);
-
-    sweep_environments(vm, true);
-    sweep_strings(vm);
-
-    if vm.gc.allocated_string_count >= vm.gc.string_threshold / 2 {
-        vm.gc.string_threshold = max(10000, vm.gc.allocated_string_count * 2);
-    }
 }
 
-gc_array_reset :: inline (arr: *$T) {
-    if arr.allocated > 64 {
-        array_free(arr.*);
-        arr.data      = null;
-        arr.allocated = 0;
-        arr.count     = 0;
+mark_object :: (vm: *Vm, object: *Gc_Object, $is_minor: bool = false) {
+    if !object || object.marked return;
+    #if is_minor if object.is_old return;
+
+    object.marked = true;
+
+    if object.prototype mark_object(vm, object.prototype, is_minor);
+    if object.shape object.shape.marked = true;
+    if object.viewed_array_buffer mark_object(vm, object.viewed_array_buffer, is_minor);
+
+    for object.fields      mark_value(vm, it, is_minor);
+    for object.elements    mark_value(vm, it, is_minor);
+
+    if object.kind == .MAP || object.kind == .SET || object.kind == .WEAK_MAP || object.kind == .WEAK_SET {
+        for object.map_entries mark_value(vm, it, is_minor);
+    } else if object.kind == .MAP_ITERATOR || object.kind == .SET_ITERATOR || object.kind == .ARRAY_ITERATOR {
+        if object.iterated_object mark_object(vm, object.iterated_object, is_minor);
+    } else if object.kind == .PROMISE {
+        mark_value(vm, object.promise_result, is_minor);
+        for object.promise_then_callbacks mark_value(vm, it, is_minor);
+    } else if object.kind == .GENERATOR || object.kind == .ASYNC_EXECUTION {
+        for object.generator_registers mark_value(vm, it, is_minor);
+        for object.generator_arguments mark_value(vm, it, is_minor);
+        mark_value(vm, object.generator_this, is_minor);
+        mark_value(vm, object.async_promise, is_minor);
     } else {
-        arr.count = 0;
+        mark_value(vm, object.primitive_value, is_minor);
     }
 }
 
-Gc_Object_Kind :: enum u8 {
-    PLAIN;
-    ARRAY;
-    PROMISE;
-    BOOLEAN_WRAPPER;
-    GENERATOR;
-    ASYNC_EXECUTION;
-    GLOBAL_PROXY;
-    PROXY;
-    MAP;
-    SET;
-    DATE;
-    NUMBER_WRAPPER;
-    STRING_WRAPPER;
-    UINT8_ARRAY;
-    INT8_ARRAY;
-    UINT16_ARRAY;
-    INT16_ARRAY;
-    UINT32_ARRAY;
-    INT32_ARRAY;
-    FLOAT32_ARRAY;
-    FLOAT64_ARRAY;
-    UINT8_CLAMPED_ARRAY;
-    BIGINT64_ARRAY;
-    BIGUINT64_ARRAY;
-    ARRAY_BUFFER;
-    SHARED_ARRAY_BUFFER;
-    REGEXP;
-    SYMBOL;
-    DATA_VIEW;
-    BIGINT_WRAPPER;
-    ERROR;
-    FINALIZATION_REGISTRY;
-    WEAK_REF;
-    WEAK_MAP;
-    WEAK_SET;
-    MAP_ITERATOR;
-    SET_ITERATOR;
-    ARRAY_ITERATOR;
+mark_environment :: (vm: *Vm, environment: *Environment) {
+    if !environment       return;
+    if environment.marked return;
+
+    environment.marked = true;
+
+    for environment.values mark_value(vm, it);
+
+    mark_environment(vm, environment.parent);
 }
 
-Gc_Object :: struct {
-    marked:            bool;
-    is_old:            bool;
-    in_remembered_set: bool;
-    is_detached:       bool;
-    is_not_constructor: bool;
-    is_callable:        bool;
-
-    kind:   Gc_Object_Kind;
-
-    bytecode_function: *Bytecode_Function;
-
-    next: *Gc_Object;
-
-    prototype: *Gc_Object;
-
-    fields:   [..] Value;
-    elements: [..] Value;
-
-    shape: *Shape;
-
-    realm: *Realm;
-
-    mapped_registers_data: *Value;
-    mapped_param_count:    int;
-
-    union {
-        primitive_value: Value;
-
-        map_entries: [..] Value;
-
-        struct {
-            iterated_object: *Gc_Object;
-            iterator_index:  int;
-            iterator_kind:   int;
-        };
-
-        struct {
-            promise_status:         Promise_Status;
-            promise_result:         Value;
-            promise_then_callbacks: [..] Value;
-        };
-
-        struct {
-            async_promise:       Value;
-            generator_pc:        int;
-            generator_registers: [..] Value;
-            generator_arguments: [..] Value;
-            generator_this:      Value;
-            generator_func:      *Bytecode_Function;
-            generator_closed:    bool;
-            generator_executing: bool;
-        };
-
-        regexp: Uniform.Regexp;
-    };
-
-    viewed_array_buffer: *Gc_Object;
-    viewed_byte_offset:  int;
-    viewed_fixed_length: int = -1;
-    array_length:        u32;
+mark_value :: (vm: *Vm, value: Value, $is_minor: bool = false) {
+    if value.type == {
+        case .OBJECT; #through;
+        case .ARRAY; #through;
+        case .NATIVE_FUNCTION;
+            mark_object(vm, value.object, is_minor);
+        case .FUNCTION;
+            mark_object(vm, value.object, is_minor);
+            mark_environment(vm, value.function.environment);
+        case .GENERATOR;
+            mark_object(vm, value.generator_object, is_minor);
+        case .STRING;
+            if value.s.data && value.s.count > 0 {
+                header := (cast(*String_Header) value.s.data) - 1;
+                if header.magic == 0x53545247 && header.count == value.s.count {
+                    header.marked = true;
+                }
+            }
+    }
 }
 
-Gc :: struct {
-    young_objects:      *Gc_Object;
-    young_object_count: int;
-    young_threshold:    int;
+extract_gc_object :: inline (value: Value) -> *Gc_Object {
+    if value.type == .GENERATOR                                                                                   return value.generator_object;
+    if value.type == .OBJECT || value.type == .ARRAY || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION return value.object;
 
-    old_objects:      *Gc_Object;
-    old_object_count: int;
-    old_threshold:    int;
+    return null;
+}
 
-    remembered_set:          [..] *Gc_Object;
+sweep_strings :: (vm: *Vm) {
+    push_allocator(context.default_allocator);
+    current_string := vm.gc.allocated_strings;
+    while current_string {
+        next := current_string.next;
+        if !current_string.marked {
+            if current_string.previous current_string.previous.next = current_string.next;
+            else vm.gc.allocated_strings = current_string.next;
 
-    object_pool:             *Gc_Object;
+            if current_string.next current_string.next.previous = current_string.previous;
 
-    environments:      *Environment;
-    environment_count: int;
+            free(current_string);
+            vm.gc.allocated_string_count -= 1;
+        } else {
+            current_string.marked = false;
+        }
+        current_string = next;
+    }
+}
 
-    environment_pool:  *Environment;
-    allocated_strings: *String_Header;
-    allocated_string_count: int;
-    string_threshold:       int;
+sweep_environments :: (vm: *Vm, is_major := false) {
+    push_allocator(context.default_allocator);
+    previous_environment: *Environment;
+
+    current_environment := vm.gc.environments;
+    while current_environment {
+        if !current_environment.marked {
+            unreachable := current_environment;
+            current_environment = current_environment.next;
+
+            if previous_environment previous_environment.next = current_environment;
+            else                    vm.gc.environments       = current_environment;
+
+            if current_environment current_environment.previous = previous_environment;
+
+            gc_array_reset(*unreachable.values);
+
+            unreachable.next       = vm.gc.environment_pool;
+            vm.gc.environment_pool = unreachable;
+
+            vm.gc.environment_count -= 1;
+        } else {
+            current_environment.marked   = false;
+            current_environment.previous = previous_environment;
+            if is_major current_environment.is_captured = true;
+
+            previous_environment = current_environment;
+            current_environment  = current_environment.next;
+        }
+    }
+
+    for vm.call_stack it.marked = false;
+}
+
+sweep_shapes :: (vm: *Vm) {
+    to_remove: [..] string;
+
+    for current_shape: vm.shapes {
+        if current_shape.marked {
+            for target_shape, name: current_shape.transitions {
+                if !target_shape.marked array_add(*to_remove, name);
+            }
+            for name: to_remove table_remove(*current_shape.transitions, name);
+            to_remove.count = 0;
+        }
+    }
+
+    array_free(to_remove);
+
+    surviving_shapes: [..] *Shape;
+
+    for vm.shapes {
+        if !it.marked {
+            array_free(it.property_names);
+            array_free(it.fast_offsets);
+            deinit(*it.property_offsets);
+            deinit(*it.transitions);
+            free(it);
+        } else {
+            it.marked = false;
+            array_add(*surviving_shapes, it);
+        }
+    }
+
+    array_free(vm.shapes);
+
+    vm.shapes = surviving_shapes;
+}
+
+gc_array_reset :: inline (array: *$Array_Type) {
+    if array.allocated > 64 {
+        array_free(array.*);
+        array.data      = null;
+        array.allocated = 0;
+        array.count     = 0;
+    } else {
+        array.count = 0;
+    }
 }

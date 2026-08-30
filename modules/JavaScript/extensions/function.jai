@@ -554,7 +554,7 @@ function_caller_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                 if caller_frame.callee_value.type == .FUNCTION || (caller_frame.callee_value.type == .OBJECT && caller_frame.callee_value.object != null) {
                     return caller_frame.callee_value;
                 }
-                return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.env } };
+                return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.environment } };
             }
         }
         return .{ type = .NULL };
@@ -576,7 +576,7 @@ function_caller_getter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                         if caller_frame.callee_value.type == .FUNCTION || (caller_frame.callee_value.type == .OBJECT && caller_frame.callee_value.object != null) {
                             return caller_frame.callee_value;
                         }
-                        return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.env } };
+                        return Value.{ type = .FUNCTION, function = .{ function = caller_frame.function, environment = caller_frame.environment } };
                     }
                 }
                 return .{ type = .NULL };

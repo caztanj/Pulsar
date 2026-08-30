@@ -2,7 +2,7 @@
 
 run :: (code: string, optimize := true, permissions: Permission = 0, silence_console_output := false) -> *Vm {
     tokens: [] Token;
-    ast:    *Ast_Program;
+    ast_program: *Ast_Program;
     has_error: bool;
     error_message: string;
 
@@ -16,18 +16,18 @@ run :: (code: string, optimize := true, permissions: Permission = 0, silence_con
             throw_exception(vm, Value.{ type = .STRING, s = allocate_string(vm, error_message) });
             return vm;
         }
-        ast = build_ast(code, tokens);
-        if ast.has_error {
+        ast_program = build_ast(code, tokens);
+        if ast_program.has_error {
             push_allocator(original_allocator);
             vm := New(Vm);
-            throw_exception(vm, Value.{ type = .STRING, s = allocate_string(vm, ast.error_message) });
+            throw_exception(vm, Value.{ type = .STRING, s = allocate_string(vm, ast_program.error_message) });
             return vm;
         }
 
-        if optimize optimize_ast(ast);
+        if optimize optimize_ast(ast_program);
     }
 
-    bytecode := generate_bytecode(ast);
+    bytecode := generate_bytecode(ast_program);
     if bytecode.has_error {
         vm := New(Vm);
         vm.program = bytecode;

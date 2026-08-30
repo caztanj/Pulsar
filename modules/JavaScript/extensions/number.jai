@@ -172,9 +172,9 @@ number_is_safe_integer :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
 javascript_parse_float :: (input_string: string) -> float64 {
     index := 0;
     while index < input_string.count {
-        cp, len := decode_utf8_char(input_string, index);
-        if is_ecma_whitespace_or_line_terminator(cp) {
-            index += len;
+        code_point, length := decode_utf8_character(input_string, index);
+        if is_ecma_whitespace_or_line_terminator(code_point) {
+            index += length;
         } else {
             break;
         }
@@ -227,9 +227,9 @@ number_parse_float :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
 javascript_parse_int :: (input_string: string, radix: int) -> float64 {
     index := 0;
     while index < input_string.count {
-        cp, len := decode_utf8_char(input_string, index);
-        if is_ecma_whitespace_or_line_terminator(cp) {
-            index += len;
+        code_point, length := decode_utf8_character(input_string, index);
+        if is_ecma_whitespace_or_line_terminator(code_point) {
+            index += length;
         } else {
             break;
         }

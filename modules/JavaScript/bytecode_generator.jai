@@ -1,13 +1,193 @@
-get_property_index :: (generator: *Bytecode_Generator, name: string) -> int {
-    return get_property_index_standalone(generator.program, name);
-}
+generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *Bytecode_Program {
+    generator: Bytecode_Generator;
+    generator.function_scope = New(Lexical_Scope,, temp);
+    generator.function_scope.variables.allocator = temp;
+    generator.function_scope.indices.allocator = temp;
+    generator.function_scope.is_const.allocator = temp;
+    generator.current_scope = generator.function_scope;
+    generator.locals.allocator = temp;
+    generator.loop_stack.allocator = temp;
 
-emit_instruction :: (generator: *Bytecode_Generator, instruction: Instruction) {
-    assert(generator.current_function != null);
+    if program {
+        generator.program = program;
+    } else {
+        generator.program = New(Bytecode_Program);
 
-    modified_instruction := instruction;
-    modified_instruction.line = generator.current_line;
-    array_add(*generator.current_function.instructions, modified_instruction);
+        add_global(*generator, "globalThis", is_declared = true);
+        add_global(*generator, "Object", is_declared = true);
+        add_global(*generator, "Function", is_declared = true);
+        add_global(*generator, "Array", is_declared = false);
+        add_global(*generator, "Number", is_declared = true);
+        add_global(*generator, "String", is_declared = true);
+        add_global(*generator, "Boolean", is_declared = true);
+        add_global(*generator, "Symbol", is_declared = true);
+        add_global(*generator, "BigInt", is_declared = false);
+        add_global(*generator, "Math", is_declared = true);
+        add_global(*generator, "JSON", is_declared = true);
+        add_global(*generator, "Promise", is_declared = true);
+        add_global(*generator, "RegExp", is_declared = true);
+        add_global(*generator, "Date", is_declared = true);
+        add_global(*generator, "Map", is_declared = true);
+        add_global(*generator, "Set", is_declared = true);
+        add_global(*generator, "WeakMap", is_declared = true);
+        add_global(*generator, "WeakSet", is_declared = true);
+        add_global(*generator, "ArrayBuffer", is_declared = false);
+        add_global(*generator, "SharedArrayBuffer", is_declared = true);
+        add_global(*generator, "DataView", is_declared = true);
+        add_global(*generator, "Float32Array", is_declared = true);
+        add_global(*generator, "Float64Array", is_declared = true);
+        add_global(*generator, "Int8Array", is_declared = true);
+        add_global(*generator, "Int16Array", is_declared = true);
+        add_global(*generator, "Int32Array", is_declared = true);
+        add_global(*generator, "Uint8Array", is_declared = true);
+        add_global(*generator, "Uint16Array", is_declared = true);
+        add_global(*generator, "Uint32Array", is_declared = true);
+        add_global(*generator, "Uint8ClampedArray", is_declared = true);
+        add_global(*generator, "BigInt64Array", is_declared = true);
+        add_global(*generator, "BigUint64Array", is_declared = true);
+        add_global(*generator, "Error", is_declared = true);
+        add_global(*generator, "TypeError", is_declared = true);
+        add_global(*generator, "ReferenceError", is_declared = true);
+        add_global(*generator, "SyntaxError", is_declared = true);
+        add_global(*generator, "RangeError", is_declared = true);
+        add_global(*generator, "URIError", is_declared = true);
+        add_global(*generator, "EvalError", is_declared = true);
+        add_global(*generator, "AggregateError", is_declared = false);
+        add_global(*generator, "eval", is_declared = true);
+        add_global(*generator, "parseInt", is_declared = true);
+        add_global(*generator, "parseFloat", is_declared = true);
+        add_global(*generator, "isNaN", is_declared = true);
+        add_global(*generator, "isFinite", is_declared = true);
+        add_global(*generator, "encodeURI", is_declared = true);
+        add_global(*generator, "encodeURIComponent", is_declared = true);
+        add_global(*generator, "decodeURI", is_declared = true);
+        add_global(*generator, "decodeURIComponent", is_declared = true);
+        add_global(*generator, "console", is_declared = true);
+        add_global(*generator, "Realm", is_declared = true);
+        add_global(*generator, "print", is_declared = true);
+        add_global(*generator, "true", is_declared = true);
+        add_global(*generator, "false", is_declared = true);
+        add_global(*generator, "undefined", is_declared = true);
+        add_global(*generator, "null", is_declared = true);
+        add_global(*generator, "Infinity", is_declared = true);
+        add_global(*generator, "NaN", is_declared = true);
+        add_global(*generator, "HttpServer", is_declared = true);
+        add_global(*generator, "fetch", is_declared = true);
+        add_global(*generator, "Reflect", is_declared = true);
+        add_global(*generator, "Proxy", is_declared = true);
+        add_global(*generator, "DisposableStack", is_declared = true);
+        add_global(*generator, "AsyncDisposableStack", is_declared = false);
+        add_global(*generator, "Atomics", is_declared = false);
+        add_global(*generator, "FinalizationRegistry", is_declared = false);
+        add_global(*generator, "WeakRef", is_declared = false);
+    }
+
+    main_function: *Bytecode_Function;
+    if program {
+        for program.functions {
+            if it.name == "main" {
+                main_function = it;
+                break;
+            }
+        }
+    }
+
+    if !main_function {
+        main_function = New(Bytecode_Function);
+
+        main_function.name = copy_string("main");
+        main_function.flags |= .TOP_LEVEL;
+
+        array_add(*generator.program.functions, main_function);
+    }
+
+    generator.current_function = main_function;
+
+    if has_strict_directive(ast.statements) {
+        generator.is_strict = true;
+        main_function.flags |= .IS_STRICT;
+    }
+
+    for ast.statements collect_globals(*generator, it, is_top_level = true);
+    for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
+    for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
+
+    main_function.locals_count = max(main_function.locals_count, generator.next_register);
+
+    while generator.program.deferred_functions.count > 0 {
+        deferred_function := pop(*generator.program.deferred_functions);
+        if deferred_function.node.kind == .FUNCTION_EXPRESSION {
+            function_expression := cast(*Ast_Function_Expression) deferred_function.node;
+            for parameter, parameter_index: function_expression.parameters {
+                if !parameter continue;
+                if parameter.kind == .ASSIGNMENT_EXPRESSION || parameter.kind == .ARRAY_LITERAL || parameter.kind == .OBJECT_LITERAL {
+                    emit_store(deferred_function.generator, parameter, cast(u16) parameter_index);
+                } else if parameter.kind == .SPREAD_ELEMENT {
+                    spread := cast(*Ast_Spread_Element) parameter;
+                    if spread.argument && spread.argument.kind != .IDENTIFIER {
+                        emit_store(deferred_function.generator, spread.argument, cast(u16) parameter_index);
+                    }
+                }
+            }
+            for function_expression.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            for function_expression.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            deferred_function.bytecode_function.locals_count = max(deferred_function.bytecode_function.locals_count, deferred_function.generator.next_register);
+            for deferred_function.generator.locals array_add(*deferred_function.bytecode_function.locals, it);
+        } else if deferred_function.node.kind == .ARROW_FUNCTION_EXPRESSION {
+            arrow_expression := cast(*Ast_Arrow_Function_Expression) deferred_function.node;
+            for parameter, parameter_index: arrow_expression.parameters {
+                if !parameter continue;
+                if parameter.kind == .ASSIGNMENT_EXPRESSION || parameter.kind == .ARRAY_LITERAL || parameter.kind == .OBJECT_LITERAL {
+                    emit_store(deferred_function.generator, parameter, cast(u16) parameter_index);
+                } else if parameter.kind == .SPREAD_ELEMENT {
+                    spread := cast(*Ast_Spread_Element) parameter;
+                    if spread.argument && spread.argument.kind != .IDENTIFIER {
+                        emit_store(deferred_function.generator, spread.argument, cast(u16) parameter_index);
+                    }
+                }
+            }
+            if arrow_expression.body.kind == .BLOCK_STATEMENT {
+                block_statement := cast(*Ast_Block_Statement) arrow_expression.body;
+                for block_statement.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+                for block_statement.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            } else {
+                register := emit_expression(deferred_function.generator, arrow_expression.body, true);
+                instruction := Instruction.{ op_code = .RETURN, arg1 = register };
+                emit_instruction(deferred_function.generator, instruction);
+            }
+            deferred_function.bytecode_function.locals_count = max(deferred_function.bytecode_function.locals_count, deferred_function.generator.next_register);
+            for deferred_function.generator.locals array_add(*deferred_function.bytecode_function.locals, it);
+        } else if deferred_function.node.kind == .FUNCTION_DECLARATION {
+            function_declaration := cast(*Ast_Function_Declaration) deferred_function.node;
+            for parameter, parameter_index: function_declaration.parameters {
+                if !parameter continue;
+                if parameter.kind == .ASSIGNMENT_EXPRESSION || parameter.kind == .ARRAY_LITERAL || parameter.kind == .OBJECT_LITERAL {
+                    emit_store(deferred_function.generator, parameter, cast(u16) parameter_index);
+                } else if parameter.kind == .SPREAD_ELEMENT {
+                    spread := cast(*Ast_Spread_Element) parameter;
+                    if spread.argument && spread.argument.kind != .IDENTIFIER {
+                        emit_store(deferred_function.generator, spread.argument, cast(u16) parameter_index);
+                    }
+                }
+            }
+            for function_declaration.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            deferred_function.bytecode_function.locals_count = max(deferred_function.bytecode_function.locals_count, deferred_function.generator.next_register);
+            for deferred_function.generator.locals array_add(*deferred_function.bytecode_function.locals, it);
+        }
+
+        if deferred_function.generator.has_error {
+            generator.has_error = true;
+            generator.error_message = deferred_function.generator.error_message;
+        }
+    }
+
+    if generator.has_error {
+        generator.program.has_error = true;
+        generator.program.error_message = generator.error_message;
+    }
+
+    return generator.program;
 }
 
 deinit :: (program: *Bytecode_Program) {
@@ -45,16 +225,16 @@ print :: (program: *Bytecode_Program) {
     for program.property_names print("  [%] %\n", it_index, it);
 
     print("Functions (%):\n", program.functions.count);
-    for func: program.functions {
-        print("  Function [%] '%' (arguments: %, locals: %):\n", it_index, func.name, func.arguments_count, func.locals_count);
+    for function: program.functions {
+        print("  Function [%] '%' (arguments: %, locals: %):\n", it_index, function.name, function.arguments_count, function.locals_count);
 
-        if func.locals.count > 0 {
+        if function.locals.count > 0 {
             print("    Locals:\n");
-            for func.locals print("      [%] %\n", it_index, it);
+            for function.locals print("      [%] %\n", it_index, it);
         }
 
-        for instruction, i: func.instructions {
-            print("    [%]", i);
+        for instruction, index: function.instructions {
+            print("    [%]", index);
 
             if #complete instruction.op_code == {
                 case .LOAD_CONST;         print(" LOAD_CONST         dest: R%, imm: % (value: %)", instruction.dest, instruction.imm, program.constants[instruction.imm]);
@@ -159,6 +339,389 @@ print :: (program: *Bytecode_Program) {
     }
 }
 
+operator == :: (a: Value, b: Value) -> bool {
+    if a.type != b.type return false;
+
+    if #complete a.type == {
+        case .UNDEFINED;       return true;
+        case .NULL;            return true;
+        case .NUMBER;          return a.number               == b.number;
+        case .OBJECT;          return a.object               == b.object;
+        case .ARRAY;           return a.object               == b.object;
+        case .FUNCTION;        return a.function.function    == b.function.function;
+        case .BOOLEAN;         return a.boolean              == b.boolean;
+        case .NATIVE_FUNCTION; return a.native_function      == b.native_function;
+        case .STRING;          return a.s                    == b.s;
+        case .GENERATOR;       return a.generator_object     == b.generator_object;
+        case .SYMBOL;          return a.symbol_object        == b.symbol_object;
+        case .BIGINT;          return a.bigint_val           == b.bigint_val;
+        case .EMPTY;           return true;
+    }
+}
+
+Op_Code :: enum u8 {
+    LOAD_CONST;
+    LOAD_GLOBAL;
+    LOAD_GLOBAL_SAFE;
+    STORE_GLOBAL;
+    LOAD_LOCAL;
+    STORE_LOCAL;
+    ADD;
+    SUB;
+    MUL;
+    DIV;
+    MOD;
+    CALL;
+    NEW_CALL;
+    RETURN;
+    NEW_OBJECT;
+    SET_FIELD;
+    GET_FIELD;
+    NEW_ARRAY;
+    ARRAY_GET;
+    ARRAY_SET;
+    LOAD_FUNC;
+    EQUAL;
+    NOT_EQUAL;
+    LESS_THAN;
+    GREATER_THAN;
+    LESS_THAN_EQUAL;
+    GREATER_THAN_EQUAL;
+    STRICT_EQUAL;
+    STRICT_NOT_EQUAL;
+    INSTANCEOF;
+    IN;
+    BITWISE_AND;
+    BITWISE_OR;
+    BITWISE_XOR;
+    LEFT_SHIFT;
+    RIGHT_SHIFT;
+    UNSIGNED_RIGHT_SHIFT;
+    JUMP;
+    JUMP_IF_FALSE;
+    JUMP_IF_TRUE;
+    MOVE;
+    LOGICAL_NOT;
+    TYPEOF;
+    THROW;
+    YIELD;
+    AWAIT;
+    IMPORT;
+    DYNAMIC_IMPORT;
+    EXPORT;
+    LOAD_UPVALUE;
+    STORE_UPVALUE;
+    LOAD_THIS;
+    TRY_CONTEXT;
+    POP_TRY_CONTEXT;
+    ITERATOR_NEXT;
+    ITERATOR_CLOSE;
+    GET_KEYS;
+    COMPUTED_SET;
+    EXPONENTIATION;
+    JUMP_IF_NOT_NULLISH;
+    UNARY_MINUS;
+    ARRAY_APPEND;
+    OBJECT_SPREAD;
+    ARRAY_PUSH;
+    CALL_APPLY;
+    NEW_CALL_APPLY;
+    ARRAY_SLICE;
+    SET_PROTOTYPE;
+    GET_PROTOTYPE;
+    SUPER_CALL;
+    ADD_CONST;
+    SUB_CONST;
+    ADD_REG_REG;
+    ADD_LOCAL_LOCAL;
+    SUB_LOCAL_LOCAL;
+    JUMP_IF_LESS_THAN;
+    INC_LOCAL;
+    DEC_LOCAL;
+    JUMP_IF_LOCAL_LESS_THAN_CONST;
+    DELETE_PROPERTY;
+    DELETE_GLOBAL;
+    UNARY_PLUS;
+    TO_STRING;
+    COMPUTED_SET_GETTER;
+    COMPUTED_SET_SETTER;
+    COMPUTED_SET_METHOD;
+    COMPUTED_SET_METHOD_GETTER;
+    COMPUTED_SET_METHOD_SETTER;
+    NEW_ITERATION_ENV;
+    POP_ENV;
+    REQUIRE_OBJECT_COERCIBLE;
+}
+
+Instruction :: struct {
+    op_code: Op_Code;
+
+    dest:    u16;
+
+    arg1:    u16;
+    arg2:    u16;
+
+    imm:     s32;
+
+    line:    u32;
+
+    inline_cache: Inline_Cache;
+}
+
+Inline_Cache :: struct {
+    shapes:        [PIC_SIZE] *Shape;
+    target_shapes: [PIC_SIZE] *Shape;
+
+    offsets: [PIC_SIZE] s32;
+
+    count: s8;
+}
+
+Bytecode_Function_Flags :: enum_flags u8 {
+    GENERATOR;
+    ASYNC;
+    TOP_LEVEL;
+    ARROW;
+    REST_PARAMETER;
+    USES_ARGUMENTS;
+    IS_STRICT;
+    NON_SIMPLE_PARAMS;
+}
+
+Bytecode_Function :: struct {
+    name: string;
+
+    locals_count:    int;
+    arguments_count: int;
+    arguments_register: u16;
+
+    instructions: [..] Instruction;
+    flags: Bytecode_Function_Flags;
+
+    locals: [..] string;
+}
+
+Deferred_Function :: struct {
+    bytecode_function: *Bytecode_Function;
+    node: *Ast_Node;
+    generator: *Bytecode_Generator;
+}
+
+Bytecode_Program :: struct {
+    functions:        [..] *Bytecode_Function;
+    constants:        [..] Value;
+    globals:          [..] string;
+    declared_globals: [..] bool;
+
+    property_names:      [..] string;
+    property_names_hash: Table(string, int);
+
+    has_error:     bool;
+    error_message: string;
+
+    deferred_functions: [..] Deferred_Function;
+}
+
+
+Lexical_Scope :: struct {
+    parent: *Lexical_Scope;
+    variables: [..] string;
+    indices:   [..] int;
+    is_const:  [..] bool;
+}
+
+Bytecode_Generator :: struct {
+
+    program:          *Bytecode_Program;
+    current_function: *Bytecode_Function;
+    parent:           *Bytecode_Generator;
+
+
+    current_line:     u32;
+
+    current_scope:    *Lexical_Scope;
+    function_scope:   *Lexical_Scope;
+    captured_scope:   *Lexical_Scope;
+
+    next_register: u16;
+
+    locals:     [..] string;
+    loop_stack: [..] Loop_Context;
+
+    has_error:     bool;
+    error_message: string;
+
+    try_depth:     int;
+    pending_label: string;
+    is_strict:     bool;
+}
+
+Value_Type :: enum u8 {
+    UNDEFINED;
+    NULL;
+    NUMBER;
+    OBJECT;
+    ARRAY;
+    FUNCTION;
+    BOOLEAN;
+    NATIVE_FUNCTION;
+    STRING;
+    GENERATOR;
+    SYMBOL;
+    BIGINT;
+    EMPTY;
+}
+
+Function :: struct {
+    function:    *Bytecode_Function;
+    environment: *Environment;
+}
+
+Native_Function :: #type (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value;
+
+Value :: struct {
+    object: *Gc_Object;
+
+    union type: Value_Type {
+        .NUMBER          ,, number:           float64;
+        .BOOLEAN         ,, boolean:          bool;
+        .STRING          ,, s:                string;
+        .FUNCTION        ,, function:         Function;
+        .GENERATOR       ,, generator_object: *Gc_Object;
+        .NATIVE_FUNCTION ,, native_function:  Native_Function;
+        .SYMBOL          ,, symbol_object:    *Gc_Object;
+        .BIGINT          ,, bigint_val:       s64;
+    }
+}
+
+Loop_Context :: struct {
+    continue_target: int = -1;
+
+    continue_jumps:  [..] int;
+    break_jumps:     [..] int;
+
+    is_switch:       bool;
+    try_depth:       int;
+    label:           string;
+}
+
+Variable_Location_Type :: enum { LOCAL; UPVALUE; GLOBAL; NOT_FOUND; }
+
+Variable_Location :: struct {
+    type: Variable_Location_Type;
+    index: int;
+    level: int;
+    is_const: bool;
+}
+
+PIC_SIZE :: 4;
+
+#scope_module
+
+generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name: string, is_strict := false) -> *Bytecode_Function {
+    generator: Bytecode_Generator;
+    generator.function_scope = New(Lexical_Scope,, temp);
+    generator.function_scope.variables.allocator = temp;
+    generator.function_scope.indices.allocator = temp;
+    generator.function_scope.is_const.allocator = temp;
+    generator.current_scope = generator.function_scope;
+    generator.program          = program;
+    generator.locals.allocator = temp;
+    generator.loop_stack.allocator = temp;
+
+    module_function := New(Bytecode_Function);
+
+    module_function.name = copy_string(name);
+    module_function.flags |= .TOP_LEVEL;
+
+    array_add(*generator.program.functions, module_function);
+
+    generator.current_function = module_function;
+
+    if is_strict || has_strict_directive(ast.statements) {
+        generator.is_strict = true;
+        module_function.flags |= .IS_STRICT;
+    }
+
+    for ast.statements collect_globals(*generator, it);
+    for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
+    for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
+
+    module_function.locals_count = max(module_function.locals_count, generator.next_register);
+
+    while generator.program.deferred_functions.count > 0 {
+        deferred_function := pop(*generator.program.deferred_functions);
+        if deferred_function.node.kind == .FUNCTION_EXPRESSION {
+            function_expression := cast(*Ast_Function_Expression) deferred_function.node;
+            for function_expression.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            for function_expression.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            deferred_function.bytecode_function.locals_count = max(deferred_function.bytecode_function.locals_count, deferred_function.generator.next_register);
+            for deferred_function.generator.locals array_add(*deferred_function.bytecode_function.locals, it);
+        } else if deferred_function.node.kind == .ARROW_FUNCTION_EXPRESSION {
+            arrow_expression := cast(*Ast_Arrow_Function_Expression) deferred_function.node;
+            if arrow_expression.body.kind == .BLOCK_STATEMENT {
+                block_statement := cast(*Ast_Block_Statement) arrow_expression.body;
+                for block_statement.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+                for block_statement.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            } else {
+                register := emit_expression(deferred_function.generator, arrow_expression.body, true);
+                instruction := Instruction.{ op_code = .RETURN, arg1 = register };
+                emit_instruction(deferred_function.generator, instruction);
+            }
+            deferred_function.bytecode_function.locals_count = max(deferred_function.bytecode_function.locals_count, deferred_function.generator.next_register);
+            for deferred_function.generator.locals array_add(*deferred_function.bytecode_function.locals, it);
+        } else if deferred_function.node.kind == .FUNCTION_DECLARATION {
+            function_declaration := cast(*Ast_Function_Declaration) deferred_function.node;
+            for function_declaration.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(deferred_function.generator, it);
+            deferred_function.bytecode_function.locals_count = max(deferred_function.bytecode_function.locals_count, deferred_function.generator.next_register);
+            for deferred_function.generator.locals array_add(*deferred_function.bytecode_function.locals, it);
+        }
+
+        if deferred_function.generator.has_error {
+            generator.has_error = true;
+            generator.error_message = deferred_function.generator.error_message;
+        }
+    }
+
+    if generator.has_error {
+        generator.program.has_error = true;
+        generator.program.error_message = generator.error_message;
+        array_ordered_remove_by_value(*generator.program.functions, module_function);
+        return null;
+    }
+
+    return module_function;
+}
+
+add_global :: (generator: *Bytecode_Generator, name: string, is_declared := false) -> int {
+    for global: generator.program.globals if global == name {
+        if is_declared && it_index < generator.program.declared_globals.count {
+            generator.program.declared_globals[it_index] = true;
+        }
+        return it_index;
+    }
+
+    index := generator.program.globals.count;
+    array_add(*generator.program.globals, copy_string(name,, context.default_allocator));
+    array_add(*generator.program.declared_globals, is_declared);
+    return index;
+}
+
+#scope_file
+
+get_property_index :: (generator: *Bytecode_Generator, name: string) -> int {
+    return get_property_index_standalone(generator.program, name);
+}
+
+emit_instruction :: (generator: *Bytecode_Generator, instruction: Instruction) {
+    assert(generator.current_function != null);
+
+    modified_instruction := instruction;
+    modified_instruction.line = generator.current_line;
+    array_add(*generator.current_function.instructions, modified_instruction);
+}
+
 collect_identifiers :: (node: *Ast_Node, identifiers: *[..] string) {
     if !node return;
 
@@ -183,20 +746,6 @@ collect_identifiers :: (node: *Ast_Node, identifiers: *[..] string) {
             spread := cast(*Ast_Spread_Element) node;
             collect_identifiers(spread.argument, identifiers);
     }
-}
-
-add_global :: (generator: *Bytecode_Generator, name: string, is_declared := false) -> int {
-    for global: generator.program.globals if global == name {
-        if is_declared && it_index < generator.program.declared_globals.count {
-            generator.program.declared_globals[it_index] = true;
-        }
-        return it_index;
-    }
-
-    index := generator.program.globals.count;
-    array_add(*generator.program.globals, copy_string(name,, context.default_allocator));
-    array_add(*generator.program.declared_globals, is_declared);
-    return index;
 }
 
 collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_level: bool = false) {
@@ -260,13 +809,13 @@ collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_leve
         case .BINARY_EXPRESSION;
             binary_expression := cast(*Ast_Binary_Expression) node;
 
-            curr := binary_expression;
-            while curr.left.kind == .BINARY_EXPRESSION {
-                collect_globals(generator, curr.right);
-                curr = cast(*Ast_Binary_Expression) curr.left;
+            current_binary := binary_expression;
+            while current_binary.left.kind == .BINARY_EXPRESSION {
+                collect_globals(generator, current_binary.right);
+                current_binary = cast(*Ast_Binary_Expression) current_binary.left;
             }
-            collect_globals(generator, curr.right);
-            collect_globals(generator, curr.left);
+            collect_globals(generator, current_binary.right);
+            collect_globals(generator, current_binary.left);
 
         case .CALL_EXPRESSION;
             call_expression := cast(*Ast_Call_Expression) node;
@@ -406,274 +955,6 @@ has_strict_directive :: (statements: [] *Ast_Node) -> bool {
         }
     }
     return false;
-}
-
-generate_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program = null) -> *Bytecode_Program {
-    generator: Bytecode_Generator;
-    generator.function_scope = New(Lexical_Scope,, temp);
-    generator.function_scope.variables.allocator = temp;
-    generator.function_scope.indices.allocator = temp;
-    generator.function_scope.is_const.allocator = temp;
-    generator.current_scope = generator.function_scope;
-    generator.locals.allocator = temp;
-    generator.loop_stack.allocator = temp;
-
-    if program {
-        generator.program = program;
-    } else {
-        generator.program = New(Bytecode_Program);
-
-        add_global(*generator, "globalThis", is_declared = true);
-        add_global(*generator, "Object", is_declared = true);
-        add_global(*generator, "Function", is_declared = true);
-        add_global(*generator, "Array", is_declared = false);
-        add_global(*generator, "Number", is_declared = true);
-        add_global(*generator, "String", is_declared = true);
-        add_global(*generator, "Boolean", is_declared = true);
-        add_global(*generator, "Symbol", is_declared = true);
-        add_global(*generator, "BigInt", is_declared = false);
-        add_global(*generator, "Math", is_declared = true);
-        add_global(*generator, "JSON", is_declared = true);
-        add_global(*generator, "Promise", is_declared = true);
-        add_global(*generator, "RegExp", is_declared = true);
-        add_global(*generator, "Date", is_declared = true);
-        add_global(*generator, "Map", is_declared = true);
-        add_global(*generator, "Set", is_declared = true);
-        add_global(*generator, "WeakMap", is_declared = true);
-        add_global(*generator, "WeakSet", is_declared = true);
-        add_global(*generator, "ArrayBuffer", is_declared = false);
-        add_global(*generator, "SharedArrayBuffer", is_declared = true);
-        add_global(*generator, "DataView", is_declared = true);
-        add_global(*generator, "Float32Array", is_declared = true);
-        add_global(*generator, "Float64Array", is_declared = true);
-        add_global(*generator, "Int8Array", is_declared = true);
-        add_global(*generator, "Int16Array", is_declared = true);
-        add_global(*generator, "Int32Array", is_declared = true);
-        add_global(*generator, "Uint8Array", is_declared = true);
-        add_global(*generator, "Uint16Array", is_declared = true);
-        add_global(*generator, "Uint32Array", is_declared = true);
-        add_global(*generator, "Uint8ClampedArray", is_declared = true);
-        add_global(*generator, "BigInt64Array", is_declared = true);
-        add_global(*generator, "BigUint64Array", is_declared = true);
-        add_global(*generator, "Error", is_declared = true);
-        add_global(*generator, "TypeError", is_declared = true);
-        add_global(*generator, "ReferenceError", is_declared = true);
-        add_global(*generator, "SyntaxError", is_declared = true);
-        add_global(*generator, "RangeError", is_declared = true);
-        add_global(*generator, "URIError", is_declared = true);
-        add_global(*generator, "EvalError", is_declared = true);
-        add_global(*generator, "AggregateError", is_declared = false);
-        add_global(*generator, "eval", is_declared = true);
-        add_global(*generator, "parseInt", is_declared = true);
-        add_global(*generator, "parseFloat", is_declared = true);
-        add_global(*generator, "isNaN", is_declared = true);
-        add_global(*generator, "isFinite", is_declared = true);
-        add_global(*generator, "encodeURI", is_declared = true);
-        add_global(*generator, "encodeURIComponent", is_declared = true);
-        add_global(*generator, "decodeURI", is_declared = true);
-        add_global(*generator, "decodeURIComponent", is_declared = true);
-        add_global(*generator, "console", is_declared = true);
-        add_global(*generator, "Realm", is_declared = true);
-        add_global(*generator, "print", is_declared = true);
-        add_global(*generator, "true", is_declared = true);
-        add_global(*generator, "false", is_declared = true);
-        add_global(*generator, "undefined", is_declared = true);
-        add_global(*generator, "null", is_declared = true);
-        add_global(*generator, "Infinity", is_declared = true);
-        add_global(*generator, "NaN", is_declared = true);
-        add_global(*generator, "HttpServer", is_declared = true);
-        add_global(*generator, "fetch", is_declared = true);
-        add_global(*generator, "Reflect", is_declared = true);
-        add_global(*generator, "Proxy", is_declared = true);
-        add_global(*generator, "DisposableStack", is_declared = true);
-        add_global(*generator, "AsyncDisposableStack", is_declared = false);
-        add_global(*generator, "Atomics", is_declared = false);
-        add_global(*generator, "FinalizationRegistry", is_declared = false);
-        add_global(*generator, "WeakRef", is_declared = false);
-    }
-
-    main_function: *Bytecode_Function;
-    if program {
-        for program.functions {
-            if it.name == "main" {
-                main_function = it;
-                break;
-            }
-        }
-    }
-
-    if !main_function {
-        main_function = New(Bytecode_Function);
-
-        main_function.name = copy_string("main");
-        main_function.flags |= .TOP_LEVEL;
-
-        array_add(*generator.program.functions, main_function);
-    }
-
-    generator.current_function = main_function;
-
-    if has_strict_directive(ast.statements) {
-        generator.is_strict = true;
-        main_function.flags |= .IS_STRICT;
-    }
-
-    for ast.statements collect_globals(*generator, it, is_top_level = true);
-    for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
-    for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
-
-    main_function.locals_count = max(main_function.locals_count, generator.next_register);
-
-    while generator.program.deferred_functions.count > 0 {
-        def := pop(*generator.program.deferred_functions);
-        if def.node.kind == .FUNCTION_EXPRESSION {
-            function_expression := cast(*Ast_Function_Expression) def.node;
-            for param, i: function_expression.parameters {
-                if !param continue;
-                if param.kind == .ASSIGNMENT_EXPRESSION || param.kind == .ARRAY_LITERAL || param.kind == .OBJECT_LITERAL {
-                    emit_store(def.generator, param, cast(u16) i);
-                } else if param.kind == .SPREAD_ELEMENT {
-                    spread := cast(*Ast_Spread_Element) param;
-                    if spread.argument && spread.argument.kind != .IDENTIFIER {
-                        emit_store(def.generator, spread.argument, cast(u16) i);
-                    }
-                }
-            }
-            for function_expression.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            for function_expression.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
-            for def.generator.locals array_add(*def.bytecode_function.locals, it);
-        } else if def.node.kind == .ARROW_FUNCTION_EXPRESSION {
-            arrow_expression := cast(*Ast_Arrow_Function_Expression) def.node;
-            for param, i: arrow_expression.parameters {
-                if !param continue;
-                if param.kind == .ASSIGNMENT_EXPRESSION || param.kind == .ARRAY_LITERAL || param.kind == .OBJECT_LITERAL {
-                    emit_store(def.generator, param, cast(u16) i);
-                } else if param.kind == .SPREAD_ELEMENT {
-                    spread := cast(*Ast_Spread_Element) param;
-                    if spread.argument && spread.argument.kind != .IDENTIFIER {
-                        emit_store(def.generator, spread.argument, cast(u16) i);
-                    }
-                }
-            }
-            if arrow_expression.body.kind == .BLOCK_STATEMENT {
-                block_statement := cast(*Ast_Block_Statement) arrow_expression.body;
-                for block_statement.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
-                for block_statement.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            } else {
-                register := emit_expression(def.generator, arrow_expression.body, true);
-                instruction := Instruction.{ op_code = .RETURN, arg1 = register };
-                emit_instruction(def.generator, instruction);
-            }
-            def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
-            for def.generator.locals array_add(*def.bytecode_function.locals, it);
-        } else if def.node.kind == .FUNCTION_DECLARATION {
-            function_declaration := cast(*Ast_Function_Declaration) def.node;
-            for param, i: function_declaration.parameters {
-                if !param continue;
-                if param.kind == .ASSIGNMENT_EXPRESSION || param.kind == .ARRAY_LITERAL || param.kind == .OBJECT_LITERAL {
-                    emit_store(def.generator, param, cast(u16) i);
-                } else if param.kind == .SPREAD_ELEMENT {
-                    spread := cast(*Ast_Spread_Element) param;
-                    if spread.argument && spread.argument.kind != .IDENTIFIER {
-                        emit_store(def.generator, spread.argument, cast(u16) i);
-                    }
-                }
-            }
-            for function_declaration.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
-            for def.generator.locals array_add(*def.bytecode_function.locals, it);
-        }
-
-        if def.generator.has_error {
-            generator.has_error = true;
-            generator.error_message = def.generator.error_message;
-        }
-    }
-
-    if generator.has_error {
-        generator.program.has_error = true;
-        generator.program.error_message = generator.error_message;
-    }
-
-    return generator.program;
-}
-
-generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name: string, is_strict := false) -> *Bytecode_Function {
-    generator: Bytecode_Generator;
-    generator.function_scope = New(Lexical_Scope,, temp);
-    generator.function_scope.variables.allocator = temp;
-    generator.function_scope.indices.allocator = temp;
-    generator.function_scope.is_const.allocator = temp;
-    generator.current_scope = generator.function_scope;
-    generator.program          = program;
-    generator.locals.allocator = temp;
-    generator.loop_stack.allocator = temp;
-
-    module_function := New(Bytecode_Function);
-
-    module_function.name = copy_string(name);
-    module_function.flags |= .TOP_LEVEL;
-
-    array_add(*generator.program.functions, module_function);
-
-    generator.current_function = module_function;
-
-    if is_strict || has_strict_directive(ast.statements) {
-        generator.is_strict = true;
-        module_function.flags |= .IS_STRICT;
-    }
-
-    for ast.statements collect_globals(*generator, it);
-    for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
-    for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
-
-    module_function.locals_count = max(module_function.locals_count, generator.next_register);
-
-    while generator.program.deferred_functions.count > 0 {
-        def := pop(*generator.program.deferred_functions);
-        if def.node.kind == .FUNCTION_EXPRESSION {
-            function_expression := cast(*Ast_Function_Expression) def.node;
-            for function_expression.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            for function_expression.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
-            for def.generator.locals array_add(*def.bytecode_function.locals, it);
-        } else if def.node.kind == .ARROW_FUNCTION_EXPRESSION {
-            arrow_expression := cast(*Ast_Arrow_Function_Expression) def.node;
-            if arrow_expression.body.kind == .BLOCK_STATEMENT {
-                block_statement := cast(*Ast_Block_Statement) arrow_expression.body;
-                for block_statement.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
-                for block_statement.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            } else {
-                register := emit_expression(def.generator, arrow_expression.body, true);
-                instruction := Instruction.{ op_code = .RETURN, arg1 = register };
-                emit_instruction(def.generator, instruction);
-            }
-            def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
-            for def.generator.locals array_add(*def.bytecode_function.locals, it);
-        } else if def.node.kind == .FUNCTION_DECLARATION {
-            function_declaration := cast(*Ast_Function_Declaration) def.node;
-            for function_declaration.body.body if it && it.kind == .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            for function_declaration.body.body if it && it.kind != .FUNCTION_DECLARATION emit_statement(def.generator, it);
-            def.bytecode_function.locals_count = max(def.bytecode_function.locals_count, def.generator.next_register);
-            for def.generator.locals array_add(*def.bytecode_function.locals, it);
-        }
-
-        if def.generator.has_error {
-            generator.has_error = true;
-            generator.error_message = def.generator.error_message;
-        }
-    }
-
-    if generator.has_error {
-        generator.program.has_error = true;
-        generator.program.error_message = generator.error_message;
-        array_ordered_remove_by_value(*generator.program.functions, module_function);
-        return null;
-    }
-
-    return module_function;
 }
 
 allocate_register :: inline (generator: *Bytecode_Generator, destination_register: s32) -> u16 {
@@ -1166,12 +1447,12 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                     pattern_identifiers: [..] string;
                     pattern_identifiers.allocator = temp;
                     collect_identifiers(it, *pattern_identifiers);
-                    for id: pattern_identifiers {
+                    for identifier_name: pattern_identifiers {
                         found := false;
-                        for nested_generator.locals if it == id { found = true; break; }
+                        for nested_generator.locals if it == identifier_name { found = true; break; }
                         if !found {
-                            array_add(*nested_generator.locals, id);
-                            array_add(*nested_generator.function_scope.variables, id);
+                            array_add(*nested_generator.locals, identifier_name);
+                            array_add(*nested_generator.function_scope.variables, identifier_name);
                             array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                             array_add(*nested_generator.function_scope.is_const, false);
                         }
@@ -1185,8 +1466,8 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                 pattern_identifiers: [..] string;
                 pattern_identifiers.allocator = temp;
                 collect_identifiers(it, *pattern_identifiers);
-                for id: pattern_identifiers {
-                    if id == "arguments" has_arguments_param = true;
+                for identifier_name: pattern_identifiers {
+                    if identifier_name == "arguments" has_arguments_param = true;
                 }
             }
 
@@ -2202,8 +2483,8 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             labeled_statement := cast(*Ast_Labeled_Statement) node;
             is_loop_or_switch := false;
             if labeled_statement.body {
-                k := labeled_statement.body.kind;
-                if k == .WHILE_STATEMENT || k == .DO_WHILE_STATEMENT || k == .FOR_STATEMENT || k == .FOR_IN_STATEMENT || k == .FOR_OF_STATEMENT || k == .SWITCH_STATEMENT {
+                statement_kind := labeled_statement.body.kind;
+                if statement_kind == .WHILE_STATEMENT || statement_kind == .DO_WHILE_STATEMENT || statement_kind == .FOR_STATEMENT || statement_kind == .FOR_IN_STATEMENT || statement_kind == .FOR_OF_STATEMENT || statement_kind == .SWITCH_STATEMENT {
                     is_loop_or_switch = true;
                 }
             }
@@ -2245,14 +2526,14 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             target_index := generator.loop_stack.count - 1;
             if break_statement.label != "" {
                 found := false;
-                i := generator.loop_stack.count - 1;
-                while i >= 0 {
-                    if generator.loop_stack[i].label == break_statement.label {
-                        target_index = i;
+                stack_index := generator.loop_stack.count - 1;
+                while stack_index >= 0 {
+                    if generator.loop_stack[stack_index].label == break_statement.label {
+                        target_index = stack_index;
                         found = true;
                         break;
                     }
-                    i -= 1;
+                    stack_index -= 1;
                 }
                 if !found {
                     generator.has_error = true;
@@ -2272,18 +2553,18 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                 op_code = .JUMP,
             };
 
-            pc := generator.current_function.instructions.count;
+            instruction_index := generator.current_function.instructions.count;
 
             array_add(*generator.current_function.instructions, instruction);
-            array_add(*generator.loop_stack[target_index].break_jumps, pc);
+            array_add(*generator.loop_stack[target_index].break_jumps, instruction_index);
 
         case .CONTINUE_STATEMENT;
             continue_statement := cast(*Ast_Continue_Statement) node;
             found_loop := false;
 
-            i := generator.loop_stack.count - 1;
-            while i >= 0 {
-                loop_context := *generator.loop_stack[i];
+            stack_index := generator.loop_stack.count - 1;
+            while stack_index >= 0 {
+                loop_context := *generator.loop_stack[stack_index];
                 match := false;
                 if continue_statement.label != "" {
                     if loop_context.label == continue_statement.label match = true;
@@ -2305,8 +2586,8 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                     if loop_context.continue_target != -1 {
                         instruction.imm = cast(s32) loop_context.continue_target;
                     } else {
-                        pc := generator.current_function.instructions.count;
-                        array_add(*loop_context.continue_jumps, pc);
+                        instruction_index := generator.current_function.instructions.count;
+                        array_add(*loop_context.continue_jumps, instruction_index);
                     }
 
                     array_add(*generator.current_function.instructions, instruction);
@@ -2316,7 +2597,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                     break;
                 }
 
-                i -= 1;
+                stack_index -= 1;
             }
 
             if !found_loop {
@@ -2675,10 +2956,10 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
             if !update_expression.argument return 0;
 
             if generator.is_strict && update_expression.argument.kind == .IDENTIFIER {
-                ident := cast(*Ast_Identifier) update_expression.argument;
-                if ident.name == "eval" || ident.name == "arguments" {
+                identifier := cast(*Ast_Identifier) update_expression.argument;
+                if identifier.name == "eval" || identifier.name == "arguments" {
                     generator.has_error = true;
-                    generator.error_message = tprint("SyntaxError: Cannot update '%' in strict mode", ident.name);
+                    generator.error_message = tprint("SyntaxError: Cannot update '%' in strict mode", identifier.name);
                     return 0;
                 }
             }
@@ -3178,283 +3459,6 @@ emit_super_expression :: (generator: *Bytecode_Generator, node: *Ast_Super_Expre
     emit_instruction(generator, throw_instruction);
 }
 
-operator == :: (a: Value, b: Value) -> bool {
-    if a.type != b.type return false;
-
-    if #complete a.type == {
-        case .UNDEFINED;       return true;
-        case .NULL;            return true;
-        case .NUMBER;          return a.number               == b.number;
-        case .OBJECT;          return a.object               == b.object;
-        case .ARRAY;           return a.object               == b.object;
-        case .FUNCTION;        return a.function.function    == b.function.function;
-        case .BOOLEAN;         return a.boolean              == b.boolean;
-        case .NATIVE_FUNCTION; return a.native_function      == b.native_function;
-        case .STRING;          return a.s                    == b.s;
-        case .GENERATOR;       return a.generator_object     == b.generator_object;
-        case .SYMBOL;          return a.symbol_object        == b.symbol_object;
-        case .BIGINT;          return a.bigint_val           == b.bigint_val;
-        case .EMPTY;           return true;
-    }
-}
-
-Op_Code :: enum u8 {
-    LOAD_CONST;
-    LOAD_GLOBAL;
-    LOAD_GLOBAL_SAFE;
-    STORE_GLOBAL;
-    LOAD_LOCAL;
-    STORE_LOCAL;
-    ADD;
-    SUB;
-    MUL;
-    DIV;
-    MOD;
-    CALL;
-    NEW_CALL;
-    RETURN;
-    NEW_OBJECT;
-    SET_FIELD;
-    GET_FIELD;
-    NEW_ARRAY;
-    ARRAY_GET;
-    ARRAY_SET;
-    LOAD_FUNC;
-    EQUAL;
-    NOT_EQUAL;
-    LESS_THAN;
-    GREATER_THAN;
-    LESS_THAN_EQUAL;
-    GREATER_THAN_EQUAL;
-    STRICT_EQUAL;
-    STRICT_NOT_EQUAL;
-    INSTANCEOF;
-    IN;
-    BITWISE_AND;
-    BITWISE_OR;
-    BITWISE_XOR;
-    LEFT_SHIFT;
-    RIGHT_SHIFT;
-    UNSIGNED_RIGHT_SHIFT;
-    JUMP;
-    JUMP_IF_FALSE;
-    JUMP_IF_TRUE;
-    MOVE;
-    LOGICAL_NOT;
-    TYPEOF;
-    THROW;
-    YIELD;
-    AWAIT;
-    IMPORT;
-    DYNAMIC_IMPORT;
-    EXPORT;
-    LOAD_UPVALUE;
-    STORE_UPVALUE;
-    LOAD_THIS;
-    TRY_CONTEXT;
-    POP_TRY_CONTEXT;
-    ITERATOR_NEXT;
-    ITERATOR_CLOSE;
-    GET_KEYS;
-    COMPUTED_SET;
-    EXPONENTIATION;
-    JUMP_IF_NOT_NULLISH;
-    UNARY_MINUS;
-    ARRAY_APPEND;
-    OBJECT_SPREAD;
-    ARRAY_PUSH;
-    CALL_APPLY;
-    NEW_CALL_APPLY;
-    ARRAY_SLICE;
-    SET_PROTOTYPE;
-    GET_PROTOTYPE;
-    SUPER_CALL;
-    ADD_CONST;
-    SUB_CONST;
-    ADD_REG_REG;
-    ADD_LOCAL_LOCAL;
-    SUB_LOCAL_LOCAL;
-    JUMP_IF_LESS_THAN;
-    INC_LOCAL;
-    DEC_LOCAL;
-    JUMP_IF_LOCAL_LESS_THAN_CONST;
-    DELETE_PROPERTY;
-    DELETE_GLOBAL;
-    UNARY_PLUS;
-    TO_STRING;
-    COMPUTED_SET_GETTER;
-    COMPUTED_SET_SETTER;
-    COMPUTED_SET_METHOD;
-    COMPUTED_SET_METHOD_GETTER;
-    COMPUTED_SET_METHOD_SETTER;
-    NEW_ITERATION_ENV;
-    POP_ENV;
-    REQUIRE_OBJECT_COERCIBLE;
-}
-
-Instruction :: struct {
-    op_code: Op_Code;
-
-    dest:    u16;
-
-    arg1:    u16;
-    arg2:    u16;
-
-    imm:     s32;
-
-    line:    u32;
-
-    inline_cache: Inline_Cache;
-}
-
-Inline_Cache :: struct {
-    shapes:        [PIC_SIZE] *Shape;
-    target_shapes: [PIC_SIZE] *Shape;
-
-    offsets: [PIC_SIZE] s32;
-
-    count: s8;
-}
-
-Bytecode_Function_Flags :: enum_flags u8 {
-    GENERATOR;
-    ASYNC;
-    TOP_LEVEL;
-    ARROW;
-    REST_PARAMETER;
-    USES_ARGUMENTS;
-    IS_STRICT;
-    NON_SIMPLE_PARAMS;
-}
-
-Bytecode_Function :: struct {
-    name: string;
-
-    locals_count:    int;
-    arguments_count: int;
-    arguments_register: u16;
-
-    instructions: [..] Instruction;
-    flags: Bytecode_Function_Flags;
-
-    locals: [..] string;
-}
-
-Deferred_Function :: struct {
-    bytecode_function: *Bytecode_Function;
-    node: *Ast_Node;
-    generator: *Bytecode_Generator;
-}
-
-Bytecode_Program :: struct {
-    functions:        [..] *Bytecode_Function;
-    constants:        [..] Value;
-    globals:          [..] string;
-    declared_globals: [..] bool;
-
-    property_names:      [..] string;
-    property_names_hash: Table(string, int);
-
-    has_error:     bool;
-    error_message: string;
-
-    deferred_functions: [..] Deferred_Function;
-}
-
-
-Lexical_Scope :: struct {
-    parent: *Lexical_Scope;
-    variables: [..] string;
-    indices:   [..] int;
-    is_const:  [..] bool;
-}
-
-Bytecode_Generator :: struct {
-
-    program:          *Bytecode_Program;
-    current_function: *Bytecode_Function;
-    parent:           *Bytecode_Generator;
-
-
-    current_line:     u32;
-
-    current_scope:    *Lexical_Scope;
-    function_scope:   *Lexical_Scope;
-    captured_scope:   *Lexical_Scope;
-
-    next_register: u16;
-
-    locals:     [..] string;
-    loop_stack: [..] Loop_Context;
-
-    has_error:     bool;
-    error_message: string;
-
-    try_depth:     int;
-    pending_label: string;
-    is_strict:     bool;
-}
-
-Value_Type :: enum u8 {
-    UNDEFINED;
-    NULL;
-    NUMBER;
-    OBJECT;
-    ARRAY;
-    FUNCTION;
-    BOOLEAN;
-    NATIVE_FUNCTION;
-    STRING;
-    GENERATOR;
-    SYMBOL;
-    BIGINT;
-    EMPTY;
-}
-
-Function :: struct {
-    function:    *Bytecode_Function;
-    environment: *Environment;
-}
-
-Native_Function :: #type (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value;
-
-Value :: struct {
-    object: *Gc_Object;
-
-    union type: Value_Type {
-        .NUMBER          ,, number:           float64;
-        .BOOLEAN         ,, boolean:          bool;
-        .STRING          ,, s:                string;
-        .FUNCTION        ,, function:         Function;
-        .GENERATOR       ,, generator_object: *Gc_Object;
-        .NATIVE_FUNCTION ,, native_function:  Native_Function;
-        .SYMBOL          ,, symbol_object:    *Gc_Object;
-        .BIGINT          ,, bigint_val:       s64;
-    }
-}
-
-Loop_Context :: struct {
-    continue_target: int = -1;
-
-    continue_jumps:  [..] int;
-    break_jumps:     [..] int;
-
-    is_switch:       bool;
-    try_depth:       int;
-    label:           string;
-}
-
-Variable_Location_Type :: enum { LOCAL; UPVALUE; GLOBAL; NOT_FOUND; }
-
-Variable_Location :: struct {
-    type: Variable_Location_Type;
-    index: int;
-    level: int;
-    is_const: bool;
-}
-
-PIC_SIZE :: 4;
-
 emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression: *Ast_Call_Expression, destination_register: s32) -> u16 {
     has_spread := false;
     for call_expression.arguments {
@@ -3708,12 +3712,12 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
                     pattern_identifiers: [..] string;
                     pattern_identifiers.allocator = temp;
                     collect_identifiers(it, *pattern_identifiers);
-                    for id: pattern_identifiers {
+                    for identifier_name: pattern_identifiers {
                         found := false;
-                        for nested_generator.locals if it == id { found = true; break; }
+                        for nested_generator.locals if it == identifier_name { found = true; break; }
                         if !found {
-                            array_add(*nested_generator.locals, id);
-                            array_add(*nested_generator.function_scope.variables, id);
+                            array_add(*nested_generator.locals, identifier_name);
+                            array_add(*nested_generator.function_scope.variables, identifier_name);
                             array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                             array_add(*nested_generator.function_scope.is_const, false);
                         }
@@ -3727,8 +3731,8 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
                 pattern_identifiers: [..] string;
                 pattern_identifiers.allocator = temp;
                 collect_identifiers(it, *pattern_identifiers);
-                for id: pattern_identifiers {
-                    if id == "arguments" has_arguments_param = true;
+                for identifier_name: pattern_identifiers {
+                    if identifier_name == "arguments" has_arguments_param = true;
                 }
             }
 
@@ -3845,12 +3849,12 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
             pattern_identifiers: [..] string;
             pattern_identifiers.allocator = temp;
             collect_identifiers(it, *pattern_identifiers);
-            for id: pattern_identifiers {
+            for identifier_name: pattern_identifiers {
                 found := false;
-                for nested_generator.locals if it == id { found = true; break; }
+                for nested_generator.locals if it == identifier_name { found = true; break; }
                 if !found {
-                    array_add(*nested_generator.locals, id);
-                    array_add(*nested_generator.function_scope.variables, id);
+                    array_add(*nested_generator.locals, identifier_name);
+                    array_add(*nested_generator.function_scope.variables, identifier_name);
                     array_add(*nested_generator.function_scope.indices, nested_generator.locals.count - 1);
                     array_add(*nested_generator.function_scope.is_const, false);
                 }
@@ -3894,30 +3898,30 @@ emit_binary_expression_helper :: (generator: *Bytecode_Generator, binary_express
     }
 
     nodes: [..] *Ast_Binary_Expression;
-    curr := binary_expression;
-    while curr.left.kind == .BINARY_EXPRESSION {
-        left_bin := cast(*Ast_Binary_Expression) curr.left;
-        if left_bin.op == "&&" || left_bin.op == "||" break;
-        array_add(*nodes, curr);
-        curr = left_bin;
+    current_binary := binary_expression;
+    while current_binary.left.kind == .BINARY_EXPRESSION {
+        left_binary := cast(*Ast_Binary_Expression) current_binary.left;
+        if left_binary.op == "&&" || left_binary.op == "||" break;
+        array_add(*nodes, current_binary);
+        current_binary = left_binary;
     }
 
-    left := emit_expression(generator, curr.left);
+    left_register := emit_expression(generator, current_binary.left);
 
-    array_add(*nodes, curr);
+    array_add(*nodes, current_binary);
 
-    for < i: 0 .. nodes.count - 1 {
-        bin_node := nodes[i];
+    for < node_index: 0 .. nodes.count - 1 {
+        binary_node := nodes[node_index];
 
-        dest_reg := allocate_register(generator, ifx i == 0 then destination_register else -1);
+        current_destination_register := allocate_register(generator, ifx node_index == 0 then destination_register else -1);
 
         instruction := Instruction.{
-            dest = dest_reg,
-            arg1 = left,
+            dest = current_destination_register,
+            arg1 = left_register,
         };
 
-        if (bin_node.op == "-" || bin_node.op == "+") && bin_node.right.kind == .LITERAL_NUMBER {
-            literal_number := cast(*Ast_Literal_Number) bin_node.right;
+        if (binary_node.op == "-" || binary_node.op == "+") && binary_node.right.kind == .LITERAL_NUMBER {
+            literal_number := cast(*Ast_Literal_Number) binary_node.right;
 
             const_index := -1;
 
@@ -3933,45 +3937,45 @@ emit_binary_expression_helper :: (generator: *Bytecode_Generator, binary_express
                 array_add(*generator.program.constants, .{type=.NUMBER, number=literal_number.value});
             }
 
-            if bin_node.op == "-" instruction.op_code = .SUB_CONST;
-            else                  instruction.op_code = .ADD_CONST;
+            if binary_node.op == "-" instruction.op_code = .SUB_CONST;
+            else                     instruction.op_code = .ADD_CONST;
 
             instruction.imm = cast(s32) const_index;
         } else {
-            right := emit_expression(generator, bin_node.right);
+            right := emit_expression(generator, binary_node.right);
 
             instruction.arg2 = right;
 
-            if      bin_node.op == "+"          instruction.op_code = .ADD;
-            else if bin_node.op == "-"          instruction.op_code = .SUB;
-            else if bin_node.op == "*"          instruction.op_code = .MUL;
-            else if bin_node.op == "/"          instruction.op_code = .DIV;
-            else if bin_node.op == "%"          instruction.op_code = .MOD;
-            else if bin_node.op == "=="         instruction.op_code = .EQUAL;
-            else if bin_node.op == "!="         instruction.op_code = .NOT_EQUAL;
-            else if bin_node.op == "<"          instruction.op_code = .LESS_THAN;
-            else if bin_node.op == ">"          instruction.op_code = .GREATER_THAN;
-            else if bin_node.op == "<="         instruction.op_code = .LESS_THAN_EQUAL;
-            else if bin_node.op == ">="         instruction.op_code = .GREATER_THAN_EQUAL;
-            else if bin_node.op == "==="        instruction.op_code = .STRICT_EQUAL;
-            else if bin_node.op == "!=="        instruction.op_code = .STRICT_NOT_EQUAL;
-            else if bin_node.op == "instanceof" instruction.op_code = .INSTANCEOF;
-            else if bin_node.op == "in"         instruction.op_code = .IN;
-            else if bin_node.op == "&"          instruction.op_code = .BITWISE_AND;
-            else if bin_node.op == "|"          instruction.op_code = .BITWISE_OR;
-            else if bin_node.op == "^"          instruction.op_code = .BITWISE_XOR;
-            else if bin_node.op == "<<"         instruction.op_code = .LEFT_SHIFT;
-            else if bin_node.op == ">>"         instruction.op_code = .RIGHT_SHIFT;
-            else if bin_node.op == ">>>"        instruction.op_code = .UNSIGNED_RIGHT_SHIFT;
-            else if bin_node.op == "**"         instruction.op_code = .EXPONENTIATION;
+            if      binary_node.op == "+"          instruction.op_code = .ADD;
+            else if binary_node.op == "-"          instruction.op_code = .SUB;
+            else if binary_node.op == "*"          instruction.op_code = .MUL;
+            else if binary_node.op == "/"          instruction.op_code = .DIV;
+            else if binary_node.op == "%"          instruction.op_code = .MOD;
+            else if binary_node.op == "=="         instruction.op_code = .EQUAL;
+            else if binary_node.op == "!="         instruction.op_code = .NOT_EQUAL;
+            else if binary_node.op == "<"          instruction.op_code = .LESS_THAN;
+            else if binary_node.op == ">"          instruction.op_code = .GREATER_THAN;
+            else if binary_node.op == "<="         instruction.op_code = .LESS_THAN_EQUAL;
+            else if binary_node.op == ">="         instruction.op_code = .GREATER_THAN_EQUAL;
+            else if binary_node.op == "==="        instruction.op_code = .STRICT_EQUAL;
+            else if binary_node.op == "!=="        instruction.op_code = .STRICT_NOT_EQUAL;
+            else if binary_node.op == "instanceof" instruction.op_code = .INSTANCEOF;
+            else if binary_node.op == "in"         instruction.op_code = .IN;
+            else if binary_node.op == "&"          instruction.op_code = .BITWISE_AND;
+            else if binary_node.op == "|"          instruction.op_code = .BITWISE_OR;
+            else if binary_node.op == "^"          instruction.op_code = .BITWISE_XOR;
+            else if binary_node.op == "<<"         instruction.op_code = .LEFT_SHIFT;
+            else if binary_node.op == ">>"         instruction.op_code = .RIGHT_SHIFT;
+            else if binary_node.op == ">>>"        instruction.op_code = .UNSIGNED_RIGHT_SHIFT;
+            else if binary_node.op == "**"         instruction.op_code = .EXPONENTIATION;
         }
 
         emit_instruction(generator, instruction);
-        left = dest_reg;
+        left_register = current_destination_register;
     }
 
     array_free(nodes);
-    return left;
+    return left_register;
 }
 
 emit_assignment_expression_helper :: (generator: *Bytecode_Generator, assignment_expression: *Ast_Assignment_Expression, destination_register: s32 = -1) -> u16 {
@@ -4166,7 +4170,7 @@ emit_object_literal_helper :: (generator: *Bytecode_Generator, object_literal: *
             is_setter   := (it.flags & .SETTER) != 0;
 
             if is_computed {
-                key_register := emit_expression(generator, it.key_expr);
+                key_register := emit_expression(generator, it.key_expression);
 
                 op := Op_Code.COMPUTED_SET;
                 if is_getter      op = .COMPUTED_SET_GETTER;

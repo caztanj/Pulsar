@@ -1,31 +1,3 @@
-has_use_strict_directive :: (tokens: [] Token) -> bool {
-    i := 0;
-    while i < tokens.count && (tokens[i].type == .WHITESPACE || tokens[i].type == .COMMENT) {
-        i += 1;
-    }
-    while i < tokens.count {
-        if tokens[i].type == .STRING {
-            str_text := tokens[i].text;
-            if str_text == "\"use strict\"" || str_text == "'use strict'" {
-                return true;
-            }
-            i += 1;
-            while i < tokens.count && (tokens[i].type == .WHITESPACE || tokens[i].type == .COMMENT) {
-                i += 1;
-            }
-            if i < tokens.count && tokens[i].type == .PUNCTUATION && tokens[i].text == ";" {
-                i += 1;
-            }
-            while i < tokens.count && (tokens[i].type == .WHITESPACE || tokens[i].type == .COMMENT) {
-                i += 1;
-            }
-        } else {
-            break;
-        }
-    }
-    return false;
-}
-
 build_ast :: (code: string, tokens: [] Token, is_strict: bool = false) -> *Ast_Program {
     parser := Parser.{
         code      = code,
@@ -53,6 +25,647 @@ build_ast :: (code: string, tokens: [] Token, is_strict: bool = false) -> *Ast_P
     return program;
 }
 
+Ast_Kind :: enum {
+    PROGRAM;
+    VARIABLE_DECLARATION;
+    VARIABLE_DECLARATOR;
+    BINARY_EXPRESSION;
+    LITERAL_NUMBER;
+    LITERAL_BIGINT;
+    LITERAL_STRING;
+    LITERAL_REGEXP;
+    IDENTIFIER;
+    FUNCTION_DECLARATION;
+    CALL_EXPRESSION;
+    EXPRESSION_STATEMENT;
+    BLOCK_STATEMENT;
+    RETURN_STATEMENT;
+    ARRAY_LITERAL;
+    MEMBER_EXPRESSION;
+    OBJECT_LITERAL;
+    NEW_EXPRESSION;
+    FUNCTION_EXPRESSION;
+    ASSIGNMENT_EXPRESSION;
+    IF_STATEMENT;
+    THROW_STATEMENT;
+    WHILE_STATEMENT;
+    FOR_STATEMENT;
+    UNARY_EXPRESSION;
+    YIELD_EXPRESSION;
+    AWAIT_EXPRESSION;
+    THIS_EXPRESSION;
+    IMPORT_STATEMENT;
+    IMPORT_EXPRESSION;
+    EXPORT_STATEMENT;
+    TRY_STATEMENT;
+    FOR_OF_STATEMENT;
+    FOR_IN_STATEMENT;
+    BREAK_STATEMENT;
+    CONTINUE_STATEMENT;
+    DO_WHILE_STATEMENT;
+    WITH_STATEMENT;
+    UPDATE_EXPRESSION;
+    LOGICAL_EXPRESSION;
+    SWITCH_STATEMENT;
+    CASE_CLAUSE;
+    ARROW_FUNCTION_EXPRESSION;
+    CONDITIONAL_EXPRESSION;
+    TEMPLATE_LITERAL;
+    SPREAD_ELEMENT;
+    CLASS_DECLARATION;
+    CLASS_EXPRESSION;
+    CLASS_BODY;
+    METHOD_DEFINITION;
+    SUPER_EXPRESSION;
+    LABELED_STATEMENT;
+}
+
+Ast_Spread_Element :: struct {
+    using base: Ast_Node;
+    argument: *Ast_Node;
+}
+
+Ast_Node :: struct {
+    kind:   Ast_Kind;
+    line:   int;
+    column: int;
+}
+
+Ast_Template_Literal :: struct {
+    using base: Ast_Node;
+    quasis:      [..] string;
+    expressions: [..] *Ast_Node;
+}
+
+Ast_Conditional_Expression :: struct {
+    using base: Ast_Node;
+
+    test:       *Ast_Node;
+    consequent: *Ast_Node;
+    alternate:  *Ast_Node;
+}
+
+Ast_Labeled_Statement :: struct {
+    using base: Ast_Node;
+    label: string;
+    body:  *Ast_Node;
+}
+
+Ast_Break_Statement :: struct {
+    using base: Ast_Node;
+    label: string;
+}
+
+Ast_Continue_Statement :: struct {
+    using base: Ast_Node;
+    label: string;
+}
+
+Ast_Program :: struct {
+    using node: Ast_Node;
+
+    statements: [..] *Ast_Node;
+
+    has_error: bool;
+    error_message: string;
+}
+
+Ast_If_Statement :: struct {
+    using base: Ast_Node;
+
+    condition:   *Ast_Node;
+    then_branch: *Ast_Node;
+    else_branch: *Ast_Node;
+}
+
+Ast_While_Statement :: struct {
+    using base: Ast_Node;
+
+    condition: *Ast_Node;
+    body:      *Ast_Node;
+}
+
+Ast_Do_While_Statement :: struct {
+    using base: Ast_Node;
+
+    body:      *Ast_Node;
+    condition: *Ast_Node;
+}
+
+Ast_With_Statement :: struct {
+    using base: Ast_Node;
+
+    object:    *Ast_Node;
+    body:      *Ast_Node;
+}
+
+Ast_For_Statement :: struct {
+    using base: Ast_Node;
+
+    init:      *Ast_Node;
+    condition: *Ast_Node;
+    update:    *Ast_Node;
+    body:      *Ast_Node;
+}
+
+Ast_For_Of_Statement :: struct {
+    using base: Ast_Node;
+
+    left:  *Ast_Node;
+    right: *Ast_Node;
+    body:  *Ast_Node;
+}
+
+Ast_For_In_Statement :: struct {
+    using base: Ast_Node;
+
+    left:  *Ast_Node;
+    right: *Ast_Node;
+    body:  *Ast_Node;
+}
+
+Ast_Throw_Statement :: struct {
+    using base: Ast_Node;
+
+    argument: *Ast_Node;
+}
+
+Ast_Variable_Declarator :: struct {
+    using base: Ast_Node;
+
+    identifier:       *Ast_Node;
+    init:             *Ast_Node;
+}
+
+Ast_Variable_Declaration :: struct {
+    using base: Ast_Node;
+
+    declaration_type: string;
+    declarations:     [..] *Ast_Variable_Declarator;
+}
+
+Ast_Binary_Expression :: struct {
+    using base: Ast_Node;
+
+    left:  *Ast_Node;
+    right: *Ast_Node;
+
+    op: string;
+}
+
+Ast_Literal_Number :: struct {
+    using base: Ast_Node;
+
+    value: float64;
+    text:  string;
+}
+
+Ast_Literal_BigInt :: struct {
+    using #as base: Ast_Node;
+    value: s64;
+    text:  string;
+}
+
+Ast_Literal_String :: struct {
+    using #as base: Ast_Node;
+
+    value: string;
+}
+
+Ast_Literal_RegExp :: struct {
+    using #as base: Ast_Node;
+
+    pattern: string;
+    flags: string;
+}
+
+Ast_Identifier :: struct {
+    using base: Ast_Node;
+
+    name: string;
+}
+
+Ast_Array_Literal :: struct {
+    using base: Ast_Node;
+
+    elements: [..] *Ast_Node;
+}
+
+Ast_Object_Property_Flags :: enum_flags u8 {
+    SPREAD;
+    COMPUTED;
+    GETTER;
+    SETTER;
+}
+
+Ast_Object_Property :: struct {
+    key:            string;
+    key_expression: *Ast_Node;
+    value:          *Ast_Node;
+    flags:          Ast_Object_Property_Flags;
+}
+
+Ast_Object_Literal :: struct {
+    using base: Ast_Node;
+
+    properties: [..] Ast_Object_Property;
+}
+
+Ast_Member_Expression :: struct {
+    using base: Ast_Node;
+
+    object:   *Ast_Node;
+    property: *Ast_Node;
+
+    computed: bool;
+}
+
+Ast_Function_Declaration :: struct {
+    using base: Ast_Node;
+    identifier: *Ast_Identifier;
+
+    parameters: [..] *Ast_Node;
+    body:       *Ast_Block_Statement;
+
+    is_generator: bool;
+    is_async:     bool;
+}
+
+Ast_Call_Expression :: struct {
+    using base: Ast_Node;
+
+    callee:    *Ast_Node;
+    arguments: [..] *Ast_Node;
+}
+
+Ast_New_Expression :: struct {
+    using base: Ast_Node;
+
+    callee:    *Ast_Node;
+    arguments: [..] *Ast_Node;
+}
+
+Ast_Function_Expression :: struct {
+    using base: Ast_Node;
+
+    identifier: *Ast_Identifier;
+    parameters: [..] *Ast_Node;
+    body:       *Ast_Block_Statement;
+
+    is_generator: bool;
+    is_async:     bool;
+}
+
+Ast_Arrow_Function_Expression :: struct {
+    using base: Ast_Node;
+
+    parameters: [..] *Ast_Node;
+    body:       *Ast_Node;
+
+    is_async: bool;
+}
+
+Ast_Assignment_Expression :: struct {
+    using base: Ast_Node;
+
+    left:  *Ast_Node;
+    right: *Ast_Node;
+
+    op: string;
+}
+
+Ast_Block_Statement :: struct {
+    using base: Ast_Node;
+
+    body: [..] *Ast_Node;
+}
+
+Ast_Expression_Statement :: struct {
+    using base: Ast_Node;
+
+    expression: *Ast_Node;
+}
+
+Ast_Return_Statement :: struct {
+    using base: Ast_Node;
+
+    argument: *Ast_Node;
+}
+
+Import_Specifier :: struct {
+    imported: *Ast_Identifier;
+    local:    *Ast_Identifier;
+}
+
+Ast_Import_Statement :: struct {
+    using base: Ast_Node;
+
+    source:           *Ast_Literal_String;
+    specifiers:       [..] Import_Specifier;
+    default_import:   *Ast_Identifier;
+    namespace_import: *Ast_Identifier;
+}
+
+Ast_Import_Expression :: struct {
+    using base: Ast_Node;
+
+    argument: *Ast_Node;
+}
+
+Export_Specifier :: struct {
+    local:    *Ast_Identifier;
+    exported: *Ast_Identifier;
+}
+
+Ast_Export_Statement :: struct {
+    using base: Ast_Node;
+
+    declaration: *Ast_Node;
+    is_default:  bool;
+    specifiers:  [..] Export_Specifier;
+    source:      *Ast_Literal_String;
+}
+
+Ast_Try_Statement :: struct {
+    using base: Ast_Node;
+
+    try_block:    *Ast_Block_Statement;
+    catch_block:  *Ast_Block_Statement;
+    finally_block: *Ast_Block_Statement;
+
+    catch_parameter: *Ast_Identifier;
+}
+
+Ast_Switch_Case :: struct {
+    using base: Ast_Node;
+
+    test:       *Ast_Node;
+    consequent: [..] *Ast_Node;
+}
+
+Ast_Switch_Statement :: struct {
+    using base: Ast_Node;
+
+    discriminant: *Ast_Node;
+    cases:        [..] *Ast_Switch_Case;
+}
+
+Ast_Unary_Expression :: struct {
+    using base: Ast_Node;
+
+    op:    string;
+    right: *Ast_Node;
+}
+
+Ast_Yield_Expression :: struct {
+    using base: Ast_Node;
+    argument: *Ast_Node;
+}
+
+Ast_Update_Expression :: struct {
+    using base: Ast_Node;
+    op:      string;
+    argument: *Ast_Node;
+    prefix:   bool;
+}
+
+Ast_Logical_Expression :: struct {
+    using base: Ast_Node;
+    left:  *Ast_Node;
+    right: *Ast_Node;
+    op:    string;
+}
+
+Ast_Class_Declaration :: struct {
+    using base: Ast_Node;
+
+    identifier:  *Ast_Node;
+    super_class: *Ast_Node;
+    body: *Ast_Class_Body;
+}
+
+Ast_Class_Expression :: struct {
+    using base: Ast_Node;
+
+    identifier:  *Ast_Node;
+    super_class: *Ast_Node;
+    body:        *Ast_Class_Body;
+}
+
+Ast_Class_Body :: struct {
+    using base: Ast_Node;
+
+    body: [..] *Ast_Method_Definition;
+}
+
+Ast_Method_Kind :: enum {
+    CONSTRUCTOR;
+    METHOD;
+    GET;
+    SET;
+}
+
+Ast_Method_Definition :: struct {
+    using base: Ast_Node;
+
+    key:   *Ast_Node;
+    value: *Ast_Node;
+
+    method_kind: Ast_Method_Kind;
+
+    is_static: bool;
+    computed:  bool;
+}
+
+Ast_Super_Expression :: struct {
+    using base: Ast_Node;
+}
+
+#scope_module
+
+decode_utf8_character :: (source_string: string, index: int) -> code_point: u32, length: int {
+    if index >= source_string.count return 0, 0;
+    byte_0 := source_string[index];
+    if byte_0 < 0x80 {
+        return cast(u32) byte_0, 1;
+    } else if (byte_0 & 0xE0) == 0xC0 {
+        if index + 1 >= source_string.count return 0, 1;
+        byte_1 := source_string[index + 1];
+        byte_0_32: u32 = byte_0 & 0x1F;
+        byte_1_32: u32 = byte_1 & 0x3F;
+        code_point := (byte_0_32 << 6) | byte_1_32;
+        return code_point, 2;
+    } else if (byte_0 & 0xF0) == 0xE0 {
+        if index + 2 >= source_string.count return 0, 1;
+        byte_1 := source_string[index + 1];
+        byte_2 := source_string[index + 2];
+        byte_0_32: u32 = byte_0 & 0x0F;
+        byte_1_32: u32 = byte_1 & 0x3F;
+        byte_2_32: u32 = byte_2 & 0x3F;
+        code_point := (byte_0_32 << 12) | (byte_1_32 << 6) | byte_2_32;
+        return code_point, 3;
+    } else if (byte_0 & 0xF8) == 0xF0 {
+        if index + 3 >= source_string.count return 0, 1;
+        byte_1 := source_string[index + 1];
+        byte_2 := source_string[index + 2];
+        byte_3 := source_string[index + 3];
+        byte_0_32: u32 = byte_0 & 0x07;
+        byte_1_32: u32 = byte_1 & 0x3F;
+        byte_2_32: u32 = byte_2 & 0x3F;
+        byte_3_32: u32 = byte_3 & 0x3F;
+        code_point := (byte_0_32 << 18) | (byte_1_32 << 12) | (byte_2_32 << 6) | byte_3_32;
+        return code_point, 4;
+    }
+    return 0, 1;
+}
+
+is_ecma_whitespace_or_line_terminator :: (code_point: u32) -> bool {
+    if code_point == 0x0009 || code_point == 0x000A || code_point == 0x000B || code_point == 0x000C || code_point == 0x000D || code_point == 0x0020 {
+        return true;
+    }
+    if code_point == 0x00A0 || code_point == 0x1680 || code_point == 0x2028 || code_point == 0x2029 || code_point == 0x202F || code_point == 0x205F || code_point == 0x3000 || code_point == 0xFEFF {
+        return true;
+    }
+    if code_point >= 0x2000 && code_point <= 0x200A {
+        return true;
+    }
+    return false;
+}
+
+trim_ecma_whitespace :: (source_string: string) -> string {
+    start_index := 0;
+    while start_index < source_string.count {
+        code_point, character_length := decode_utf8_character(source_string, start_index);
+        if is_ecma_whitespace_or_line_terminator(code_point) {
+            start_index += character_length;
+        } else {
+            break;
+        }
+    }
+
+    last_non_whitespace_index := start_index;
+    index := start_index;
+    while index < source_string.count {
+        code_point, character_length := decode_utf8_character(source_string, index);
+        if !is_ecma_whitespace_or_line_terminator(code_point) {
+            last_non_whitespace_index = index + character_length;
+        }
+        index += character_length;
+    }
+
+    if start_index >= last_non_whitespace_index return "";
+    return slice(source_string, start_index, last_non_whitespace_index - start_index);
+}
+
+trim_left_ecma_whitespace :: (source_string: string) -> string {
+    start_index := 0;
+    while start_index < source_string.count {
+        code_point, character_length := decode_utf8_character(source_string, start_index);
+        if is_ecma_whitespace_or_line_terminator(code_point) {
+            start_index += character_length;
+        } else {
+            break;
+        }
+    }
+    if start_index >= source_string.count return "";
+    return slice(source_string, start_index, source_string.count - start_index);
+}
+
+trim_right_ecma_whitespace :: (source_string: string) -> string {
+    last_non_whitespace_index := 0;
+    index := 0;
+    while index < source_string.count {
+        code_point, character_length := decode_utf8_character(source_string, index);
+        if !is_ecma_whitespace_or_line_terminator(code_point) {
+            last_non_whitespace_index = index + character_length;
+        }
+        index += character_length;
+    }
+    if last_non_whitespace_index == 0 return "";
+    return slice(source_string, 0, last_non_whitespace_index);
+}
+
+parse_number_literal :: (text: string) -> float64 {
+    trimmed_text := trim_ecma_whitespace(text);
+    if !trimmed_text return 0.0;
+    if trimmed_text == "Infinity" || trimmed_text == "+Infinity" return positive_infinity_value;
+    if trimmed_text == "-Infinity" return negative_infinity_value;
+
+    if starts_with(trimmed_text, "0x") || starts_with(trimmed_text, "0X") {
+        value: u64 = 0;
+        if trimmed_text.count <= 2 return not_a_number_value;
+        for index: 2..trimmed_text.count-1 {
+            character := trimmed_text[index];
+            digit: u64 = 0;
+            if character >= #char "0" && character <= #char "9" digit = cast(u64) (character - #char "0");
+            else if character >= #char "a" && character <= #char "f" digit = cast(u64) (character - #char "a" + 10);
+            else if character >= #char "A" && character <= #char "F" digit = cast(u64) (character - #char "A" + 10);
+            else return not_a_number_value;
+            value = (value << 4) | digit;
+        }
+        return cast(float64) value;
+    } else if starts_with(trimmed_text, "0b") || starts_with(trimmed_text, "0B") {
+        value: u64 = 0;
+        if trimmed_text.count <= 2 return not_a_number_value;
+        for index: 2..trimmed_text.count-1 {
+            character := trimmed_text[index];
+            if character == #char "0" || character == #char "1" {
+                value = (value << 1) | cast(u64) (character - #char "0");
+            } else return not_a_number_value;
+        }
+        return cast(float64) value;
+    } else if starts_with(trimmed_text, "0o") || starts_with(trimmed_text, "0O") {
+        value: u64 = 0;
+        if trimmed_text.count <= 2 return not_a_number_value;
+        for index: 2..trimmed_text.count-1 {
+            character := trimmed_text[index];
+            if character >= #char "0" && character <= #char "7" {
+                value = (value << 3) | cast(u64) (character - #char "0");
+            } else return not_a_number_value;
+        }
+        return cast(float64) value;
+    }
+
+    strtod :: (string_pointer: *u8, end_pointer: **u8) -> float64 #c_call #foreign libc;
+
+    c_string_pointer := temp_c_string(trimmed_text);
+    end_pointer: *u8;
+    result := strtod(c_string_pointer, *end_pointer);
+    remainder_string := to_string(end_pointer);
+    if trim_ecma_whitespace(remainder_string).count > 0 return not_a_number_value;
+    return result;
+}
+
+#scope_file
+
+has_use_strict_directive :: (tokens: [] Token) -> bool {
+    token_index := 0;
+    while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
+        token_index += 1;
+    }
+    while token_index < tokens.count {
+        if tokens[token_index].type == .STRING {
+            string_text := tokens[token_index].text;
+            if string_text == "\"use strict\"" || string_text == "'use strict'" {
+                return true;
+            }
+            token_index += 1;
+            while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
+                token_index += 1;
+            }
+            if token_index < tokens.count && tokens[token_index].type == .PUNCTUATION && tokens[token_index].text == ";" {
+                token_index += 1;
+            }
+            while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
+                token_index += 1;
+            }
+        } else {
+            break;
+        }
+    }
+    return false;
+}
+
 create_identifier :: inline (token: Token) -> *Ast_Identifier {
     identifier := New(Ast_Identifier);
     identifier.kind   = .IDENTIFIER;
@@ -62,8 +675,8 @@ create_identifier :: inline (token: Token) -> *Ast_Identifier {
     return identifier;
 }
 
-new_node :: (parser: *Parser, $T: Type) -> *T {
-    node := New(T);
+new_node :: (parser: *Parser, $Node_Type: Type) -> *Node_Type {
+    node := New(Node_Type);
 
     if !is_at_end(parser) {
         token := peek(parser);
@@ -114,12 +727,12 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             advance(parser);
             skip_whitespace_and_comments(parser);
 
-            next := peek(parser);
+            next_token := peek(parser);
 
-            if next.type == .IDENTIFIER && next.text == "function" {
-                func := parse_function_declaration(parser, is_async = true);
+            if next_token.type == .IDENTIFIER && next_token.text == "function" {
+                function_declaration := parse_function_declaration(parser, is_async = true);
 
-                return xx func;
+                return xx function_declaration;
             }
 
             parser.current = old_current;
@@ -162,9 +775,9 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             advance(parser);
             skip_whitespace_and_comments(parser);
 
-            next := peek(parser);
-            if next.type == .IDENTIFIER && next.line == token.line {
-                node.label = next.text;
+            next_token := peek(parser);
+            if next_token.type == .IDENTIFIER && next_token.line == token.line {
+                node.label = next_token.text;
                 advance(parser);
                 skip_whitespace_and_comments(parser);
             }
@@ -179,9 +792,9 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             advance(parser);
             skip_whitespace_and_comments(parser);
 
-            next := peek(parser);
-            if next.type == .IDENTIFIER && next.line == token.line {
-                node.label = next.text;
+            next_token := peek(parser);
+            if next_token.type == .IDENTIFIER && next_token.line == token.line {
+                node.label = next_token.text;
                 advance(parser);
                 skip_whitespace_and_comments(parser);
             }
@@ -307,17 +920,17 @@ parse_block_statement :: (parser: *Parser) -> *Ast_Block_Statement {
 
     consume(parser, "{");
 
-    old_strict := parser.is_strict;
+    old_is_strict := parser.is_strict;
     if !parser.is_strict {
-        t := parser.current;
-        while t < parser.tokens.count && (parser.tokens[t].type == .WHITESPACE || parser.tokens[t].type == .COMMENT) {
-            t += 1;
+        token_index := parser.current;
+        while token_index < parser.tokens.count && (parser.tokens[token_index].type == .WHITESPACE || parser.tokens[token_index].type == .COMMENT) {
+            token_index += 1;
         }
-        if t < parser.tokens.count && parser.tokens[t].type == .STRING && (parser.tokens[t].text == "\"use strict\"" || parser.tokens[t].text == "'use strict'") {
+        if token_index < parser.tokens.count && parser.tokens[token_index].type == .STRING && (parser.tokens[token_index].text == "\"use strict\"" || parser.tokens[token_index].text == "'use strict'") {
             parser.is_strict = true;
         }
     }
-    defer parser.is_strict = old_strict;
+    defer parser.is_strict = old_is_strict;
 
     while !is_at_end(parser) {
         skip_whitespace_and_comments(parser);
@@ -453,19 +1066,19 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
         advance(parser);
         skip_whitespace_and_comments(parser);
 
-        next := peek(parser);
+        next_token := peek(parser);
 
-        if next.type == .IDENTIFIER || (next.type == .PUNCTUATION && (next.text == "[" || next.text == "{")) {
-            if next.type == .IDENTIFIER {
+        if next_token.type == .IDENTIFIER || (next_token.type == .PUNCTUATION && (next_token.text == "[" || next_token.text == "{")) {
+            if next_token.type == .IDENTIFIER {
                 advance(parser);
             } else {
                 depth := 0;
 
                 while !is_at_end(parser) {
-                    t := advance(parser);
+                    advance_token := advance(parser);
 
-                    if      t.text == "[" || t.text == "{" depth += 1;
-                    else if t.text == "]" || t.text == "}" depth -= 1;
+                    if      advance_token.text == "[" || advance_token.text == "{" depth += 1;
+                    else if advance_token.text == "]" || advance_token.text == "}" depth -= 1;
 
                     if depth == 0 break;
                 }
@@ -486,10 +1099,10 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
             depth := 0;
 
             while !is_at_end(parser) {
-                t := advance(parser);
+                advance_token := advance(parser);
 
-                if      t.text == "[" || t.text == "{" depth += 1;
-                else if t.text == "]" || t.text == "}" depth -= 1;
+                if      advance_token.text == "[" || advance_token.text == "{" depth += 1;
+                else if advance_token.text == "]" || advance_token.text == "}" depth -= 1;
 
                 if depth == 0 break;
             }
@@ -528,18 +1141,18 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
         parser.allow_in = false;
 
         if token.type == .IDENTIFIER && (token.text == "let" || token.text == "const" || token.text == "var") {
-            decl := new_node(parser, Ast_Variable_Declaration);
-            decl.kind = .VARIABLE_DECLARATION;
-            decl.declaration_type = advance(parser).text;
+            declaration := new_node(parser, Ast_Variable_Declaration);
+            declaration.kind = .VARIABLE_DECLARATION;
+            declaration.declaration_type = advance(parser).text;
 
             skip_whitespace_and_comments(parser);
 
-            next := peek(parser);
+            next_token := peek(parser);
 
             declarator := new_node(parser, Ast_Variable_Declarator);
             declarator.kind = .VARIABLE_DECLARATOR;
 
-            if next.type == .PUNCTUATION && (next.text == "[" || next.text == "{") {
+            if next_token.type == .PUNCTUATION && (next_token.text == "[" || next_token.text == "{") {
                 declarator.identifier = parse_primary(parser);
             } else {
                 identifier_token := consume(parser, .IDENTIFIER);
@@ -547,19 +1160,19 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
 
                 declarator.identifier = xx identifier;
             }
-            array_add(*decl.declarations, declarator);
+            array_add(*declaration.declarations, declarator);
 
             if is_for_of {
-                (cast(*Ast_For_Of_Statement) node).left = xx decl;
+                (cast(*Ast_For_Of_Statement) node).left = xx declaration;
             } else {
-                (cast(*Ast_For_In_Statement) node).left = xx decl;
+                (cast(*Ast_For_In_Statement) node).left = xx declaration;
             }
         } else {
-            left_expr := parse_expression(parser);
+            left_expression := parse_expression(parser);
             if is_for_of {
-                (cast(*Ast_For_Of_Statement) node).left = left_expr;
+                (cast(*Ast_For_Of_Statement) node).left = left_expression;
             } else {
-                (cast(*Ast_For_In_Statement) node).left = left_expr;
+                (cast(*Ast_For_In_Statement) node).left = left_expression;
             }
         }
 
@@ -569,22 +1182,22 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
         if is_for_of consume(parser, "of");
         else         consume(parser, "in");
 
-        right_expr := parse_expression(parser);
+        right_expression := parse_expression(parser);
         if is_for_of {
-            (cast(*Ast_For_Of_Statement) node).right = right_expr;
+            (cast(*Ast_For_Of_Statement) node).right = right_expression;
         } else {
-            (cast(*Ast_For_In_Statement) node).right = right_expr;
+            (cast(*Ast_For_In_Statement) node).right = right_expression;
         }
 
         consume(parser, ")");
 
         skip_whitespace_and_comments(parser);
 
-        body_expr := parse_statement(parser);
+        body_expression := parse_statement(parser);
         if is_for_of {
-            (cast(*Ast_For_Of_Statement) node).body = body_expr;
+            (cast(*Ast_For_Of_Statement) node).body = body_expression;
         } else {
-            (cast(*Ast_For_In_Statement) node).body = body_expr;
+            (cast(*Ast_For_In_Statement) node).body = body_expression;
         }
 
         return xx node;
@@ -695,12 +1308,12 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
     skip_whitespace_and_comments(parser);
     if check(parser, "...") {
         advance(parser);
-        spread := new_node(parser, Ast_Spread_Element);
-        spread.kind = .SPREAD_ELEMENT;
+        spread_element := new_node(parser, Ast_Spread_Element);
+        spread_element.kind = .SPREAD_ELEMENT;
         skip_whitespace_and_comments(parser);
-        tok := peek(parser);
-        if tok.type == .PUNCTUATION && (tok.text == "[" || tok.text == "{") {
-            spread.argument = parse_primary(parser);
+        token := peek(parser);
+        if token.type == .PUNCTUATION && (token.text == "[" || token.text == "{") {
+            spread_element.argument = parse_primary(parser);
         } else {
             parameter_token := consume(parser, .IDENTIFIER);
             if parser.is_strict && is_strict_future_reserved_word(parameter_token.text) {
@@ -711,15 +1324,15 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
                 report_parse_error(parser, parameter_token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", parameter_token.text));
             }
             parameter := create_identifier(parameter_token);
-            spread.argument = xx parameter;
+            spread_element.argument = xx parameter;
         }
-        return xx spread;
+        return xx spread_element;
     }
 
-    target: *Ast_Node;
-    tok := peek(parser);
-    if tok.type == .PUNCTUATION && (tok.text == "[" || tok.text == "{") {
-        target = parse_primary(parser);
+    target_node: *Ast_Node;
+    token := peek(parser);
+    if token.type == .PUNCTUATION && (token.text == "[" || token.text == "{") {
+        target_node = parse_primary(parser);
     } else {
         parameter_token := consume(parser, .IDENTIFIER);
         if parser.is_strict && is_strict_future_reserved_word(parameter_token.text) {
@@ -730,22 +1343,22 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
             report_parse_error(parser, parameter_token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", parameter_token.text));
         }
         parameter := create_identifier(parameter_token);
-        target = xx parameter;
+        target_node = xx parameter;
     }
 
     skip_whitespace_and_comments(parser);
     if match(parser, "=") {
         skip_whitespace_and_comments(parser);
         initializer := parse_assignment(parser);
-        assign := new_node(parser, Ast_Assignment_Expression);
-        assign.kind = .ASSIGNMENT_EXPRESSION;
-        assign.left = target;
-        assign.right = initializer;
-        assign.op = "=";
-        return xx assign;
+        assignment_expression := new_node(parser, Ast_Assignment_Expression);
+        assignment_expression.kind = .ASSIGNMENT_EXPRESSION;
+        assignment_expression.left = target_node;
+        assignment_expression.right = initializer;
+        assignment_expression.op = "=";
+        return xx assignment_expression;
     }
 
-    return target;
+    return target_node;
 }
 
 parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Declaration {
@@ -781,9 +1394,9 @@ parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_
     if !check(parser, ")") {
         while true {
             if parser.has_error break;
-            param := parse_parameter_item(parser);
-            array_add(*function_declaration.parameters, param);
-            if param.kind == .SPREAD_ELEMENT break;
+            parameter := parse_parameter_item(parser);
+            array_add(*function_declaration.parameters, parameter);
+            if parameter.kind == .SPREAD_ELEMENT break;
 
             skip_whitespace_and_comments(parser);
             if !match(parser, ",") break;
@@ -808,38 +1421,38 @@ node_contains_await :: (node: *Ast_Node) -> bool {
     if node.kind == .AWAIT_EXPRESSION return true;
 
     if node.kind == .ASSIGNMENT_EXPRESSION {
-        assign := cast(*Ast_Assignment_Expression) node;
-        return node_contains_await(assign.left) || node_contains_await(assign.right);
+        assignment := cast(*Ast_Assignment_Expression) node;
+        return node_contains_await(assignment.left) || node_contains_await(assignment.right);
     }
     if node.kind == .BINARY_EXPRESSION {
-        bin := cast(*Ast_Binary_Expression) node;
-        return node_contains_await(bin.left) || node_contains_await(bin.right);
+        binary_expression := cast(*Ast_Binary_Expression) node;
+        return node_contains_await(binary_expression.left) || node_contains_await(binary_expression.right);
     }
     if node.kind == .UNARY_EXPRESSION {
-        un := cast(*Ast_Unary_Expression) node;
-        return node_contains_await(un.right);
+        unary_expression := cast(*Ast_Unary_Expression) node;
+        return node_contains_await(unary_expression.right);
     }
     if node.kind == .YIELD_EXPRESSION {
-        yield_expr := cast(*Ast_Yield_Expression) node;
-        return node_contains_await(yield_expr.argument);
+        yield_expression := cast(*Ast_Yield_Expression) node;
+        return node_contains_await(yield_expression.argument);
     }
     if node.kind == .CALL_EXPRESSION {
-        call_expr := cast(*Ast_Call_Expression) node;
-        if node_contains_await(call_expr.callee) return true;
-        for call_expr.arguments if node_contains_await(it) return true;
+        call_expression := cast(*Ast_Call_Expression) node;
+        if node_contains_await(call_expression.callee) return true;
+        for call_expression.arguments if node_contains_await(it) return true;
     }
     if node.kind == .SPREAD_ELEMENT {
-        spread := cast(*Ast_Spread_Element) node;
-        return node_contains_await(spread.argument);
+        spread_element := cast(*Ast_Spread_Element) node;
+        return node_contains_await(spread_element.argument);
     }
     if node.kind == .ARRAY_LITERAL {
-        arr := cast(*Ast_Array_Literal) node;
-        for arr.elements if node_contains_await(it) return true;
+        array_literal := cast(*Ast_Array_Literal) node;
+        for array_literal.elements if node_contains_await(it) return true;
     }
     if node.kind == .OBJECT_LITERAL {
-        obj := cast(*Ast_Object_Literal) node;
-        for obj.properties {
-            if node_contains_await(it.key_expr) || node_contains_await(it.value) return true;
+        object_literal := cast(*Ast_Object_Literal) node;
+        for object_literal.properties {
+            if node_contains_await(it.key_expression) || node_contains_await(it.value) return true;
         }
     }
     return false;
@@ -850,38 +1463,38 @@ node_contains_yield :: (node: *Ast_Node) -> bool {
     if node.kind == .YIELD_EXPRESSION return true;
 
     if node.kind == .ASSIGNMENT_EXPRESSION {
-        assign := cast(*Ast_Assignment_Expression) node;
-        return node_contains_yield(assign.left) || node_contains_yield(assign.right);
+        assignment := cast(*Ast_Assignment_Expression) node;
+        return node_contains_yield(assignment.left) || node_contains_yield(assignment.right);
     }
     if node.kind == .BINARY_EXPRESSION {
-        bin := cast(*Ast_Binary_Expression) node;
-        return node_contains_yield(bin.left) || node_contains_yield(bin.right);
+        binary_expression := cast(*Ast_Binary_Expression) node;
+        return node_contains_yield(binary_expression.left) || node_contains_yield(binary_expression.right);
     }
     if node.kind == .UNARY_EXPRESSION {
-        un := cast(*Ast_Unary_Expression) node;
-        return node_contains_yield(un.right);
+        unary_expression := cast(*Ast_Unary_Expression) node;
+        return node_contains_yield(unary_expression.right);
     }
     if node.kind == .AWAIT_EXPRESSION {
-        yield_expr := cast(*Ast_Yield_Expression) node;
-        return node_contains_yield(yield_expr.argument);
+        yield_expression := cast(*Ast_Yield_Expression) node;
+        return node_contains_yield(yield_expression.argument);
     }
     if node.kind == .CALL_EXPRESSION {
-        call_expr := cast(*Ast_Call_Expression) node;
-        if node_contains_yield(call_expr.callee) return true;
-        for call_expr.arguments if node_contains_yield(it) return true;
+        call_expression := cast(*Ast_Call_Expression) node;
+        if node_contains_yield(call_expression.callee) return true;
+        for call_expression.arguments if node_contains_yield(it) return true;
     }
     if node.kind == .SPREAD_ELEMENT {
-        spread := cast(*Ast_Spread_Element) node;
-        return node_contains_yield(spread.argument);
+        spread_element := cast(*Ast_Spread_Element) node;
+        return node_contains_yield(spread_element.argument);
     }
     if node.kind == .ARRAY_LITERAL {
-        arr := cast(*Ast_Array_Literal) node;
-        for arr.elements if node_contains_yield(it) return true;
+        array_literal := cast(*Ast_Array_Literal) node;
+        for array_literal.elements if node_contains_yield(it) return true;
     }
     if node.kind == .OBJECT_LITERAL {
-        obj := cast(*Ast_Object_Literal) node;
-        for obj.properties {
-            if node_contains_yield(it.key_expr) || node_contains_yield(it.value) return true;
+        object_literal := cast(*Ast_Object_Literal) node;
+        for object_literal.properties {
+            if node_contains_yield(it.key_expression) || node_contains_yield(it.value) return true;
         }
     }
     return false;
@@ -946,46 +1559,46 @@ is_strict_future_reserved_word :: (name: string) -> bool {
 }
 
 validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body: *Ast_Node, is_async: bool = false, is_generator: bool = false) {
-    for p: parameters {
-        if !p continue;
-        param_name := "";
+    for parameter: parameters {
+        if !parameter continue;
+        parameter_name := "";
 
-        if p.kind == .IDENTIFIER {
-            param_name = (cast(*Ast_Identifier) p).name;
-        } else if p.kind == .SPREAD_ELEMENT {
-            spread := cast(*Ast_Spread_Element) p;
-            if spread.argument && spread.argument.kind == .IDENTIFIER {
-                param_name = (cast(*Ast_Identifier) spread.argument).name;
+        if parameter.kind == .IDENTIFIER {
+            parameter_name = (cast(*Ast_Identifier) parameter).name;
+        } else if parameter.kind == .SPREAD_ELEMENT {
+            spread_element := cast(*Ast_Spread_Element) parameter;
+            if spread_element.argument && spread_element.argument.kind == .IDENTIFIER {
+                parameter_name = (cast(*Ast_Identifier) spread_element.argument).name;
             }
-        } else if p.kind == .ASSIGNMENT_EXPRESSION {
-            assign_pat := cast(*Ast_Assignment_Expression) p;
-            if assign_pat.left && assign_pat.left.kind == .IDENTIFIER {
-                param_name = (cast(*Ast_Identifier) assign_pat.left).name;
+        } else if parameter.kind == .ASSIGNMENT_EXPRESSION {
+            assignment_pattern := cast(*Ast_Assignment_Expression) parameter;
+            if assignment_pattern.left && assignment_pattern.left.kind == .IDENTIFIER {
+                parameter_name = (cast(*Ast_Identifier) assignment_pattern.left).name;
             }
         }
 
-        if param_name.count > 0 && is_reserved_word(param_name) {
-            tok := Token.{ line = p.line, column = p.column, text = param_name };
-            report_parse_error(parser, tok, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", param_name));
+        if parameter_name.count > 0 && is_reserved_word(parameter_name) {
+            token := Token.{ line = parameter.line, column = parameter.column, text = parameter_name };
+            report_parse_error(parser, token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name", parameter_name));
             return;
         }
     }
 
     if is_async {
-        for p: parameters {
-            if node_contains_await(p) {
-                tok := Token.{ line = p.line, column = p.column, text = "await" };
-                report_parse_error(parser, tok, "SyntaxError: await expression not allowed in function parameters");
+        for parameter: parameters {
+            if node_contains_await(parameter) {
+                token := Token.{ line = parameter.line, column = parameter.column, text = "await" };
+                report_parse_error(parser, token, "SyntaxError: await expression not allowed in function parameters");
                 return;
             }
         }
     }
 
     if is_generator {
-        for p: parameters {
-            if node_contains_yield(p) {
-                tok := Token.{ line = p.line, column = p.column, text = "yield" };
-                report_parse_error(parser, tok, "SyntaxError: yield expression not allowed in function parameters");
+        for parameter: parameters {
+            if node_contains_yield(parameter) {
+                token := Token.{ line = parameter.line, column = parameter.column, text = "yield" };
+                report_parse_error(parser, token, "SyntaxError: yield expression not allowed in function parameters");
                 return;
             }
         }
@@ -996,14 +1609,14 @@ validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body
     is_strict := false;
 
     if body.kind == .BLOCK_STATEMENT {
-        block := cast(*Ast_Block_Statement) body;
-        if block.body.count > 0 {
-            first_stmt := block.body[0];
-            if first_stmt.kind == .EXPRESSION_STATEMENT {
-                expr_stmt := cast(*Ast_Expression_Statement) first_stmt;
-                if expr_stmt.expression && expr_stmt.expression.kind == .LITERAL_STRING {
-                    str_lit := cast(*Ast_Literal_String) expr_stmt.expression;
-                    if str_lit.value == "use strict" {
+        block_statement := cast(*Ast_Block_Statement) body;
+        if block_statement.body.count > 0 {
+            first_statement := block_statement.body[0];
+            if first_statement.kind == .EXPRESSION_STATEMENT {
+                expression_statement := cast(*Ast_Expression_Statement) first_statement;
+                if expression_statement.expression && expression_statement.expression.kind == .LITERAL_STRING {
+                    string_literal := cast(*Ast_Literal_String) expression_statement.expression;
+                    if string_literal.value == "use strict" {
                         is_strict = true;
                     }
                 }
@@ -1015,43 +1628,43 @@ validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body
         seen_names: Table(string, bool);
         seen_names.allocator = temp;
 
-        for p: parameters {
-            if !p continue;
-            param_name := "";
+        for parameter: parameters {
+            if !parameter continue;
+            parameter_name := "";
 
-            if p.kind == .IDENTIFIER {
-                param_name = (cast(*Ast_Identifier) p).name;
-            } else if p.kind == .SPREAD_ELEMENT {
-                spread := cast(*Ast_Spread_Element) p;
-                if spread.argument && spread.argument.kind == .IDENTIFIER {
-                    param_name = (cast(*Ast_Identifier) spread.argument).name;
+            if parameter.kind == .IDENTIFIER {
+                parameter_name = (cast(*Ast_Identifier) parameter).name;
+            } else if parameter.kind == .SPREAD_ELEMENT {
+                spread_element := cast(*Ast_Spread_Element) parameter;
+                if spread_element.argument && spread_element.argument.kind == .IDENTIFIER {
+                    parameter_name = (cast(*Ast_Identifier) spread_element.argument).name;
                 }
-            } else if p.kind == .ASSIGNMENT_EXPRESSION {
-                assign_pat := cast(*Ast_Assignment_Expression) p;
-                if assign_pat.left && assign_pat.left.kind == .IDENTIFIER {
-                    param_name = (cast(*Ast_Identifier) assign_pat.left).name;
+            } else if parameter.kind == .ASSIGNMENT_EXPRESSION {
+                assignment_pattern := cast(*Ast_Assignment_Expression) parameter;
+                if assignment_pattern.left && assignment_pattern.left.kind == .IDENTIFIER {
+                    parameter_name = (cast(*Ast_Identifier) assignment_pattern.left).name;
                 }
             }
 
-            if param_name.count > 0 {
-                if param_name == "eval" || param_name == "arguments" {
-                    tok := Token.{ line = p.line, column = p.column, text = param_name };
-                    report_parse_error(parser, tok, tprint("SyntaxError: Parameter name '%' is not allowed in strict mode", param_name));
+            if parameter_name.count > 0 {
+                if parameter_name == "eval" || parameter_name == "arguments" {
+                    token := Token.{ line = parameter.line, column = parameter.column, text = parameter_name };
+                    report_parse_error(parser, token, tprint("SyntaxError: Parameter name '%' is not allowed in strict mode", parameter_name));
                     return;
                 }
 
-                if is_strict_future_reserved_word(param_name) {
-                    tok := Token.{ line = p.line, column = p.column, text = param_name };
-                    report_parse_error(parser, tok, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name in strict mode", param_name));
+                if is_strict_future_reserved_word(parameter_name) {
+                    token := Token.{ line = parameter.line, column = parameter.column, text = parameter_name };
+                    report_parse_error(parser, token, tprint("SyntaxError: Reserved word '%' cannot be used as a parameter name in strict mode", parameter_name));
                     return;
                 }
 
-                if table_contains(*seen_names, param_name) {
-                    tok := Token.{ line = p.line, column = p.column, text = param_name };
-                    report_parse_error(parser, tok, tprint("SyntaxError: Duplicate parameter name '%' not allowed in strict mode", param_name));
+                if table_contains(*seen_names, parameter_name) {
+                    token := Token.{ line = parameter.line, column = parameter.column, text = parameter_name };
+                    report_parse_error(parser, token, tprint("SyntaxError: Duplicate parameter name '%' not allowed in strict mode", parameter_name));
                     return;
                 }
-                table_add(*seen_names, param_name, true);
+                table_add(*seen_names, parameter_name, true);
             }
         }
     }
@@ -1116,9 +1729,9 @@ parse_assignment :: (parser: *Parser) -> *Ast_Node {
         advance(parser);
 
         if parser.is_strict && left.kind == .IDENTIFIER {
-            id := cast(*Ast_Identifier) left;
-            if id.name == "eval" || id.name == "arguments" {
-                report_parse_error(parser, Token.{ line = id.line, column = id.column, text = id.name }, tprint("SyntaxError: Cannot assign to '%' in strict mode", id.name));
+            identifier := cast(*Ast_Identifier) left;
+            if identifier.name == "eval" || identifier.name == "arguments" {
+                report_parse_error(parser, Token.{ line = identifier.line, column = identifier.column, text = identifier.name }, tprint("SyntaxError: Cannot assign to '%' in strict mode", identifier.name));
             }
         }
 
@@ -1185,10 +1798,10 @@ parse_binary :: (parser: *Parser, precedence: int) -> *Ast_Node {
 
         advance(parser);
 
-        p := next_precedence;
-        if token.text == "**" p -= 1;
+        precedence_value := next_precedence;
+        if token.text == "**" precedence_value -= 1;
 
-        right := parse_binary(parser, p);
+        right := parse_binary(parser, precedence_value);
 
         if token.text == "&&" || token.text == "||" || token.text == "??" {
             node := New(Ast_Logical_Expression);
@@ -1227,8 +1840,8 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
         advance(parser);
 
         if token.text == "++" || token.text == "--" {
-            arg := parse_unary(parser);
-            if !arg {
+            argument := parse_unary(parser);
+            if !argument {
                 report_parse_error(parser, token, tprint("SyntaxError: Unexpected token '%' (PUNCTUATION)", token.text));
                 return null;
             }
@@ -1239,7 +1852,7 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
             node.column   = token.column;
             node.op       = token.text;
             node.prefix   = true;
-            node.argument = arg;
+            node.argument = argument;
 
             return xx node;
         }
@@ -1261,8 +1874,8 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
         }
 
         if token.text == "await" {
-            arg := parse_expression(parser);
-            if !arg {
+            argument := parse_expression(parser);
+            if !argument {
                 report_parse_error(parser, token, "SyntaxError: Expected expression after await");
                 return null;
             }
@@ -1271,7 +1884,7 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
             node.kind     = .AWAIT_EXPRESSION;
             node.line     = token.line;
             node.column   = token.column;
-            node.argument = arg;
+            node.argument = argument;
 
             return xx node;
         }
@@ -1296,36 +1909,35 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
     return parse_postfix(parser);
 }
 
-get_precedence :: (op: string) -> int {
-    if op == "??"         return 1;
-    if op == "||"         return 2;
-    if op == "&&"         return 3;
-    if op == "|"          return 4;
-    if op == "^"          return 5;
-    if op == "&"          return 6;
-    if op == "=="         return 7;
-    if op == "!="         return 7;
-    if op == "==="        return 7;
-    if op == "!=="        return 7;
-    if op == "<"          return 8;
-    if op == ">"          return 8;
-    if op == "<="         return 8;
-    if op == ">="         return 8;
-    if op == "in"         return 8;
-    if op == "instanceof" return 8;
-    if op == "<<"         return 9;
-    if op == ">>"         return 9;
-    if op == ">>>"        return 9;
-    if op == "+"          return 10;
-    if op == "-"          return 10;
-    if op == "*"          return 11;
-    if op == "/"          return 11;
-    if op == "%"          return 11;
-    if op == "**"         return 12;
+get_precedence :: (operator_string: string) -> int {
+    if operator_string == "??"         return 1;
+    if operator_string == "||"         return 2;
+    if operator_string == "&&"         return 3;
+    if operator_string == "|"          return 4;
+    if operator_string == "^"          return 5;
+    if operator_string == "&"          return 6;
+    if operator_string == "=="         return 7;
+    if operator_string == "!="         return 7;
+    if operator_string == "==="        return 7;
+    if operator_string == "!=="        return 7;
+    if operator_string == "<"          return 8;
+    if operator_string == ">"          return 8;
+    if operator_string == "<="         return 8;
+    if operator_string == ">="         return 8;
+    if operator_string == "in"         return 8;
+    if operator_string == "instanceof" return 8;
+    if operator_string == "<<"         return 9;
+    if operator_string == ">>"         return 9;
+    if operator_string == ">>>"        return 9;
+    if operator_string == "+"          return 10;
+    if operator_string == "-"          return 10;
+    if operator_string == "*"          return 11;
+    if operator_string == "/"          return 11;
+    if operator_string == "%"          return 11;
+    if operator_string == "**"         return 12;
 
     return 0;
 }
-
 
 parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
     left := parse_primary(parser);
@@ -1356,12 +1968,12 @@ parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
                     if check(parser, "...") {
                         advance(parser);
 
-                        spread := new_node(parser, Ast_Spread_Element);
+                        spread_element := new_node(parser, Ast_Spread_Element);
 
-                        spread.kind     = .SPREAD_ELEMENT;
-                        spread.argument = parse_assignment(parser);
+                        spread_element.kind     = .SPREAD_ELEMENT;
+                        spread_element.argument = parse_assignment(parser);
 
-                        array_add(*call.arguments, xx spread);
+                        array_add(*call.arguments, xx spread_element);
                     } else {
                         argument := parse_expression(parser);
                         array_add(*call.arguments, xx argument);
@@ -1453,10 +2065,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
             node.kind   = .LITERAL_BIGINT;
             node.line   = token.line;
             node.column = token.column;
-            slice := clean_text;
-            slice.count -= 1;
-            val, _ := parse_string_to_bigint(slice);
-            node.value  = val;
+            slice_text := clean_text;
+            slice_text.count -= 1;
+            value, _ := parse_string_to_bigint(slice_text);
+            node.value  = value;
             node.text   = token.text;
             return xx node;
         }
@@ -1466,7 +2078,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
         node.kind   = .LITERAL_NUMBER;
         node.line   = token.line;
         node.column = token.column;
-        node.value  = parse_js_number_literal(clean_text);
+        node.value  = parse_number_literal(clean_text);
         node.text   = token.text;
 
         return xx node;
@@ -1525,36 +2137,36 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
             advance(parser);
             skip_whitespace_and_comments(parser);
 
-            next := peek(parser);
+            next_token := peek(parser);
 
-            if next.type == .IDENTIFIER && next.text == "function" {
-                func := parse_function_expression(parser, is_async = true);
+            if next_token.type == .IDENTIFIER && next_token.text == "function" {
+                function_expression := parse_function_expression(parser, is_async = true);
 
-                return xx func;
-            } else if next.type == .IDENTIFIER || (next.type == .PUNCTUATION && next.text == "(") {
+                return xx function_expression;
+            } else if next_token.type == .IDENTIFIER || (next_token.type == .PUNCTUATION && next_token.text == "(") {
                 is_arrow := false;
 
-                if next.type == .IDENTIFIER {
-                    t := parser.current;
+                if next_token.type == .IDENTIFIER {
+                    token_index := parser.current;
 
-                    while t < parser.tokens.count && (parser.tokens[t].type == .WHITESPACE || parser.tokens[t].type == .COMMENT) t += 1;
+                    while token_index < parser.tokens.count && (parser.tokens[token_index].type == .WHITESPACE || parser.tokens[token_index].type == .COMMENT) token_index += 1;
 
-                    if t < parser.tokens.count && parser.tokens[t].text == "=>" is_arrow = true;
+                    if token_index < parser.tokens.count && parser.tokens[token_index].text == "=>" is_arrow = true;
                 } else {
                     depth := 1;
-                    t     := parser.current + 1;
+                    token_index := parser.current + 1;
 
-                    while t < parser.tokens.count && depth > 0 {
-                        if      parser.tokens[t].text == "(" depth += 1;
-                        else if parser.tokens[t].text == ")" depth -= 1;
+                    while token_index < parser.tokens.count && depth > 0 {
+                        if      parser.tokens[token_index].text == "(" depth += 1;
+                        else if parser.tokens[token_index].text == ")" depth -= 1;
 
-                        t += 1;
+                        token_index += 1;
                     }
 
                     if depth == 0 {
-                        while t < parser.tokens.count && (parser.tokens[t].type == .WHITESPACE || parser.tokens[t].type == .COMMENT) t += 1;
+                        while token_index < parser.tokens.count && (parser.tokens[token_index].type == .WHITESPACE || parser.tokens[token_index].type == .COMMENT) token_index += 1;
 
-                        if t < parser.tokens.count && parser.tokens[t].text == "=>" is_arrow = true;
+                        if token_index < parser.tokens.count && parser.tokens[token_index].text == "=>" is_arrow = true;
                     }
                 }
 
@@ -1564,7 +2176,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     node.kind     = .ARROW_FUNCTION_EXPRESSION;
                     node.is_async = true;
 
-                    if next.type == .IDENTIFIER {
+                    if next_token.type == .IDENTIFIER {
                         parameter_token := advance(parser);
                         parameter := create_identifier(parameter_token);
 
@@ -1575,9 +2187,9 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                         if !check(parser, ")") {
                             while true {
                                 if parser.has_error break;
-                                param := parse_parameter_item(parser);
-                                array_add(*node.parameters, param);
-                                if param.kind == .SPREAD_ELEMENT break;
+                                parameter := parse_parameter_item(parser);
+                                array_add(*node.parameters, parameter);
+                                if parameter.kind == .SPREAD_ELEMENT break;
 
                                 skip_whitespace_and_comments(parser);
                                 if !match(parser, ",") break;
@@ -1709,28 +2321,28 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
         advance(parser);
 
         depth := 1;
-        t     := parser.current;
+        token_index := parser.current;
 
-        while t < parser.tokens.count && depth > 0 {
-            if      parser.tokens[t].text == "(" depth += 1;
-            else if parser.tokens[t].text == ")" depth -= 1;
+        while token_index < parser.tokens.count && depth > 0 {
+            if      parser.tokens[token_index].text == "(" depth += 1;
+            else if parser.tokens[token_index].text == ")" depth -= 1;
 
-            t += 1;
+            token_index += 1;
         }
 
         if depth == 0 {
-            while t < parser.tokens.count && (parser.tokens[t].type == .WHITESPACE || parser.tokens[t].type == .COMMENT) t += 1;
+            while token_index < parser.tokens.count && (parser.tokens[token_index].type == .WHITESPACE || parser.tokens[token_index].type == .COMMENT) token_index += 1;
 
-            if t < parser.tokens.count && parser.tokens[t].text == "=>" {
+            if token_index < parser.tokens.count && parser.tokens[token_index].text == "=>" {
                 node := new_node(parser, Ast_Arrow_Function_Expression);
                 node.kind = .ARROW_FUNCTION_EXPRESSION;
 
                 if !check(parser, ")") {
                     while true {
                         if parser.has_error break;
-                        param := parse_parameter_item(parser);
-                        array_add(*node.parameters, param);
-                        if param.kind == .SPREAD_ELEMENT break;
+                        parameter := parse_parameter_item(parser);
+                        array_add(*node.parameters, parameter);
+                        if parameter.kind == .SPREAD_ELEMENT break;
 
                         skip_whitespace_and_comments(parser);
                         if !match(parser, ",") break;
@@ -1757,14 +2369,14 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
         next_token := peek(parser);
         if next_token.type == .IDENTIFIER && next_token.text == "function" {
-            old_curr := parser.current;
-            func_expr := parse_function_expression(parser);
+            old_current_index := parser.current;
+            function_expression := parse_function_expression(parser);
             skip_whitespace_and_comments(parser);
             if check(parser, ")") {
                 consume(parser, ")");
-                return xx func_expr;
+                return xx function_expression;
             }
-            parser.current = old_curr;
+            parser.current = old_current_index;
         }
 
         expression := parse_expression(parser);
@@ -1807,12 +2419,12 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                 if check(parser, "...") {
                     advance(parser);
 
-                    spread := new_node(parser, Ast_Spread_Element);
+                    spread_element := new_node(parser, Ast_Spread_Element);
 
-                    spread.kind     = .SPREAD_ELEMENT;
-                    spread.argument = parse_assignment(parser);
+                    spread_element.kind     = .SPREAD_ELEMENT;
+                    spread_element.argument = parse_assignment(parser);
 
-                    array_add(*node.elements, xx spread);
+                    array_add(*node.elements, xx spread_element);
                 } else {
                     element := parse_expression(parser);
                     array_add(*node.elements, xx element);
@@ -1849,14 +2461,14 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                 if check(parser, "...") {
                     advance(parser);
 
-                    spread := new_node(parser, Ast_Spread_Element);
+                    spread_element := new_node(parser, Ast_Spread_Element);
 
-                    spread.kind     = .SPREAD_ELEMENT;
-                    spread.argument = parse_assignment(parser);
+                    spread_element.kind     = .SPREAD_ELEMENT;
+                    spread_element.argument = parse_assignment(parser);
 
                     property := Ast_Object_Property.{
                         flags = .SPREAD,
-                        value = xx spread,
+                        value = xx spread_element,
                     };
 
                     array_add(*node.properties, property);
@@ -1871,28 +2483,28 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                         if next_token.text == "*" {
                             is_async = true;
                         } else if next_token.text == "[" {
-                            t := parser.current + 1;
+                            token_index := parser.current + 1;
                             bracket_depth := 0;
-                            while t < parser.tokens.count {
-                                if parser.tokens[t].text == "[" bracket_depth += 1;
-                                else if parser.tokens[t].text == "]" {
+                            while token_index < parser.tokens.count {
+                                if parser.tokens[token_index].text == "[" bracket_depth += 1;
+                                else if parser.tokens[token_index].text == "]" {
                                     bracket_depth -= 1;
                                     if bracket_depth == 0 {
-                                        t_next := t + 1;
-                                        while t_next < parser.tokens.count && (parser.tokens[t_next].type == .WHITESPACE || parser.tokens[t_next].type == .COMMENT) {
-                                            t_next += 1;
+                                        next_token_index := token_index + 1;
+                                        while next_token_index < parser.tokens.count && (parser.tokens[next_token_index].type == .WHITESPACE || parser.tokens[next_token_index].type == .COMMENT) {
+                                            next_token_index += 1;
                                         }
-                                        if t_next < parser.tokens.count && parser.tokens[t_next].text == "(" {
+                                        if next_token_index < parser.tokens.count && parser.tokens[next_token_index].text == "(" {
                                             is_async = true;
                                         }
                                         break;
                                     }
                                 }
-                                t += 1;
+                                token_index += 1;
                             }
                         } else if next_token.type == .IDENTIFIER || next_token.type == .STRING || next_token.type == .NUMBER {
-                            after_key := peek_non_whitespace(parser, 2);
-                            if after_key.text == "(" {
+                            after_key_token := peek_non_whitespace(parser, 2);
+                            if after_key_token.text == "(" {
                                 is_async = true;
                             }
                         }
@@ -1904,29 +2516,29 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     } else if first_token.type == .IDENTIFIER && (first_token.text == "get" || first_token.text == "set") {
                         next_token := peek_non_whitespace(parser, 1);
                         if next_token.text == "[" {
-                            t := parser.current + 1;
+                            token_index := parser.current + 1;
                             bracket_depth := 0;
-                            while t < parser.tokens.count {
-                                if parser.tokens[t].text == "[" bracket_depth += 1;
-                                else if parser.tokens[t].text == "]" {
+                            while token_index < parser.tokens.count {
+                                if parser.tokens[token_index].text == "[" bracket_depth += 1;
+                                else if parser.tokens[token_index].text == "]" {
                                     bracket_depth -= 1;
                                     if bracket_depth == 0 {
-                                        t_next := t + 1;
-                                        while t_next < parser.tokens.count && (parser.tokens[t_next].type == .WHITESPACE || parser.tokens[t_next].type == .COMMENT) {
-                                            t_next += 1;
+                                        next_token_index := token_index + 1;
+                                        while next_token_index < parser.tokens.count && (parser.tokens[next_token_index].type == .WHITESPACE || parser.tokens[next_token_index].type == .COMMENT) {
+                                            next_token_index += 1;
                                         }
-                                        if t_next < parser.tokens.count && parser.tokens[t_next].text == "(" {
+                                        if next_token_index < parser.tokens.count && parser.tokens[next_token_index].text == "(" {
                                             if first_token.text == "get" is_getter = true;
                                             else                         is_setter = true;
                                         }
                                         break;
                                     }
                                 }
-                                t += 1;
+                                token_index += 1;
                             }
                         } else if next_token.type == .IDENTIFIER || next_token.type == .STRING || next_token.type == .NUMBER {
-                            after_key := peek_non_whitespace(parser, 2);
-                            if after_key.text == "(" {
+                            after_key_token := peek_non_whitespace(parser, 2);
+                            if after_key_token.text == "(" {
                                 if first_token.text == "get" is_getter = true;
                                 else                         is_setter = true;
                             }
@@ -1953,14 +2565,14 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     }
 
                     is_computed := false;
-                    key_expr: *Ast_Node = null;
+                    key_expression: *Ast_Node = null;
                     key_text: string;
 
                     if key_token.text == "[" {
                         is_computed = true;
                         advance(parser); // consume [
                         skip_whitespace_and_comments(parser);
-                        key_expr = parse_expression(parser);
+                        key_expression = parse_expression(parser);
                         skip_whitespace_and_comments(parser);
                         consume(parser, "]");
                     } else {
@@ -1984,22 +2596,22 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                     if is_getter || is_setter {
                         consume(parser, "(");
-                        func := new_node(parser, Ast_Function_Expression);
-                        func.kind = .FUNCTION_EXPRESSION;
+                        function_expression := new_node(parser, Ast_Function_Expression);
+                        function_expression.kind = .FUNCTION_EXPRESSION;
 
                         if is_setter {
                             skip_whitespace_and_comments(parser);
-                            param_token := consume(parser, .IDENTIFIER);
-                            parameter := create_identifier(param_token);
-                            array_add(*func.parameters, xx parameter);
+                            parameter_token := consume(parser, .IDENTIFIER);
+                            parameter := create_identifier(parameter_token);
+                            array_add(*function_expression.parameters, xx parameter);
                         }
 
                         skip_whitespace_and_comments(parser);
                         consume(parser, ")");
                         skip_whitespace_and_comments(parser);
-                        func.body = parse_block_statement(parser);
+                        function_expression.body = parse_block_statement(parser);
 
-                        value = xx func;
+                        value = xx function_expression;
                     } else if match(parser, ":") {
                         if is_generator || is_async {
                             report_parse_error(parser, key_token, "Unexpected ':' after generator or async modifier");
@@ -2010,17 +2622,17 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         value = parse_expression(parser);
                     } else if match(parser, "(") {
-                        func := new_node(parser, Ast_Function_Expression);
-                        func.kind = .FUNCTION_EXPRESSION;
-                        func.is_async = is_async;
-                        func.is_generator = is_generator;
+                        function_expression := new_node(parser, Ast_Function_Expression);
+                        function_expression.kind = .FUNCTION_EXPRESSION;
+                        function_expression.is_async = is_async;
+                        function_expression.is_generator = is_generator;
 
                         if !check(parser, ")") {
                             while true {
                                 if parser.has_error break;
-                                param := parse_parameter_item(parser);
-                                array_add(*func.parameters, param);
-                                if param.kind == .SPREAD_ELEMENT break;
+                                parameter := parse_parameter_item(parser);
+                                array_add(*function_expression.parameters, parameter);
+                                if parameter.kind == .SPREAD_ELEMENT break;
 
                                 skip_whitespace_and_comments(parser);
                                 if !match(parser, ",") break;
@@ -2031,10 +2643,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         consume(parser, ")");
                         skip_whitespace_and_comments(parser);
-                        func.body = parse_block_statement(parser);
-                        validate_function_parameters(parser, func.parameters, xx func.body, func.is_async, func.is_generator);
+                        function_expression.body = parse_block_statement(parser);
+                        validate_function_parameters(parser, function_expression.parameters, xx function_expression.body, function_expression.is_async, function_expression.is_generator);
 
-                        value = xx func;
+                        value = xx function_expression;
                     } else {
                         if is_computed {
                             report_parse_error(parser, peek(parser), "Computed property must have a value or method definition");
@@ -2052,15 +2664,15 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                             skip_whitespace_and_comments(parser);
                             right := parse_assignment(parser);
 
-                            assign := new_node(parser, Ast_Assignment_Expression);
-                            assign.kind = .ASSIGNMENT_EXPRESSION;
-                            assign.line = identifier.line;
-                            assign.column = identifier.column;
-                            assign.op = "=";
-                            assign.left = xx identifier;
-                            assign.right = right;
+                            assignment := new_node(parser, Ast_Assignment_Expression);
+                            assignment.kind = .ASSIGNMENT_EXPRESSION;
+                            assignment.line = identifier.line;
+                            assignment.column = identifier.column;
+                            assignment.op = "=";
+                            assignment.left = xx identifier;
+                            assignment.right = right;
 
-                            value = xx assign;
+                            value = xx assignment;
                         } else {
                             value = xx identifier;
                         }
@@ -2072,10 +2684,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     if is_setter   property_flags |= .SETTER;
 
                     property := Ast_Object_Property.{
-                        key      = key_text,
-                        key_expr = key_expr,
-                        value    = value,
-                        flags    = property_flags,
+                        key            = key_text,
+                        key_expression = key_expression,
+                        value          = value,
+                        flags          = property_flags,
                     };
 
                     array_add(*node.properties, property);
@@ -2159,9 +2771,9 @@ parse_function_expression :: (parser: *Parser, is_async: bool = false) -> *Ast_F
     if !check(parser, ")") {
         while true {
             if parser.has_error break;
-            param := parse_parameter_item(parser);
-            array_add(*node.parameters, param);
-            if param.kind == .SPREAD_ELEMENT break;
+            parameter := parse_parameter_item(parser);
+            array_add(*node.parameters, parameter);
+            if parameter.kind == .SPREAD_ELEMENT break;
 
             skip_whitespace_and_comments(parser);
             if !match(parser, ",") break;
@@ -2231,14 +2843,14 @@ match :: (parser: *Parser, text: string) -> bool {
 }
 
 peek_non_whitespace :: (parser: *Parser, offset: int = 0) -> Token {
-    t := parser.current;
-    non_ws_count := 0;
-    while t < parser.tokens.count {
-        if parser.tokens[t].type != .WHITESPACE && parser.tokens[t].type != .COMMENT {
-            if non_ws_count == offset return parser.tokens[t];
-            non_ws_count += 1;
+    token_index := parser.current;
+    non_whitespace_count := 0;
+    while token_index < parser.tokens.count {
+        if parser.tokens[token_index].type != .WHITESPACE && parser.tokens[token_index].type != .COMMENT {
+            if non_whitespace_count == offset return parser.tokens[token_index];
+            non_whitespace_count += 1;
         }
-        t += 1;
+        token_index += 1;
     }
     return .{};
 }
@@ -2261,20 +2873,6 @@ consume :: (parser: *Parser, text: string) -> Token {
     report_parse_error(parser, token, "Expected token text '%', but got '%' (%)", text, token.text, token.type);
 
     return .{};
-}
-
-Parser :: struct {
-    code:    string;
-    tokens:  [] Token;
-    current: int;
-
-    last_token_line: int;
-
-    has_error: bool;
-    error_message: string;
-
-    allow_in: bool = true;
-    is_strict: bool = false;
 }
 
 can_insert_semicolon :: (parser: *Parser) -> bool {
@@ -2629,8 +3227,8 @@ parse_class_body :: (parser: *Parser) -> *Ast_Class_Body {
 
         if parser.has_error break;
 
-        method := parse_method_definition(parser);
-        array_add(*node.body, method);
+        method_definition := parse_method_definition(parser);
+        array_add(*node.body, method_definition);
 
         skip_whitespace_and_comments(parser);
     }
@@ -2741,16 +3339,16 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
             }
         } else if token.type == .STRING {
             literal_token := advance(parser);
-            str := new_node(parser, Ast_Literal_String);
-            str.kind = .LITERAL_STRING;
-            str.value = unescape_string(slice(literal_token.text, 1, literal_token.text.count - 2));
-            node.key = xx str;
+            string_literal := new_node(parser, Ast_Literal_String);
+            string_literal.kind = .LITERAL_STRING;
+            string_literal.value = unescape_string(slice(literal_token.text, 1, literal_token.text.count - 2));
+            node.key = xx string_literal;
         } else if token.type == .NUMBER {
             literal_token := advance(parser);
-            num := new_node(parser, Ast_Literal_Number);
-            num.kind = .LITERAL_NUMBER;
-            num.value = parse_js_number_literal(literal_token.text);
-            node.key = xx num;
+            number_literal := new_node(parser, Ast_Literal_Number);
+            number_literal.kind = .LITERAL_NUMBER;
+            number_literal.value = parse_number_literal(literal_token.text);
+            node.key = xx number_literal;
         } else {
             report_parse_error(parser, token, "Expected identifier, string, number, or '[' for class method name, but got % (%)", token.type, token.text);
         }
@@ -2758,19 +3356,19 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
 
     skip_whitespace_and_comments(parser);
 
-    func := new_node(parser, Ast_Function_Expression);
-    func.kind = .FUNCTION_EXPRESSION;
-    func.is_async = is_async;
-    func.is_generator = is_generator;
+    function_expression := new_node(parser, Ast_Function_Expression);
+    function_expression.kind = .FUNCTION_EXPRESSION;
+    function_expression.is_async = is_async;
+    function_expression.is_generator = is_generator;
 
     consume(parser, "(");
 
     if !check(parser, ")") {
         while true {
             if parser.has_error break;
-            param := parse_parameter_item(parser);
-            array_add(*func.parameters, param);
-            if param.kind == .SPREAD_ELEMENT break;
+            parameter := parse_parameter_item(parser);
+            array_add(*function_expression.parameters, parameter);
+            if parameter.kind == .SPREAD_ELEMENT break;
 
             skip_whitespace_and_comments(parser);
             if !match(parser, ",") break;
@@ -2782,14 +3380,14 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
     consume(parser, ")");
     skip_whitespace_and_comments(parser);
 
-    func.body = parse_block_statement(parser);
-    validate_function_parameters(parser, func.parameters, xx func.body, func.is_async, func.is_generator);
-    node.value = xx func;
+    function_expression.body = parse_block_statement(parser);
+    validate_function_parameters(parser, function_expression.parameters, xx function_expression.body, function_expression.is_async, function_expression.is_generator);
+    node.value = xx function_expression;
 
     return node;
 }
 
-report_parse_error :: (parser: *Parser, token: Token, message: string, args: ..Any) {
+report_parse_error :: (parser: *Parser, token: Token, message: string, arguments: ..Any) {
     if parser.has_error return;
     parser.has_error = true;
 
@@ -2797,29 +3395,29 @@ report_parse_error :: (parser: *Parser, token: Token, message: string, args: ..A
     builder.allocator = temp;
 
     print_to_builder(*builder, "Unknown JavaScript: Parse Error at line %, column %: ", token.line, token.column);
-    print_to_builder(*builder, message, ..args);
+    print_to_builder(*builder, message, ..arguments);
     print_to_builder(*builder, "\n\n");
 
     line      := token.line;
     column    := token.column;
-    error_ptr := token.text.data;
+    error_pointer := token.text.data;
     code      := parser.code;
 
-    if !error_ptr || error_ptr < code.data || error_ptr > code.data + code.count {
-        error_ptr = ifx code.count > 0 then code.data else null;
+    if !error_pointer || error_pointer < code.data || error_pointer > code.data + code.count {
+        error_pointer = ifx code.count > 0 then code.data else null;
     }
 
-    if !error_ptr {
+    if !error_pointer {
         parser.error_message = builder_to_string(*builder);
         return;
     }
 
-    line_start := error_ptr;
+    line_start := error_pointer;
     while line_start > code.data && (line_start - 1).* != "\n" {
         line_start -= 1;
     }
 
-    line_end := error_ptr;
+    line_end := error_pointer;
     while line_end < code.data + code.count && line_end.* != "\n" {
         line_end += 1;
     }
@@ -2891,18 +3489,18 @@ report_parse_error :: (parser: *Parser, token: Token, message: string, args: ..A
     parser.error_message = builder_to_string(*builder);
 }
 
-unescape_string :: (s: string) -> string {
-    if !contains(s, "\\") return copy_string(s);
+unescape_string :: (source_string: string) -> string {
+    if !contains(source_string, "\\") return copy_string(source_string);
 
     builder: String_Builder;
 
-    i := 0;
+    index := 0;
 
-    while i < s.count {
-        if s[i] == #char "\\" && i + 1 < s.count {
-            i += 1;
-            c := s[i];
-            if c == {
+    while index < source_string.count {
+        if source_string[index] == #char "\\" && index + 1 < source_string.count {
+            index += 1;
+            character := source_string[index];
+            if character == {
                 case #char "n";  append(*builder, "\n");
                 case #char "r";  append(*builder, "\r");
                 case #char "t";  append(*builder, "\t");
@@ -2916,713 +3514,114 @@ unescape_string :: (s: string) -> string {
                 case #char "`";  append(*builder, "`");
                 case #char "/";  append(*builder, "/");
                 case #char "x";
-                    if i + 2 < s.count {
-                        hex_digit_1 := hex_value(s[i+1]);
-                        hex_digit_2 := hex_value(s[i+2]);
+                    if index + 2 < source_string.count {
+                        hex_digit_1 := hex_value(source_string[index+1]);
+                        hex_digit_2 := hex_value(source_string[index+2]);
                         if hex_digit_1 >= 0 && hex_digit_2 >= 0 {
                             byte_value := cast(u8) ((hex_digit_1 << 4) | hex_digit_2);
                             append(*builder, byte_value);
-                            i += 2;
+                            index += 2;
                         } else {
-                            append(*builder, c);
+                            append(*builder, character);
                         }
                     } else {
-                        append(*builder, c);
+                        append(*builder, character);
                     }
                 case #char "u";
-                    if i + 5 < s.count && s[i+1] == #char "{" {
-                        end_index := i + 2;
+                    if index + 5 < source_string.count && source_string[index+1] == #char "{" {
+                        end_index := index + 2;
                         code_point_value: u32 = 0;
                         valid := true;
-                        while end_index < s.count && s[end_index] != #char "}" {
-                            hex_char_value := hex_value(s[end_index]);
-                            if hex_char_value < 0 { valid = false; break; }
-                            code_point_value = (code_point_value << 4) | cast(u32) hex_char_value;
+                        while end_index < source_string.count && source_string[end_index] != #char "}" {
+                            hex_character_value := hex_value(source_string[end_index]);
+                            if hex_character_value < 0 { valid = false; break; }
+                            code_point_value = (code_point_value << 4) | cast(u32) hex_character_value;
                             end_index += 1;
                         }
-                        if valid && end_index < s.count && s[end_index] == #char "}" {
-                            append_utf8_cp_builder(*builder, code_point_value);
-                            i = end_index;
+                        if valid && end_index < source_string.count && source_string[end_index] == #char "}" {
+                            append_utf8_code_point_builder(*builder, code_point_value);
+                            index = end_index;
                         } else {
-                            append(*builder, c);
+                            append(*builder, character);
                         }
-                    } else if i + 4 < s.count {
-                        hex_digit_1 := hex_value(s[i+1]);
-                        hex_digit_2 := hex_value(s[i+2]);
-                        hex_digit_3 := hex_value(s[i+3]);
-                        hex_digit_4 := hex_value(s[i+4]);
+                    } else if index + 4 < source_string.count {
+                        hex_digit_1 := hex_value(source_string[index+1]);
+                        hex_digit_2 := hex_value(source_string[index+2]);
+                        hex_digit_3 := hex_value(source_string[index+3]);
+                        hex_digit_4 := hex_value(source_string[index+4]);
                         if hex_digit_1 >= 0 && hex_digit_2 >= 0 && hex_digit_3 >= 0 && hex_digit_4 >= 0 {
                             code_point_value := cast(u32) ((hex_digit_1 << 12) | (hex_digit_2 << 8) | (hex_digit_3 << 4) | hex_digit_4);
-                            append_utf8_cp_builder(*builder, code_point_value);
-                            i += 4;
+                            append_utf8_code_point_builder(*builder, code_point_value);
+                            index += 4;
                         } else {
-                            append(*builder, c);
+                            append(*builder, character);
                         }
                     } else {
-                        append(*builder, c);
+                        append(*builder, character);
                     }
-                case; append(*builder, c);
+                case; append(*builder, character);
             }
         } else {
-            append(*builder, s[i]);
+            append(*builder, source_string[index]);
         }
 
-        i += 1;
+        index += 1;
     }
 
     return builder_to_string(*builder);
 }
 
-#scope_file
+strip_underscores :: (text: string) -> string {
+    if find_index_from_left(text, #char "_") == -1 return text;
+    buffer := cast(*u8) talloc(text.count);
+    filtered_count := 0;
+    for index: 0..text.count-1 {
+        if text[index] != #char "_" {
+            buffer[filtered_count] = text[index];
+            filtered_count += 1;
+        }
+    }
+    result_string: string;
+    result_string.data = buffer;
+    result_string.count = filtered_count;
+    return result_string;
+}
 
-hex_value :: (c: u8) -> int {
-    if c >= #char "0" && c <= #char "9" return c - #char "0";
-    if c >= #char "a" && c <= #char "f" return c - #char "a" + 10;
-    if c >= #char "A" && c <= #char "F" return c - #char "A" + 10;
+hex_value :: (character: u8) -> int {
+    if character >= #char "0" && character <= #char "9" return character - #char "0";
+    if character >= #char "a" && character <= #char "f" return character - #char "a" + 10;
+    if character >= #char "A" && character <= #char "F" return character - #char "A" + 10;
     return -1;
 }
 
-append_utf8_cp_builder :: (builder: *String_Builder, cp: u32) {
-    if cp < 0x80 {
-        append(builder, cast(u8) cp);
-    } else if cp < 0x800 {
-        append(builder, cast(u8) (0xC0 | (cp >> 6)));
-        append(builder, cast(u8) (0x80 | (cp & 0x3F)));
-    } else if cp < 0x10000 {
-        append(builder, cast(u8) (0xE0 | (cp >> 12)));
-        append(builder, cast(u8) (0x80 | ((cp >> 6) & 0x3F)));
-        append(builder, cast(u8) (0x80 | (cp & 0x3F)));
+append_utf8_code_point_builder :: (builder: *String_Builder, code_point: u32) {
+    if code_point < 0x80 {
+        append(builder, cast(u8) code_point);
+    } else if code_point < 0x800 {
+        append(builder, cast(u8) (0xC0 | (code_point >> 6)));
+        append(builder, cast(u8) (0x80 | (code_point & 0x3F)));
+    } else if code_point < 0x10000 {
+        append(builder, cast(u8) (0xE0 | (code_point >> 12)));
+        append(builder, cast(u8) (0x80 | ((code_point >> 6) & 0x3F)));
+        append(builder, cast(u8) (0x80 | (code_point & 0x3F)));
     } else {
-        append(builder, cast(u8) (0xF0 | (cp >> 18)));
-        append(builder, cast(u8) (0x80 | ((cp >> 12) & 0x3F)));
-        append(builder, cast(u8) (0x80 | ((cp >> 6) & 0x3F)));
-        append(builder, cast(u8) (0x80 | (cp & 0x3F)));
+        append(builder, cast(u8) (0xF0 | (code_point >> 18)));
+        append(builder, cast(u8) (0x80 | ((code_point >> 12) & 0x3F)));
+        append(builder, cast(u8) (0x80 | ((code_point >> 6) & 0x3F)));
+        append(builder, cast(u8) (0x80 | (code_point & 0x3F)));
     }
 }
 
-#scope_export
+Parser :: struct {
+    code:    string;
+    tokens:  [] Token;
+    current: int;
 
-Ast_Kind :: enum {
-    PROGRAM;
-    VARIABLE_DECLARATION;
-    VARIABLE_DECLARATOR;
-    BINARY_EXPRESSION;
-    LITERAL_NUMBER;
-    LITERAL_BIGINT;
-    LITERAL_STRING;
-    LITERAL_REGEXP;
-    IDENTIFIER;
-    FUNCTION_DECLARATION;
-    CALL_EXPRESSION;
-    EXPRESSION_STATEMENT;
-    BLOCK_STATEMENT;
-    RETURN_STATEMENT;
-    ARRAY_LITERAL;
-    MEMBER_EXPRESSION;
-    OBJECT_LITERAL;
-    NEW_EXPRESSION;
-    FUNCTION_EXPRESSION;
-    ASSIGNMENT_EXPRESSION;
-    IF_STATEMENT;
-    THROW_STATEMENT;
-    WHILE_STATEMENT;
-    FOR_STATEMENT;
-    UNARY_EXPRESSION;
-    YIELD_EXPRESSION;
-    AWAIT_EXPRESSION;
-    THIS_EXPRESSION;
-    IMPORT_STATEMENT;
-    IMPORT_EXPRESSION;
-    EXPORT_STATEMENT;
-    TRY_STATEMENT;
-    FOR_OF_STATEMENT;
-    FOR_IN_STATEMENT;
-    BREAK_STATEMENT;
-    CONTINUE_STATEMENT;
-    DO_WHILE_STATEMENT;
-    WITH_STATEMENT;
-    UPDATE_EXPRESSION;
-    LOGICAL_EXPRESSION;
-    SWITCH_STATEMENT;
-    CASE_CLAUSE;
-    ARROW_FUNCTION_EXPRESSION;
-    CONDITIONAL_EXPRESSION;
-    TEMPLATE_LITERAL;
-    SPREAD_ELEMENT;
-    CLASS_DECLARATION;
-    CLASS_EXPRESSION;
-    CLASS_BODY;
-    METHOD_DEFINITION;
-    SUPER_EXPRESSION;
-    LABELED_STATEMENT;
-}
-
-Ast_Spread_Element :: struct {
-    using base: Ast_Node;
-    argument: *Ast_Node;
-}
-
-Ast_Node :: struct {
-    kind:   Ast_Kind;
-    line:   int;
-    column: int;
-}
-
-Ast_Template_Literal :: struct {
-    using base: Ast_Node;
-    quasis:      [..] string;
-    expressions: [..] *Ast_Node;
-}
-
-Ast_Conditional_Expression :: struct {
-    using base: Ast_Node;
-
-    test:       *Ast_Node;
-    consequent: *Ast_Node;
-    alternate:  *Ast_Node;
-}
-
-Ast_Labeled_Statement :: struct {
-    using base: Ast_Node;
-    label: string;
-    body:  *Ast_Node;
-}
-
-Ast_Break_Statement :: struct {
-    using base: Ast_Node;
-    label: string;
-}
-
-Ast_Continue_Statement :: struct {
-    using base: Ast_Node;
-    label: string;
-}
-
-Ast_Program :: struct {
-    using node: Ast_Node;
-
-    statements: [..] *Ast_Node;
+    last_token_line: int;
 
     has_error: bool;
     error_message: string;
-}
 
-Ast_If_Statement :: struct {
-    using base: Ast_Node;
-
-    condition:   *Ast_Node;
-    then_branch: *Ast_Node;
-    else_branch: *Ast_Node;
-}
-
-Ast_While_Statement :: struct {
-    using base: Ast_Node;
-
-    condition: *Ast_Node;
-    body:      *Ast_Node;
-}
-
-Ast_Do_While_Statement :: struct {
-    using base: Ast_Node;
-
-    body:      *Ast_Node;
-    condition: *Ast_Node;
-}
-
-Ast_With_Statement :: struct {
-    using base: Ast_Node;
-
-    object:    *Ast_Node;
-    body:      *Ast_Node;
-}
-
-Ast_For_Statement :: struct {
-    using base: Ast_Node;
-
-    init:      *Ast_Node;
-    condition: *Ast_Node;
-    update:    *Ast_Node;
-    body:      *Ast_Node;
-}
-
-Ast_For_Of_Statement :: struct {
-    using base: Ast_Node;
-
-    left:  *Ast_Node;
-    right: *Ast_Node;
-    body:  *Ast_Node;
-}
-
-Ast_For_In_Statement :: struct {
-    using base: Ast_Node;
-
-    left:  *Ast_Node;
-    right: *Ast_Node;
-    body:  *Ast_Node;
-}
-
-Ast_Throw_Statement :: struct {
-    using base: Ast_Node;
-
-    argument: *Ast_Node;
-}
-
-Ast_Variable_Declarator :: struct {
-    using base: Ast_Node;
-
-    identifier:       *Ast_Node;
-    init:             *Ast_Node;
-}
-
-Ast_Variable_Declaration :: struct {
-    using base: Ast_Node;
-
-    declaration_type: string;
-    declarations:     [..] *Ast_Variable_Declarator;
-}
-
-Ast_Binary_Expression :: struct {
-    using base: Ast_Node;
-
-    left:  *Ast_Node;
-    right: *Ast_Node;
-
-    op: string;
-}
-
-Ast_Literal_Number :: struct {
-    using base: Ast_Node;
-
-    value: float64;
-    text:  string;
-}
-
-Ast_Literal_BigInt :: struct {
-    using #as base: Ast_Node;
-    value: s64;
-    text:  string;
-}
-
-Ast_Literal_String :: struct {
-    using #as base: Ast_Node;
-
-    value: string;
-}
-
-Ast_Literal_RegExp :: struct {
-    using #as base: Ast_Node;
-
-    pattern: string;
-    flags: string;
-}
-
-Ast_Identifier :: struct {
-    using base: Ast_Node;
-
-    name: string;
-}
-
-Ast_Array_Literal :: struct {
-    using base: Ast_Node;
-
-    elements: [..] *Ast_Node;
-}
-
-Ast_Object_Property_Flags :: enum_flags u8 {
-    SPREAD;
-    COMPUTED;
-    GETTER;
-    SETTER;
-}
-
-Ast_Object_Property :: struct {
-    key:      string;
-    key_expr: *Ast_Node;
-    value:    *Ast_Node;
-    flags:    Ast_Object_Property_Flags;
-}
-
-Ast_Object_Literal :: struct {
-    using base: Ast_Node;
-
-    properties: [..] Ast_Object_Property;
-}
-
-Ast_Member_Expression :: struct {
-    using base: Ast_Node;
-
-    object:   *Ast_Node;
-    property: *Ast_Node;
-
-    computed: bool;
-}
-
-Ast_Function_Declaration :: struct {
-    using base: Ast_Node;
-    identifier: *Ast_Identifier;
-
-    parameters: [..] *Ast_Node;
-    body:       *Ast_Block_Statement;
-
-    is_generator: bool;
-    is_async:     bool;
-}
-
-Ast_Call_Expression :: struct {
-    using base: Ast_Node;
-
-    callee:    *Ast_Node;
-    arguments: [..] *Ast_Node;
-}
-
-Ast_New_Expression :: struct {
-    using base: Ast_Node;
-
-    callee:    *Ast_Node;
-    arguments: [..] *Ast_Node;
-}
-
-Ast_Function_Expression :: struct {
-    using base: Ast_Node;
-
-    identifier: *Ast_Identifier;
-    parameters: [..] *Ast_Node;
-    body:       *Ast_Block_Statement;
-
-    is_generator: bool;
-    is_async:     bool;
-}
-
-Ast_Arrow_Function_Expression :: struct {
-    using base: Ast_Node;
-
-    parameters: [..] *Ast_Node;
-    body:       *Ast_Node;
-
-    is_async: bool;
-}
-
-Ast_Assignment_Expression :: struct {
-    using base: Ast_Node;
-
-    left:  *Ast_Node;
-    right: *Ast_Node;
-
-    op: string;
-}
-
-Ast_Block_Statement :: struct {
-    using base: Ast_Node;
-
-    body: [..] *Ast_Node;
-}
-
-Ast_Expression_Statement :: struct {
-    using base: Ast_Node;
-
-    expression: *Ast_Node;
-}
-
-Ast_Return_Statement :: struct {
-    using base: Ast_Node;
-
-    argument: *Ast_Node;
-}
-
-Import_Specifier :: struct {
-    imported: *Ast_Identifier;
-    local:    *Ast_Identifier;
-}
-
-Ast_Import_Statement :: struct {
-    using base: Ast_Node;
-
-    source:           *Ast_Literal_String;
-    specifiers:       [..] Import_Specifier;
-    default_import:   *Ast_Identifier;
-    namespace_import: *Ast_Identifier;
-}
-
-Ast_Import_Expression :: struct {
-    using base: Ast_Node;
-
-    argument: *Ast_Node;
-}
-
-Export_Specifier :: struct {
-    local:    *Ast_Identifier;
-    exported: *Ast_Identifier;
-}
-
-Ast_Export_Statement :: struct {
-    using base: Ast_Node;
-
-    declaration: *Ast_Node;
-    is_default:  bool;
-    specifiers:  [..] Export_Specifier;
-    source:      *Ast_Literal_String;
-}
-
-Ast_Try_Statement :: struct {
-    using base: Ast_Node;
-
-    try_block:    *Ast_Block_Statement;
-    catch_block:  *Ast_Block_Statement;
-    finally_block: *Ast_Block_Statement;
-
-    catch_parameter: *Ast_Identifier;
-}
-
-Ast_Switch_Case :: struct {
-    using base: Ast_Node;
-
-    test:       *Ast_Node;
-    consequent: [..] *Ast_Node;
-}
-
-Ast_Switch_Statement :: struct {
-    using base: Ast_Node;
-
-    discriminant: *Ast_Node;
-    cases:        [..] *Ast_Switch_Case;
-}
-
-Ast_Unary_Expression :: struct {
-    using base: Ast_Node;
-
-    op:    string;
-    right: *Ast_Node;
-}
-
-Ast_Yield_Expression :: struct {
-    using base: Ast_Node;
-    argument: *Ast_Node;
-}
-
-Ast_Update_Expression :: struct {
-    using base: Ast_Node;
-    op:      string;
-    argument: *Ast_Node;
-    prefix:   bool;
-}
-
-Ast_Logical_Expression :: struct {
-    using base: Ast_Node;
-    left:  *Ast_Node;
-    right: *Ast_Node;
-    op:    string;
-}
-
-Ast_Class_Declaration :: struct {
-    using base: Ast_Node;
-
-    identifier:  *Ast_Node;
-    super_class: *Ast_Node;
-    body: *Ast_Class_Body;
-}
-
-Ast_Class_Expression :: struct {
-    using base: Ast_Node;
-
-    identifier:  *Ast_Node;
-    super_class: *Ast_Node;
-    body:        *Ast_Class_Body;
-}
-
-Ast_Class_Body :: struct {
-    using base: Ast_Node;
-
-    body: [..] *Ast_Method_Definition;
-}
-
-Ast_Method_Kind :: enum {
-    CONSTRUCTOR;
-    METHOD;
-    GET;
-    SET;
-}
-
-Ast_Method_Definition :: struct {
-    using base: Ast_Node;
-
-    key:   *Ast_Node;
-    value: *Ast_Node;
-
-    method_kind: Ast_Method_Kind;
-
-    is_static: bool;
-    computed:  bool;
-}
-
-Ast_Super_Expression :: struct {
-    using base: Ast_Node;
-}
-
-decode_utf8_char :: (s: string, index: int) -> codepoint: u32, len: int {
-    if index >= s.count return 0, 0;
-    b0 := s[index];
-    if b0 < 0x80 {
-        return cast(u32) b0, 1;
-    } else if (b0 & 0xE0) == 0xC0 {
-        if index + 1 >= s.count return 0, 1;
-        b1 := s[index + 1];
-        b0_32: u32 = b0 & 0x1F;
-        b1_32: u32 = b1 & 0x3F;
-        cp := (b0_32 << 6) | b1_32;
-        return cp, 2;
-    } else if (b0 & 0xF0) == 0xE0 {
-        if index + 2 >= s.count return 0, 1;
-        b1 := s[index + 1];
-        b2 := s[index + 2];
-        b0_32: u32 = b0 & 0x0F;
-        b1_32: u32 = b1 & 0x3F;
-        b2_32: u32 = b2 & 0x3F;
-        cp := (b0_32 << 12) | (b1_32 << 6) | b2_32;
-        return cp, 3;
-    } else if (b0 & 0xF8) == 0xF0 {
-        if index + 3 >= s.count return 0, 1;
-        b1 := s[index + 1];
-        b2 := s[index + 2];
-        b3 := s[index + 3];
-        b0_32: u32 = b0 & 0x07;
-        b1_32: u32 = b1 & 0x3F;
-        b2_32: u32 = b2 & 0x3F;
-        b3_32: u32 = b3 & 0x3F;
-        cp := (b0_32 << 18) | (b1_32 << 12) | (b2_32 << 6) | b3_32;
-        return cp, 4;
-    }
-    return 0, 1;
-}
-
-is_ecma_whitespace_or_line_terminator :: (cp: u32) -> bool {
-    if cp == 0x0009 || cp == 0x000A || cp == 0x000B || cp == 0x000C || cp == 0x000D || cp == 0x0020 {
-        return true;
-    }
-    if cp == 0x00A0 || cp == 0x1680 || cp == 0x2028 || cp == 0x2029 || cp == 0x202F || cp == 0x205F || cp == 0x3000 || cp == 0xFEFF {
-        return true;
-    }
-    if cp >= 0x2000 && cp <= 0x200A {
-        return true;
-    }
-    return false;
-}
-
-trim_ecma_whitespace :: (s: string) -> string {
-    start := 0;
-    while start < s.count {
-        cp, len := decode_utf8_char(s, start);
-        if is_ecma_whitespace_or_line_terminator(cp) {
-            start += len;
-        } else {
-            break;
-        }
-    }
-
-    last_non_ws := start;
-    idx := start;
-    while idx < s.count {
-        cp, len := decode_utf8_char(s, idx);
-        if !is_ecma_whitespace_or_line_terminator(cp) {
-            last_non_ws = idx + len;
-        }
-        idx += len;
-    }
-
-    if start >= last_non_ws return "";
-    return slice(s, start, last_non_ws - start);
-}
-
-trim_left_ecma_whitespace :: (s: string) -> string {
-    start := 0;
-    while start < s.count {
-        cp, len := decode_utf8_char(s, start);
-        if is_ecma_whitespace_or_line_terminator(cp) {
-            start += len;
-        } else {
-            break;
-        }
-    }
-    if start >= s.count return "";
-    return slice(s, start, s.count - start);
-}
-
-trim_right_ecma_whitespace :: (s: string) -> string {
-    last_non_ws := 0;
-    idx := 0;
-    while idx < s.count {
-        cp, len := decode_utf8_char(s, idx);
-        if !is_ecma_whitespace_or_line_terminator(cp) {
-            last_non_ws = idx + len;
-        }
-        idx += len;
-    }
-    if last_non_ws == 0 return "";
-    return slice(s, 0, last_non_ws);
-}
-
-strip_underscores :: (text: string) -> string {
-    if find_index_from_left(text, #char "_") == -1 return text;
-    buf := cast(*u8) talloc(text.count);
-    n := 0;
-    for i: 0..text.count-1 {
-        if text[i] != #char "_" {
-            buf[n] = text[i];
-            n += 1;
-        }
-    }
-    s: string;
-    s.data = buf;
-    s.count = n;
-    return s;
-}
-
-parse_js_number_literal :: (text: string) -> float64 {
-    s := trim_ecma_whitespace(text);
-    if !s return 0.0;
-    if s == "Infinity" || s == "+Infinity" return positive_infinity_value;
-    if s == "-Infinity" return negative_infinity_value;
-
-    if starts_with(s, "0x") || starts_with(s, "0X") {
-        val: u64 = 0;
-        if s.count <= 2 return not_a_number_value;
-        for i: 2..s.count-1 {
-            c := s[i];
-            digit: u64 = 0;
-            if c >= #char "0" && c <= #char "9" digit = cast(u64) (c - #char "0");
-            else if c >= #char "a" && c <= #char "f" digit = cast(u64) (c - #char "a" + 10);
-            else if c >= #char "A" && c <= #char "F" digit = cast(u64) (c - #char "A" + 10);
-            else return not_a_number_value;
-            val = (val << 4) | digit;
-        }
-        return cast(float64) val;
-    } else if starts_with(s, "0b") || starts_with(s, "0B") {
-        val: u64 = 0;
-        if s.count <= 2 return not_a_number_value;
-        for i: 2..s.count-1 {
-            c := s[i];
-            if c == #char "0" || c == #char "1" {
-                val = (val << 1) | cast(u64) (c - #char "0");
-            } else return not_a_number_value;
-        }
-        return cast(float64) val;
-    } else if starts_with(s, "0o") || starts_with(s, "0O") {
-        val: u64 = 0;
-        if s.count <= 2 return not_a_number_value;
-        for i: 2..s.count-1 {
-            c := s[i];
-            if c >= #char "0" && c <= #char "7" {
-                val = (val << 3) | cast(u64) (c - #char "0");
-            } else return not_a_number_value;
-        }
-        return cast(float64) val;
-    }
-
-    strtod :: (nptr: *u8, endptr: **u8) -> float64 #c_call #foreign libc;
-
-    c_str := temp_c_string(s);
-    endptr: *u8;
-    res := strtod(c_str, *endptr);
-    rem := to_string(endptr);
-    if trim_ecma_whitespace(rem).count > 0 return not_a_number_value;
-    return res;
+    allow_in: bool = true;
+    is_strict: bool = false;
 }

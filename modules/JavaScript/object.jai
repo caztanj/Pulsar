@@ -1,22 +1,3 @@
-get_property_or_undefined :: inline (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, has_receiver: bool = false, receiver: Value = .{}) -> Value {
-    found, result := lookup_property(vm, object, name, imm, has_receiver, receiver);
-    if found return result;
-    return .{ type = .UNDEFINED };
-}
-
-add_inline_cache :: inline (cache: *Inline_Cache, incoming_shape: *Shape, offset: s32, target_shape: *Shape = null) {
-    count := cast(int)cache.count;
-    if count >= PIC_SIZE return;
-
-    for i: 0..count - 1 if cache.shapes[i] == incoming_shape return;
-
-    cache.shapes[count]  = incoming_shape;
-    cache.offsets[count] = offset;
-    if target_shape cache.target_shapes[count] = target_shape;
-
-    cache.count += 1;
-}
-
 lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, has_receiver: bool = false, receiver: Value = .{}) -> found: bool, Value {
     is_all_digits := name.count > 0 && name[0] >= "0" && name[0] <= "9";
 
@@ -57,8 +38,8 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
 
         if is_all_digits {
             if is_typed_array(current.kind) {
-                len := get_typed_array_length(current);
-                if parsed_index >= 0 && parsed_index < len {
+                length := get_typed_array_length(current);
+                if parsed_index >= 0 && parsed_index < length {
                     return true, .{ type = .NUMBER, number = get_typed_array_element(current, parsed_index) };
                 }
                 return false, .{};
@@ -68,8 +49,8 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
         } else {
             if name == "length" {
                 if current.kind == .ARRAY {
-                    len := cast(float64) max(cast(u32) current.elements.count, current.array_length);
-                    return true, .{ type = .NUMBER, number = len };
+                    array_length_value := cast(float64) max(cast(u32) current.elements.count, current.array_length);
+                    return true, .{ type = .NUMBER, number = array_length_value };
                 }
                 if is_typed_array(current.kind) return true, .{ type = .NUMBER, number = cast(float64) get_typed_array_length(current) };
             }
@@ -129,11 +110,11 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
         }
 
         if !starts_with(name, "attr_") && !starts_with(name, "__") && current.kind == .PROXY {
-            offset_h, found_h := shape_lookup_property(current.shape, "handler", -1);
-            offset_t, found_t := shape_lookup_property(current.shape, "target", -1);
-            if found_h && found_t && offset_h < current.fields.count && offset_t < current.fields.count {
-                handler := current.fields[offset_h];
-                target  := current.fields[offset_t];
+            offset_handler, found_handler := shape_lookup_property(current.shape, "handler", -1);
+            offset_target, found_target := shape_lookup_property(current.shape, "target", -1);
+            if found_handler && found_target && offset_handler < current.fields.count && offset_target < current.fields.count {
+                handler := current.fields[offset_handler];
+                target  := current.fields[offset_target];
 
                 if handler.type == .NULL || handler.type == .UNDEFINED {
                     throw_exception(vm, "TypeError: Cannot perform 'get' on a proxy that has been revoked");
@@ -153,8 +134,8 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
                 }
 
                 if target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION {
-                    f, v := lookup_property(vm, target.object, name);
-                    return f, v;
+                    target_found, target_value := lookup_property(vm, target.object, name);
+                    return target_found, target_value;
                 }
             }
         }
@@ -165,15 +146,36 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
     return false, .{};
 }
 
+#scope_module
+
+get_property_or_undefined :: inline (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, has_receiver: bool = false, receiver: Value = .{}) -> Value {
+    found, result := lookup_property(vm, object, name, imm, has_receiver, receiver);
+    if found return result;
+    return .{ type = .UNDEFINED };
+}
+
+add_inline_cache :: inline (cache: *Inline_Cache, incoming_shape: *Shape, offset: s32, target_shape: *Shape = null) {
+    count := cast(int)cache.count;
+    if count >= PIC_SIZE return;
+
+    for cache_index: 0..count - 1 if cache.shapes[cache_index] == incoming_shape return;
+
+    cache.shapes[count]  = incoming_shape;
+    cache.offsets[count] = offset;
+    if target_shape cache.target_shapes[count] = target_shape;
+
+    cache.count += 1;
+}
+
 has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     if !object return false;
 
     if object.kind == .PROXY {
-        offset_h, found_h := shape_lookup_property(object.shape, "handler", -1);
-        offset_t, found_t := shape_lookup_property(object.shape, "target", -1);
-        if found_h && found_t && offset_h < object.fields.count && offset_t < object.fields.count {
-            handler := object.fields[offset_h];
-            target  := object.fields[offset_t];
+        offset_handler, found_handler := shape_lookup_property(object.shape, "handler", -1);
+        offset_target, found_target := shape_lookup_property(object.shape, "target", -1);
+        if found_handler && found_target && offset_handler < object.fields.count && offset_target < object.fields.count {
+            handler := object.fields[offset_handler];
+            target  := object.fields[offset_target];
 
             if handler.type == .NULL || handler.type == .UNDEFINED {
                 throw_exception(vm, "TypeError: Cannot perform 'has' on a proxy that has been revoked");
@@ -230,8 +232,8 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     while current {
         if is_all_digits {
             if is_typed_array(current.kind) {
-                len := get_typed_array_length(current);
-                if parsed_index < len return true;
+                length := get_typed_array_length(current);
+                if parsed_index < length return true;
             } else if parsed_index < current.elements.count {
                 if current.elements[parsed_index].type != .EMPTY return true;
             }
@@ -247,12 +249,12 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
             if current.shape {
                 if current.shape.has_accessors {
                     getter_name := tprint("%__getter__", name);
-                    offset_g, found_g := shape_lookup_property(current.shape, getter_name, -1);
-                    if found_g && offset_g < current.fields.count && current.fields[offset_g].type != .UNDEFINED return true;
+                    offset_getter, found_getter := shape_lookup_property(current.shape, getter_name, -1);
+                    if found_getter && offset_getter < current.fields.count && current.fields[offset_getter].type != .UNDEFINED return true;
 
                     setter_name := tprint("%__setter__", name);
-                    offset_s, found_s := shape_lookup_property(current.shape, setter_name, -1);
-                    if found_s && offset_s < current.fields.count && current.fields[offset_s].type != .UNDEFINED return true;
+                    offset_setter, found_setter := shape_lookup_property(current.shape, setter_name, -1);
+                    if found_setter && offset_setter < current.fields.count && current.fields[offset_setter].type != .UNDEFINED return true;
                 }
 
                 offset, found := shape_lookup_property(current.shape, name, -1);
@@ -267,11 +269,11 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
 }
 
 make_attr_name :: inline (prefix: string, name: string) -> string {
-    len := prefix.count + name.count;
-    buf := cast(*u8) talloc(len);
-    memcpy(buf, prefix.data, prefix.count);
-    memcpy(buf + prefix.count, name.data, name.count);
-    return string.{ count = len, data = buf };
+    length := prefix.count + name.count;
+    buffer := cast(*u8) talloc(length);
+    memcpy(buffer, prefix.data, prefix.count);
+    memcpy(buffer + prefix.count, name.data, name.count);
+    return string.{ count = length, data = buffer };
 }
 
 set_own_property :: inline (vm: *Vm, object: *Gc_Object, name: string, value: Value, imm: int = -1) {
@@ -298,9 +300,9 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         if object.shape {
             if object.shape.has_accessors {
                 setter_name := tprint("%__setter__", name);
-                offset_s, found_s := shape_lookup_property(object.shape, setter_name, -1);
-                if found_s && offset_s < object.fields.count && object.fields[offset_s].type != .UNDEFINED {
-                    setter_value := object.fields[offset_s];
+                offset_setter, found_setter := shape_lookup_property(object.shape, setter_name, -1);
+                if found_setter && offset_setter < object.fields.count && object.fields[offset_setter].type != .UNDEFINED {
+                    setter_value := object.fields[offset_setter];
                     if setter_value.type == .FUNCTION || setter_value.type == .NATIVE_FUNCTION {
                         this_value := Value.{ type = .OBJECT, object = object };
                         call_arguments: [1] Value = .[ value ];
@@ -309,21 +311,21 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
                     }
                 }
                 getter_name := tprint("%__getter__", name);
-                offset_g, found_g := shape_lookup_property(object.shape, getter_name, -1);
-                if found_g && offset_g < object.fields.count && object.fields[offset_g].type != .UNDEFINED {
+                offset_getter, found_getter := shape_lookup_property(object.shape, getter_name, -1);
+                if found_getter && offset_getter < object.fields.count && object.fields[offset_getter].type != .UNDEFINED {
                     return;
                 }
             }
 
-            offset_own, found_own := shape_lookup_property(object.shape, name, -1);
-            if found_own && offset_own < object.fields.count && object.fields[offset_own].type != .EMPTY {
+            offset_own_property, found_own_property := shape_lookup_property(object.shape, name, -1);
+            if found_own_property && offset_own_property < object.fields.count && object.fields[offset_own_property].type != .EMPTY {
                 if object.shape.has_attributes {
-                    offset_writ, found_writ := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
-                    if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
+                    offset_writable, found_writable := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
+                    if found_writable && offset_writable < object.fields.count && object.fields[offset_writable].type == .BOOLEAN && !object.fields[offset_writable].boolean {
                         return;
                     }
                 }
-                object.fields[offset_own] = value;
+                object.fields[offset_own_property] = value;
                 write_barrier(vm, object, value);
                 return;
             }
@@ -351,15 +353,15 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     // Check existing own element
     if parsed_digit_index >= 0 && parsed_digit_index < object.elements.count && object.elements[parsed_digit_index].type != .EMPTY {
         if !is_own && object.shape && object.shape.has_attributes {
-            offset_writ, found_writ := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
-            if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
+            offset_writable, found_writable := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
+            if found_writable && offset_writable < object.fields.count && object.fields[offset_writable].type == .BOOLEAN && !object.fields[offset_writable].boolean {
                 return;
             }
         }
 
         object.elements[parsed_digit_index] = value;
 
-        if object.mapped_registers_data && parsed_digit_index < object.mapped_param_count {
+        if object.mapped_registers_data && parsed_digit_index < object.mapped_parameter_count {
             object.mapped_registers_data[parsed_digit_index] = value;
         }
 
@@ -384,8 +386,8 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
                     }
                 }
                 getter_name := tprint("%__getter__", name);
-                offset_g, found_g := shape_lookup_property(current.shape, getter_name, -1);
-                if found_g && offset_g < current.fields.count && current.fields[offset_g].type != .UNDEFINED {
+                offset_getter, found_getter := shape_lookup_property(current.shape, getter_name, -1);
+                if found_getter && offset_getter < current.fields.count && current.fields[offset_getter].type != .UNDEFINED {
                     return;
                 }
             }
@@ -404,8 +406,8 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         }
 
         if is_typed_array(object.kind) {
-            len := get_typed_array_length(object);
-            if parsed >= 0 && parsed < len {
+            length := get_typed_array_length(object);
+            if parsed >= 0 && parsed < length {
                 set_typed_array_element(object, parsed, value_to_number(value));
             }
             return;
@@ -416,7 +418,7 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
 
             object.elements[parsed] = value;
 
-            if object.mapped_registers_data && parsed < object.mapped_param_count {
+            if object.mapped_registers_data && parsed < object.mapped_parameter_count {
                 object.mapped_registers_data[parsed] = value;
             }
 
@@ -445,15 +447,15 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
 
     if name == "length" || name == "name" {
         current := object;
-        is_func := false;
+        is_function := false;
         while current {
             if current == vm.function_prototype {
-                is_func = true;
+                is_function = true;
                 break;
             }
             current = current.prototype;
         }
-        if is_func {
+        if is_function {
             if object.shape {
                 offset, found := shape_lookup_property(object.shape, name, -1);
                 if found return;
@@ -462,19 +464,19 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     }
 
     if name == "prototype" {
-        is_native_func := false;
+        is_native_function := false;
         if object.realm {
-            for g: object.realm.globals {
-                if g.type == .NATIVE_FUNCTION && g.object == object {
-                    is_native_func = true;
+            for global_value: object.realm.globals {
+                if global_value.type == .NATIVE_FUNCTION && global_value.object == object {
+                    is_native_function = true;
                     break;
                 }
             }
         }
-        if !is_native_func && vm.async_function_constructor_object && object == vm.async_function_constructor_object {
-            is_native_func = true;
+        if !is_native_function && vm.async_function_constructor_object && object == vm.async_function_constructor_object {
+            is_native_function = true;
         }
-        if is_native_func {
+        if is_native_function {
             if object.shape {
                 offset, found := shape_lookup_property(object.shape, name, -1);
                 if found return;
@@ -483,8 +485,8 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
     }
 
     if !is_own && !starts_with(name, "attr_") && object.shape && object.shape.has_attributes {
-        offset_writ, found_writ := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
-        if found_writ && offset_writ < object.fields.count && object.fields[offset_writ].type == .BOOLEAN && !object.fields[offset_writ].boolean {
+        offset_writable, found_writable := shape_lookup_property(object.shape, make_attr_name("attr_writable_", name), -1);
+        if found_writable && offset_writable < object.fields.count && object.fields[offset_writable].type == .BOOLEAN && !object.fields[offset_writable].boolean {
             return;
         }
     }
@@ -507,16 +509,16 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
 }
 
 add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: Native_Function, length: float64 = 0.0) {
-    fn_obj := allocate_object(vm);
-    fn_obj.prototype = vm.function_prototype;
-    fn_obj.is_not_constructor = true;
-    set_object_property(vm, fn_obj, "name", .{ type = .STRING, s = name });
-    set_object_property(vm, fn_obj, "length", .{ type = .NUMBER, number = length });
+    function_object := allocate_object(vm);
+    function_object.prototype = vm.function_prototype;
+    function_object.is_not_constructor = true;
+    set_object_property(vm, function_object, "name", .{ type = .STRING, s = name });
+    set_object_property(vm, function_object, "length", .{ type = .NUMBER, number = length });
 
     value := Value.{
         type            = .NATIVE_FUNCTION,
         native_function = function,
-        object          = fn_obj,
+        object          = function_object,
     };
 
     set_object_property(vm, prototype, name, value);
@@ -524,16 +526,16 @@ add_instance_method :: (vm: *Vm, prototype: *Gc_Object, name: string, function: 
 }
 
 add_static_method :: (vm: *Vm, object: *Gc_Object, name: string, function: Native_Function, length: float64 = 0.0) {
-    fn_obj := allocate_object(vm);
-    fn_obj.prototype = vm.function_prototype;
-    fn_obj.is_not_constructor = true;
-    set_object_property(vm, fn_obj, "name", .{ type = .STRING, s = name });
-    set_object_property(vm, fn_obj, "length", .{ type = .NUMBER, number = length });
+    function_object := allocate_object(vm);
+    function_object.prototype = vm.function_prototype;
+    function_object.is_not_constructor = true;
+    set_object_property(vm, function_object, "name", .{ type = .STRING, s = name });
+    set_object_property(vm, function_object, "length", .{ type = .NUMBER, number = length });
 
     value := Value.{
         type            = .NATIVE_FUNCTION,
         native_function = function,
-        object          = fn_obj,
+        object          = function_object,
     };
 
     set_object_property(vm, object, name, value);
@@ -579,8 +581,8 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
     allocated_name := copy_string(property_name,, context.default_allocator);
     array_add(*new_shape.property_names, allocated_name);
 
-    for v, k: current_shape.property_offsets {
-        table_set(*new_shape.property_offsets, k, v);
+    for property_offset, property_name_key: current_shape.property_offsets {
+        table_set(*new_shape.property_offsets, property_name_key, property_offset);
     }
     table_set(*new_shape.property_offsets, allocated_name, current_shape.next_offset);
 
@@ -599,7 +601,7 @@ shape_lookup_property :: inline (shape: *Shape, property_name: string, imm: int 
 
             array_resize(*shape.fast_offsets, imm + 1);
 
-            for i: old_count..shape.fast_offsets.count - 1 shape.fast_offsets[i] = -1;
+            for offset_index: old_count..shape.fast_offsets.count - 1 shape.fast_offsets[offset_index] = -1;
         }
 
         offset := shape.fast_offsets[imm];
@@ -628,15 +630,15 @@ shape_lookup_property :: inline (shape: *Shape, property_name: string, imm: int 
 }
 
 get_symbol_string_key :: (symbol_value: *Value, vm: *Vm = null) -> string {
-    desc := "";
+    description := "";
     if symbol_value.symbol_object && symbol_value.symbol_object.primitive_value.type == .STRING {
-        desc = symbol_value.symbol_object.primitive_value.s;
+        description = symbol_value.symbol_object.primitive_value.s;
     }
     key: string;
-    if desc.count > 0 && starts_with(desc, "Symbol.") {
-        key = tprint("@@%", desc);
+    if description.count > 0 && starts_with(description, "Symbol.") {
+        key = tprint("@@%", description);
     } else {
-        key = tprint("@@%_%", symbol_value.symbol_object, desc);
+        key = tprint("@@%_%", symbol_value.symbol_object, description);
     }
     if vm {
         table_set(*vm.symbol_values_by_key, copy_string(key), symbol_value.*);
@@ -665,36 +667,33 @@ is_constructor :: (vm: *Vm, value: Value) -> bool {
     return false;
 }
 
-is_callable_value :: (vm: *Vm, val: Value) -> bool {
-    if val.type == .FUNCTION || val.type == .NATIVE_FUNCTION return true;
-    if val.type == .OBJECT && val.object && val.object.kind == .PROXY return val.object.is_callable;
+is_callable_value :: (vm: *Vm, value: Value) -> bool {
+    if value.type == .FUNCTION || value.type == .NATIVE_FUNCTION return true;
+    if value.type == .OBJECT && value.object && value.object.kind == .PROXY return value.object.is_callable;
     return false;
 }
 
-is_array_value :: (vm: *Vm, val: Value) -> (ok: bool, is_arr: bool) {
-    if val.type == .ARRAY return true, true;
-    if val.type != .OBJECT || !val.object return true, false;
+is_array_value :: (vm: *Vm, value: Value) -> (ok: bool, is_array: bool) {
+    if value.type == .ARRAY return true, true;
+    if value.type != .OBJECT || !value.object return true, false;
 
-    obj := val.object;
-    if obj.kind == .ARRAY return true, true;
-    if obj.kind == .PROXY {
-        offset_h, found_h := shape_lookup_property(obj.shape, "handler", -1);
-        offset_t, found_t := shape_lookup_property(obj.shape, "target", -1);
-        if !found_h || !found_t || offset_h >= obj.fields.count || offset_t >= obj.fields.count {
+    target_object := value.object;
+    if target_object.kind == .ARRAY return true, true;
+    if target_object.kind == .PROXY {
+        offset_handler, found_handler := shape_lookup_property(target_object.shape, "handler", -1);
+        offset_target, found_target   := shape_lookup_property(target_object.shape, "target", -1);
+        if !found_handler || !found_target || offset_handler >= target_object.fields.count || offset_target >= target_object.fields.count {
             throw_exception(vm, "TypeError: Cannot perform 'IsArray' on a proxy that has been revoked");
             return false, false;
         }
-        handler := obj.fields[offset_h];
-        target  := obj.fields[offset_t];
+        handler := target_object.fields[offset_handler];
+        target  := target_object.fields[offset_target];
         if handler.type == .NULL || handler.type == .UNDEFINED {
             throw_exception(vm, "TypeError: Cannot perform 'IsArray' on a proxy that has been revoked");
             return false, false;
         }
-        ok, is_arr := is_array_value(vm, target);
-        return ok, is_arr;
+        ok, is_array := is_array_value(vm, target);
+        return ok, is_array;
     }
     return true, false;
 }
-
-
-

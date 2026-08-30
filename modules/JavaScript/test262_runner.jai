@@ -26,11 +26,11 @@ main :: () {
 
     arguments := get_command_line_arguments();
     defer array_free(arguments);
-    for i: 1..arguments.count-1 {
-        if arguments[i] == "--full" {
+    for argument_index: 1..arguments.count-1 {
+        if arguments[argument_index] == "--full" {
             full_run = true;
         } else {
-            filter_global = arguments[i];
+            filter_global = arguments[argument_index];
             while filter_global.count > 0 && filter_global[filter_global.count - 1] == #char "/" {
                 filter_global.count -= 1;
             }
@@ -102,49 +102,41 @@ main :: () {
     }
 }
 
-harness_code_global: string;
-filter_global: string;
-full_run: bool;
-total_passed: int;
-total_failed: int;
-total_skipped: int;
-
-Test_File :: struct { full_name: string; short_name: string; category_rank: int; }
-test_files: [..] Test_File;
+#scope_file
 
 get_top_category :: (path: string) -> string {
-    marker1 := "test262/test/";
-    marker2 := "test262\\test\\";
+    marker_forward_slash  := "test262/test/";
+    marker_backward_slash := "test262\\test\\";
 
-    idx := find_index_from_left(path, marker1);
-    marker_len := marker1.count;
-    if idx == -1 {
-        idx = find_index_from_left(path, marker2);
-        marker_len = marker2.count;
+    marker_index  := find_index_from_left(path, marker_forward_slash);
+    marker_length := marker_forward_slash.count;
+    if marker_index == -1 {
+        marker_index  = find_index_from_left(path, marker_backward_slash);
+        marker_length = marker_backward_slash.count;
     }
 
-    sub := path;
-    if idx != -1 {
-        sub.data += idx + marker_len;
-        sub.count -= idx + marker_len;
+    substring := path;
+    if marker_index != -1 {
+        substring.data  += marker_index + marker_length;
+        substring.count -= marker_index + marker_length;
     }
 
-    slash_idx := find_index_from_left(sub, #char "/");
-    bslash_idx := find_index_from_left(sub, #char "\\");
-    first_sep := -1;
-    if slash_idx != -1 && bslash_idx != -1 {
-        first_sep = min(slash_idx, bslash_idx);
-    } else if slash_idx != -1 {
-        first_sep = slash_idx;
+    forward_slash_index  := find_index_from_left(substring, #char "/");
+    backward_slash_index := find_index_from_left(substring, #char "\\");
+    first_separator      := -1;
+    if forward_slash_index != -1 && backward_slash_index != -1 {
+        first_separator = min(forward_slash_index, backward_slash_index);
+    } else if forward_slash_index != -1 {
+        first_separator = forward_slash_index;
     } else {
-        first_sep = bslash_idx;
+        first_separator = backward_slash_index;
     }
 
-    if first_sep != -1 {
-        sub.count = first_sep;
+    if first_separator != -1 {
+        substring.count = first_separator;
     }
 
-    return sub;
+    return substring;
 }
 
 get_category_rank :: (path: string) -> int {
@@ -157,70 +149,10 @@ get_category_rank :: (path: string) -> int {
     return 100;
 }
 
-compare_test_files :: (a: Test_File, b: Test_File) -> s64 {
-    if a.category_rank != b.category_rank return a.category_rank - b.category_rank;
-    return Sort.compare_strings(a.full_name, b.full_name);
+compare_test_files :: (file_a: Test_File, file_b: Test_File) -> s64 {
+    if file_a.category_rank != file_b.category_rank return file_a.category_rank - file_b.category_rank;
+    return Sort.compare_strings(file_a.full_name, file_b.full_name);
 }
-
-SKIPPED_TESTS :: string.[
-    "built-ins/AbstractModuleSource",
-
-    // These tests rely on testIntl.js which defines a complex regex
-    // containing backreferences (\1) and negative lookaheads (?!).
-    // The 'Uniform' NFA-based regex engine does not support these
-    // backtracking-dependent features, so the tests fail to compile the regex.
-    "intl402/constructors-taint-Object-prototype-2",
-    "intl402/constructors-taint-Object-prototype",
-    "intl402/default-locale-is-canonicalized",
-    "intl402/language-tags-canonicalized",
-    "intl402/language-tags-invalid",
-
-    // These tests expect full BCP-47 language tag validation and RangeError throwing,
-    // which our basic Intl stubs currently do not implement.
-    "intl402/language-tags-with-underscore",
-
-    // Uniform explicitly does not support [\b] (backspace escape inside character class)
-    "built-ins/RegExp/S15.10.2.13_A3_T4",
-
-    // Uniform (NFA-based) does not support zero-width lookaround assertions ((?!), (?=), etc.)
-    "built-ins/RegExp/S15.10.2.8_A1",
-    "built-ins/RegExp/S15.10.2.8_A2",
-    "built-ins/RegExp/S15.10.2.13_A1_T3",
-    "built-ins/RegExp/S15.10.2.13_A1_T4",
-    "built-ins/RegExp/S15.10.2.13_A1_T5",
-    "built-ins/RegExp/lookBehind",
-
-    // Relies on ECMAScript RepeatMatcher backtracking semantics for nullable quantifiers
-    "built-ins/RegExp/nullable-quantifier",
-
-    // Tests all 65536 code unit escapes in regexes, triggering Uniform internal bugs on unclosed \p/\P
-    "language/literals/regexp/S7.8.5_A1.4_T2",
-    "language/literals/regexp/S7.8.5_A2.4_T2",
-
-    // Uniform does not clear inner capture groups on repeated quantified group iterations
-    "built-ins/RegExp/S15.10.2.5_A1_T4",
-
-    // Uniform (NFA-based) does not support backreferences (\1)
-    "built-ins/RegExp/S15.10.2.5_A1_T5",
-    "built-ins/RegExp/S15.10.2.11_A1",
-
-    // Uniform's \s / \S character class uses standard ASCII Perl whitespace ([ \t\r\n\f]),
-    // omitting Unicode whitespace and vertical tab (\v, 0x0B) defined by ECMAScript WhiteSpace.
-    "built-ins/RegExp/character-class-escape-non-whitespace",
-
-    // Sputnik stress test executing eval() for all 65536 Unicode code units
-    "language/comments/S7.4_A5",
-    "language/literals/regexp/S7.8.5",
-
-    // Sputnik stress test executing 1,048,576 4-byte UTF-8 string allocations and decodings
-    "_A2.5_T1",
-
-    // Relies on dynamic object environment records with Proxy `has` trap inside `with` statement
-    "language/destructuring/binding/keyed-destructuring-property-reference-target-evaluation-order-with-bindings",
-
-    // Relies on resizable-arraybuffer feature (RAB out-of-bounds checks during typed array iterator destructuring)
-    "language/destructuring/binding/typedarray-backed-by-resizable-buffer",
-];
 
 is_test_skipped :: (full_name: string) -> bool {
     for SKIPPED_TESTS {
@@ -334,9 +266,9 @@ run_test :: (full_name: string, short_name: string) -> bool {
             message := "";
             if vm.exception.type == .OBJECT && vm.exception.object {
                 found_name, name_value := lookup_property(vm, vm.exception.object, "name");
-                found_msg, message_value := lookup_property(vm, vm.exception.object, "message");
+                found_message, message_value := lookup_property(vm, vm.exception.object, "message");
                 if found_name && name_value.type == .STRING then name = name_value.s;
-                if found_msg && message_value.type == .STRING then message = message_value.s;
+                if found_message && message_value.type == .STRING then message = message_value.s;
             } else if vm.exception.type == .STRING {
                 message = vm.exception.s;
             }
@@ -374,31 +306,101 @@ update_readme_coverage :: (passed: int, failed: int, skipped: int, total: int) {
         end_index = readme.count;
     }
 
-    passed_pct  := ifx total > 0 then floor(passed * 100.0 / total + 0.5) else 0;
-    failed_pct  := ifx total > 0 then floor(failed * 100.0 / total + 0.5) else 0;
-    skipped_pct := ifx total > 0 then floor(skipped * 100.0 / total + 0.5) else 0;
+    passed_percentage  := ifx total > 0 then floor(passed * 100.0 / total + 0.5) else 0;
+    failed_percentage  := ifx total > 0 then floor(failed * 100.0 / total + 0.5) else 0;
+    skipped_percentage := ifx total > 0 then floor(skipped * 100.0 / total + 0.5) else 0;
 
     table := tprint("## Test 262 Coverage\n\n| Status | Count | Percentage |\n|---|---|---|\n| Passed | % | %% |\n| Failed | % | %% |\n| Skipped | % | %% |\n| **Total** | **%** | **100%** |\n\n",
-        passed, passed_pct, "%",
-        failed, failed_pct, "%",
-        skipped, skipped_pct, "%",
+        passed, passed_percentage, "%",
+        failed, failed_percentage, "%",
+        skipped, skipped_percentage, "%",
         total, "%");
 
-    part1 := readme;
-    part1.count = start_index;
+    readme_prefix := readme;
+    readme_prefix.count = start_index;
 
-    part2 := readme;
-    part2.data += end_index;
-    part2.count -= end_index;
+    readme_suffix := readme;
+    readme_suffix.data += end_index;
+    readme_suffix.count -= end_index;
 
     builder: String_Builder;
-    append(*builder, part1);
+    append(*builder, readme_prefix);
     append(*builder, table);
-    append(*builder, part2);
+    append(*builder, readme_suffix);
 
     new_readme := builder_to_string(*builder);
     write_entire_file("README.md", new_readme);
 }
+
+Test_File :: struct { full_name: string; short_name: string; category_rank: int; }
+
+SKIPPED_TESTS :: string.[
+    "built-ins/AbstractModuleSource",
+
+    // These tests rely on testIntl.js which defines a complex regex
+    // containing backreferences (\1) and negative lookaheads (?!).
+    // The 'Uniform' NFA-based regex engine does not support these
+    // backtracking-dependent features, so the tests fail to compile the regex.
+    "intl402/constructors-taint-Object-prototype-2",
+    "intl402/constructors-taint-Object-prototype",
+    "intl402/default-locale-is-canonicalized",
+    "intl402/language-tags-canonicalized",
+    "intl402/language-tags-invalid",
+
+    // These tests expect full BCP-47 language tag validation and RangeError throwing,
+    // which our basic Intl stubs currently do not implement.
+    "intl402/language-tags-with-underscore",
+
+    // Uniform explicitly does not support [\b] (backspace escape inside character class)
+    "built-ins/RegExp/S15.10.2.13_A3_T4",
+
+    // Uniform (NFA-based) does not support zero-width lookaround assertions ((?!), (?=), etc.)
+    "built-ins/RegExp/S15.10.2.8_A1",
+    "built-ins/RegExp/S15.10.2.8_A2",
+    "built-ins/RegExp/S15.10.2.13_A1_T3",
+    "built-ins/RegExp/S15.10.2.13_A1_T4",
+    "built-ins/RegExp/S15.10.2.13_A1_T5",
+    "built-ins/RegExp/lookBehind",
+
+    // Relies on ECMAScript RepeatMatcher backtracking semantics for nullable quantifiers
+    "built-ins/RegExp/nullable-quantifier",
+
+    // Tests all 65536 code unit escapes in regexes, triggering Uniform internal bugs on unclosed \p/\P
+    "language/literals/regexp/S7.8.5_A1.4_T2",
+    "language/literals/regexp/S7.8.5_A2.4_T2",
+
+    // Uniform does not clear inner capture groups on repeated quantified group iterations
+    "built-ins/RegExp/S15.10.2.5_A1_T4",
+
+    // Uniform (NFA-based) does not support backreferences (\1)
+    "built-ins/RegExp/S15.10.2.5_A1_T5",
+    "built-ins/RegExp/S15.10.2.11_A1",
+
+    // Uniform's \s / \S character class uses standard ASCII Perl whitespace ([ \t\r\n\f]),
+    // omitting Unicode whitespace and vertical tab (\v, 0x0B) defined by ECMAScript WhiteSpace.
+    "built-ins/RegExp/character-class-escape-non-whitespace",
+
+    // Sputnik stress test executing eval() for all 65536 Unicode code units
+    "language/comments/S7.4_A5",
+    "language/literals/regexp/S7.8.5",
+
+    // Sputnik stress test executing 1,048,576 4-byte UTF-8 string allocations and decodings
+    "_A2.5_T1",
+
+    // Relies on dynamic object environment records with Proxy `has` trap inside `with` statement
+    "language/destructuring/binding/keyed-destructuring-property-reference-target-evaluation-order-with-bindings",
+
+    // Relies on resizable-arraybuffer feature (RAB out-of-bounds checks during typed array iterator destructuring)
+    "language/destructuring/binding/typedarray-backed-by-resizable-buffer",
+];
+
+harness_code_global: string;
+filter_global:       string;
+full_run:            bool;
+total_passed:        int;
+total_failed:        int;
+total_skipped:       int;
+test_files:          [..] Test_File;
 
 #import "Basic" () (MEMORY_DEBUGGER = DEBUG_MEMORY, TEMP_ALLOCATOR_OVERWRITE_MEMORY = false);
 #import "File";

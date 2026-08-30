@@ -2,6 +2,8 @@ optimize_bytecode :: (program: *Bytecode_Program) {
     for program.functions optimize_function_bytecode(it);
 }
 
+#scope_file
+
 optimize_function_bytecode :: (function: *Bytecode_Function) {
     if function.instructions.count == 0 return;
 
@@ -23,18 +25,18 @@ remove_dead_instructions :: (function: *Bytecode_Function) {
     new_instructions.allocator = function.instructions.allocator;
     array_reserve(*new_instructions, old_count);
 
-    for i: 0..old_count - 1 {
-        instruction := *function.instructions[i];
+    for instruction_index: 0..old_count - 1 {
+        instruction := *function.instructions[instruction_index];
 
         should_remove :=  instruction.op_code == .MOVE        && instruction.dest == instruction.arg1;
         should_remove ||= instruction.op_code == .LOAD_LOCAL  && instruction.dest == cast(u16) instruction.imm;
         should_remove ||= instruction.op_code == .STORE_LOCAL && instruction.arg1 == cast(u16) instruction.imm;
-        should_remove ||= instruction.op_code == .JUMP        && instruction.imm == i + 1;
+        should_remove ||= instruction.op_code == .JUMP        && instruction.imm == instruction_index + 1;
 
         if should_remove {
-            old_to_new[i] = new_instructions.count;
+            old_to_new[instruction_index] = new_instructions.count;
         } else {
-            old_to_new[i] = new_instructions.count;
+            old_to_new[instruction_index] = new_instructions.count;
             array_add(*new_instructions, instruction.*);
         }
     }

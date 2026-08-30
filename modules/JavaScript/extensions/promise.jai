@@ -123,7 +123,7 @@ promise_fulfill_inner :: (vm: *Vm, promise_val: Value, value: Value) {
     for promise_object.promise_then_callbacks {
         task := Microtask.{
             callback = it,
-            arg      = value,
+            argument = value,
         };
         array_add(*vm.microtask_queue, task);
     }
@@ -144,7 +144,7 @@ promise_reject_inner :: (vm: *Vm, promise_val: Value, reason: Value) {
     for promise_object.promise_then_callbacks {
         task := Microtask.{
             callback = it,
-            arg      = reason,
+            argument = reason,
         };
         array_add(*vm.microtask_queue, task);
     }
@@ -223,7 +223,7 @@ promise_resolve_inner :: (vm: *Vm, promise_val: Value, resolution: Value) {
 
     task := Microtask.{
         callback = job_val,
-        arg      = .{},
+        argument = .{},
     };
     array_add(*vm.microtask_queue, task);
 }
@@ -323,7 +323,7 @@ promise_then :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
     if promise_object.promise_status == .FULFILLED || promise_object.promise_status == .REJECTED {
         task := Microtask.{
             callback = reaction_val,
-            arg      = promise_object.promise_result,
+            argument = promise_object.promise_result,
         };
         array_add(*vm.microtask_queue, task);
     } else {

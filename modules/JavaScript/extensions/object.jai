@@ -487,10 +487,10 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                 if parsed_idx < target_value.object.elements.count {
                     target_value.object.elements[parsed_idx] = .{ type = .EMPTY };
                 }
-                if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_param_count {
-                    if parsed_idx == 0 && target_value.object.mapped_param_count == 1 {
+                if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_parameter_count {
+                    if parsed_idx == 0 && target_value.object.mapped_parameter_count == 1 {
                         target_value.object.mapped_registers_data = null;
-                        target_value.object.mapped_param_count = 0;
+                        target_value.object.mapped_parameter_count = 0;
                     }
                 }
             }
@@ -516,10 +516,10 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                 name_copy := name;
                 parsed_idx, is_num := parse_int(*name_copy);
                 if is_num && parsed_idx >= 0 {
-                    if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_param_count {
-                        if parsed_idx == 0 && target_value.object.mapped_param_count == 1 {
+                    if target_value.object.mapped_registers_data && parsed_idx < target_value.object.mapped_parameter_count {
+                        if parsed_idx == 0 && target_value.object.mapped_parameter_count == 1 {
                             target_value.object.mapped_registers_data = null;
-                            target_value.object.mapped_param_count = 0;
+                            target_value.object.mapped_parameter_count = 0;
                         }
                     }
                 }

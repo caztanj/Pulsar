@@ -5,17 +5,19 @@ optimize_ast :: (program: *Ast_Program) {
     }
 }
 
-optimize_field :: inline (field: **$T) {
+#scope_file
+
+optimize_field :: inline (field: **$Node_Type) {
     if !field.* return;
-    optimized := optimize_node(xx field.*);
-    if optimized { field.* = xx optimized; }
+    optimized_node := optimize_node(xx field.*);
+    if optimized_node { field.* = xx optimized_node; }
 }
 
-optimize_array :: inline (arr: [] *$T) {
-    for * arr {
+optimize_array :: inline (array: [] *$Node_Type) {
+    for * array {
         if !it.* continue;
-        optimized := optimize_node(xx it.*);
-        if optimized { it.* = xx optimized; }
+        optimized_node := optimize_node(xx it.*);
+        if optimized_node { it.* = xx optimized_node; }
     }
 }
 
@@ -85,14 +87,14 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             function_declaration := cast(*Ast_Function_Declaration) node;
 
             if function_declaration.body {
-                optimized := optimize_node(xx function_declaration.body);
+                optimized_node := optimize_node(xx function_declaration.body);
             }
 
         case .CLASS_DECLARATION;
             class_declaration := cast(*Ast_Class_Declaration) node;
 
             if class_declaration.body {
-                optimized := optimize_node(xx class_declaration.body);
+                optimized_node := optimize_node(xx class_declaration.body);
             }
 
             optimize_field(*class_declaration.super_class);
@@ -101,7 +103,7 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             class_expression := cast(*Ast_Class_Expression) node;
 
             if class_expression.body {
-                optimized := optimize_node(xx class_expression.body);
+                optimized_node := optimize_node(xx class_expression.body);
             }
 
             optimize_field(*class_expression.super_class);
@@ -187,7 +189,7 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             optimize_array(function_expression.parameters);
 
             if function_expression.body {
-                optimized := optimize_node(xx function_expression.body);
+                optimized_node := optimize_node(xx function_expression.body);
             }
 
         case .ASSIGNMENT_EXPRESSION;
@@ -202,7 +204,7 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             optimize_field(*switch_statement.discriminant);
 
             for * switch_statement.cases {
-                optimized := optimize_node(xx it.*);
+                optimized_node := optimize_node(xx it.*);
             }
 
         case .THROW_STATEMENT;
@@ -233,15 +235,15 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             try_statement := cast(*Ast_Try_Statement) node;
 
             if try_statement.try_block {
-                optimized := optimize_node(xx try_statement.try_block);
+                optimized_node := optimize_node(xx try_statement.try_block);
             }
 
             if try_statement.catch_block {
-                optimized := optimize_node(xx try_statement.catch_block);
+                optimized_node := optimize_node(xx try_statement.catch_block);
             }
 
             if try_statement.finally_block {
-                optimized := optimize_node(xx try_statement.finally_block);
+                optimized_node := optimize_node(xx try_statement.finally_block);
             }
 
         case .FOR_OF_STATEMENT;
@@ -279,8 +281,8 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
             optimize_field(*import_expression.argument);
     }
 
-    folded := constant_folding(node);
-    if folded return folded;
+    folded_node := constant_folding(node);
+    if folded_node return folded_node;
 
     return null;
 }
@@ -291,14 +293,14 @@ constant_folding :: (node: *Ast_Node) -> *Ast_Node {
             binary_expression := cast(*Ast_Binary_Expression) node;
 
             if binary_expression.left.kind == .LITERAL_NUMBER && binary_expression.right.kind == .LITERAL_NUMBER {
-                left  := cast(*Ast_Literal_Number) binary_expression.left;
-                right := cast(*Ast_Literal_Number) binary_expression.right;
+                left_literal  := cast(*Ast_Literal_Number) binary_expression.left;
+                right_literal := cast(*Ast_Literal_Number) binary_expression.right;
 
                 if binary_expression.op == {
-                    case "+"; return xx create_number_node(left.value + right.value);
-                    case "-"; return xx create_number_node(left.value - right.value);
-                    case "*"; return xx create_number_node(left.value * right.value);
-                    case "/"; return xx create_number_node(left.value / right.value);
+                    case "+"; return xx create_number_node(left_literal.value + right_literal.value);
+                    case "-"; return xx create_number_node(left_literal.value - right_literal.value);
+                    case "*"; return xx create_number_node(left_literal.value * right_literal.value);
+                    case "/"; return xx create_number_node(left_literal.value / right_literal.value);
                 }
             }
 
@@ -306,9 +308,9 @@ constant_folding :: (node: *Ast_Node) -> *Ast_Node {
             unary_expression := cast(*Ast_Unary_Expression) node;
 
             if unary_expression.right.kind == .LITERAL_NUMBER {
-                right := cast(*Ast_Literal_Number) unary_expression.right;
-                if unary_expression.op == "-" return xx create_number_node(-right.value);
-                if unary_expression.op == "+" return xx create_number_node(right.value);
+                right_literal := cast(*Ast_Literal_Number) unary_expression.right;
+                if unary_expression.op == "-" return xx create_number_node(-right_literal.value);
+                if unary_expression.op == "+" return xx create_number_node(right_literal.value);
             }
     }
 
