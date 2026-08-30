@@ -90,14 +90,14 @@ test :: (proc: Test_Proc) {
     proc();
 }
 
-expect_global :: (name: string, $type: Value_Type, to_be: $T, loc := #caller_location) {
+expect_global :: (name: string, $type: Value_Type, to_be: $T, location := #caller_location) {
     global := get_global(context.vm, name);
     value  := to_value(type, to_be);
 
     #if T == *void {
         if global.type != value.type {
             has_error = true;
-            log_error("[%]: expect_global(%, .%, %) %", context.test_name, name, type, to_be, loc);
+            log_error("[%]: expect_global(%, .%, %) %", context.test_name, name, type, to_be, location);
         }
 
         return;
@@ -105,29 +105,29 @@ expect_global :: (name: string, $type: Value_Type, to_be: $T, loc := #caller_loc
 
     if !values_strict_equal(global, value) {
         has_error = true;
-        log_error("[%]: expect_global(%, .%, %) - got type .%, number: % %", context.test_name, name, type, to_be, global.type, global.number, loc);
+        log_error("[%]: expect_global(%, .%, %) - got type .%, number: % %", context.test_name, name, type, to_be, global.type, global.number, location);
     }
 }
 
-expect_property_exists :: (object: *Gc_Object, property_name: string, loc := #caller_location) {
+expect_property_exists :: (object: *Gc_Object, property_name: string, location := #caller_location) {
     found, _ := lookup_property(context.vm, object, property_name);
     if !found {
         has_error = true;
-        log_error("[%]: expect_property_exists() - property '%' not found %", context.test_name, property_name, loc);
+        log_error("[%]: expect_property_exists() - property '%' not found %", context.test_name, property_name, location);
     }
 }
 
-expect_object_property :: (vm: *Vm, value: Value, property_name: string, $type: Value_Type, to_be: $T, loc := #caller_location) {
+expect_object_property :: (vm: *Vm, value: Value, property_name: string, $type: Value_Type, to_be: $T, location := #caller_location) {
     if value.type != .OBJECT {
         has_error = true;
-        log_error("[%]: expect_object_property() - not an object %", context.test_name, loc);
+        log_error("[%]: expect_object_property() - not an object %", context.test_name, location);
         return;
     }
 
     found, property_value := lookup_property(vm, value.object, property_name);
     if !found {
         has_error = true;
-        log_error("[%]: expect_object_property() - property '%' not found %", context.test_name, property_name, loc);
+        log_error("[%]: expect_object_property() - property '%' not found %", context.test_name, property_name, location);
         return;
     }
 
@@ -136,70 +136,70 @@ expect_object_property :: (vm: *Vm, value: Value, property_name: string, $type: 
     #if T == *void {
         if property_value.type != expected.type {
             has_error = true;
-            log_error("[%]: expect_object_property(%, .%, %) - expected .%, got .% %", context.test_name, property_name, type, to_be, expected.type, property_value.type, loc);
+            log_error("[%]: expect_object_property(%, .%, %) - expected .%, got .% %", context.test_name, property_name, type, to_be, expected.type, property_value.type, location);
         }
         return;
     }
 
     if !values_strict_equal(property_value, expected) {
         has_error = true;
-        log_error("[%]: expect_object_property(%, .%, %) - got incorrect value %", context.test_name, property_name, type, to_be, loc);
+        log_error("[%]: expect_object_property(%, .%, %) - got incorrect value %", context.test_name, property_name, type, to_be, location);
     }
 }
 
-expect_not_null :: (ptr: *$T, loc := #caller_location) {
-    if ptr == null {
+expect_not_null :: (pointer: *$T, location := #caller_location) {
+    if pointer == null {
         has_error = true;
-        log_error("[%]: expect_not_null() - pointer is null %", context.test_name, loc);
+        log_error("[%]: expect_not_null() - pointer is null %", context.test_name, location);
     }
 }
 
-expect_equals :: (actual: $T, expected: T, loc := #caller_location) {
+expect_equals :: (actual: $T, expected: T, location := #caller_location) {
     if actual != expected {
         has_error = true;
-        log_error("[%]: expect_equals() - expected %, got % %", context.test_name, expected, actual, loc);
+        log_error("[%]: expect_equals() - expected %, got % %", context.test_name, expected, actual, location);
     }
 }
 
-expect_true :: (actual: bool, loc := #caller_location) {
+expect_true :: (actual: bool, location := #caller_location) {
     if !actual {
         has_error = true;
-        log_error("[%]: expect_true() - expected true, got false %", context.test_name, loc);
+        log_error("[%]: expect_true() - expected true, got false %", context.test_name, location);
     }
 }
 
-expect_false :: (actual: bool, loc := #caller_location) {
+expect_false :: (actual: bool, location := #caller_location) {
     if actual {
         has_error = true;
-        log_error("[%]: expect_false() - expected false, got true %", context.test_name, loc);
+        log_error("[%]: expect_false() - expected false, got true %", context.test_name, location);
     }
 }
 
-expect_type :: (value: Value, expected: Value_Type, loc := #caller_location) {
+expect_type :: (value: Value, expected: Value_Type, location := #caller_location) {
     if value.type != expected {
         has_error = true;
-        log_error("[%]: expect_type() - expected .%, got .% %", context.test_name, expected, value.type, loc);
+        log_error("[%]: expect_type() - expected .%, got .% %", context.test_name, expected, value.type, location);
     }
 }
 
-expect_value :: (val: Value, $type: Value_Type, to_be: $T, loc := #caller_location) {
+expect_value :: (value: Value, $type: Value_Type, to_be: $T, location := #caller_location) {
     expected := to_value(type, to_be);
 
     #if T == *void {
-        if val.type != expected.type {
+        if value.type != expected.type {
             has_error = true;
-            log_error("[%]: expect_value(.%, %) - expected .%, got .% %", context.test_name, type, to_be, expected.type, val.type, loc);
+            log_error("[%]: expect_value(.%, %) - expected .%, got .% %", context.test_name, type, to_be, expected.type, value.type, location);
         }
         return;
     }
 
-    if !values_strict_equal(val, expected) {
+    if !values_strict_equal(value, expected) {
         has_error = true;
-        log_error("[%]: expect_value(.%, %) - got incorrect value %", context.test_name, type, to_be, loc);
+        log_error("[%]: expect_value(.%, %) - got incorrect value %", context.test_name, type, to_be, location);
     }
 }
 
-expect_global_property :: (name: string, $type: Value_Type, property_name: string, $property_type: Value_Type, to_be: $T, loc := #caller_location) {
+expect_global_property :: (name: string, $type: Value_Type, property_name: string, $property_type: Value_Type, to_be: $T, location := #caller_location) {
     global          := get_global(context.vm, name);
     found, property := lookup_property(context.vm, global.object, property_name);
     if !found {
@@ -208,7 +208,7 @@ expect_global_property :: (name: string, $type: Value_Type, property_name: strin
 
     if global.type != type {
         has_error = true;
-        log_error("[%]: expect_global_property(%, .%, %, .%, %) %", context.test_name, name, type, property_name, property_type, to_be, loc);
+        log_error("[%]: expect_global_property(%, .%, %, .%, %) %", context.test_name, name, type, property_name, property_type, to_be, location);
         return;
     }
 
@@ -216,97 +216,97 @@ expect_global_property :: (name: string, $type: Value_Type, property_name: strin
 
     if !values_strict_equal(property, value) {
         has_error = true;
-        log_error("[%]: expect_global_property(%, .%, %, .%, %) %", context.test_name, name, type, property_name, property_type, to_be, loc);
+        log_error("[%]: expect_global_property(%, .%, %, .%, %) %", context.test_name, name, type, property_name, property_type, to_be, location);
     }
 }
 
-expect_global_approx :: (name: string, to_be: float64, epsilon: float64 = 0.00001, loc := #caller_location) {
+expect_global_approx :: (name: string, to_be: float64, epsilon: float64 = 0.00001, location := #caller_location) {
     global := get_global(context.vm, name);
     if global.type != .NUMBER {
         has_error = true;
-        log_error("[%]: expect_global_approx(%, %) - expected number, got .% %", context.test_name, name, to_be, global.type, loc);
+        log_error("[%]: expect_global_approx(%, %) - expected number, got .% %", context.test_name, name, to_be, global.type, location);
         return;
     }
 
     if abs(global.number - to_be) >= epsilon {
         has_error = true;
-        log_error("[%]: expect_global_approx(%, %) - got % %", context.test_name, name, to_be, global.number, loc);
+        log_error("[%]: expect_global_approx(%, %) - got % %", context.test_name, name, to_be, global.number, location);
     }
 }
 
-expect_total_objects :: (expected: int, loc := #caller_location) {
+expect_total_objects :: (expected: int, location := #caller_location) {
     actual := context.vm.gc.young_object_count + context.vm.gc.old_object_count;
     if actual != expected {
         has_error = true;
-        log_error("[%]: expect_total_objects() - expected %, got % %", context.test_name, expected, actual, loc);
+        log_error("[%]: expect_total_objects() - expected %, got % %", context.test_name, expected, actual, location);
     }
 }
 
-expect_array_count :: (name: string, expected_count: int, loc := #caller_location) {
-    val := get_global(context.vm, name);
-    expect_array_count(val, expected_count, loc = loc);
+expect_array_count :: (name: string, expected_count: int, location := #caller_location) {
+    value := get_global(context.vm, name);
+    expect_array_count(value, expected_count, location = location);
 }
 
-expect_object_fields_count :: (name: string, expected_count: int, loc := #caller_location) {
-    val := get_global(context.vm, name);
-    expect_object_fields_count(val, expected_count, loc = loc);
+expect_object_fields_count :: (name: string, expected_count: int, location := #caller_location) {
+    value := get_global(context.vm, name);
+    expect_object_fields_count(value, expected_count, location = location);
 }
 
-expect_array_element :: (name: string, index: int, $type: Value_Type, to_be: $T, loc := #caller_location) -> Value {
-    val := get_global(context.vm, name);
-    return expect_array_element(val, index, type, to_be, loc = loc);
+expect_array_element :: (name: string, index: int, $type: Value_Type, to_be: $T, location := #caller_location) -> Value {
+    value := get_global(context.vm, name);
+    return expect_array_element(value, index, type, to_be, location = location);
 }
 
-expect_array_count :: (val: Value, expected_count: int, loc := #caller_location) {
-    if val.type != .ARRAY {
+expect_array_count :: (array_value: Value, expected_count: int, location := #caller_location) {
+    if array_value.type != .ARRAY {
         has_error = true;
-        log_error("[%]: expect_array_count(%) - not an array %", context.test_name, expected_count, loc);
+        log_error("[%]: expect_array_count(%) - not an array %", context.test_name, expected_count, location);
         return;
     }
-    if val.object.elements.count != expected_count {
+    if array_value.object.elements.count != expected_count {
         has_error = true;
-        log_error("[%]: expect_array_count(%) - expected %, got % %", context.test_name, expected_count, expected_count, val.object.elements.count, loc);
+        log_error("[%]: expect_array_count(%) - expected %, got % %", context.test_name, expected_count, expected_count, array_value.object.elements.count, location);
     }
 }
 
-expect_object_fields_count :: (val: Value, expected_count: int, loc := #caller_location) {
-    if val.type != .OBJECT {
+expect_object_fields_count :: (object_value: Value, expected_count: int, location := #caller_location) {
+    if object_value.type != .OBJECT {
         has_error = true;
-        log_error("[%]: expect_object_fields_count(%) - not an object %", context.test_name, expected_count, loc);
+        log_error("[%]: expect_object_fields_count(%) - not an object %", context.test_name, expected_count, location);
         return;
     }
-    if val.object.fields.count != expected_count {
+    if object_value.object.fields.count != expected_count {
         has_error = true;
-        log_error("[%]: expect_object_fields_count(%) - expected %, got % %", context.test_name, expected_count, expected_count, val.object.fields.count, loc);
+        log_error("[%]: expect_object_fields_count(%) - expected %, got % %", context.test_name, expected_count, expected_count, object_value.object.fields.count, location);
     }
 }
 
-expect_array_element :: (val: Value, index: int, $type: Value_Type, to_be: $T, loc := #caller_location) -> Value {
-    if val.type != .ARRAY {
+expect_array_element :: (array_value: Value, index: int, $type: Value_Type, to_be: $T, location := #caller_location) -> Value {
+    if array_value.type != .ARRAY {
         has_error = true;
-        log_error("[%]: expect_array_element(%, .%, %) - not an array %", context.test_name, index, type, to_be, loc);
+        log_error("[%]: expect_array_element(%, .%, %) - not an array %", context.test_name, index, type, to_be, location);
         return .{};
     }
-    if index < 0 || index >= val.object.elements.count {
+    if index < 0 || index >= array_value.object.elements.count {
         has_error = true;
-        log_error("[%]: expect_array_element(%, .%, %) - out of bounds (count: %) %", context.test_name, index, type, to_be, val.object.elements.count, loc);
+        log_error("[%]: expect_array_element(%, .%, %) - out of bounds (count: %) %", context.test_name, index, type, to_be, array_value.object.elements.count, location);
         return .{};
     }
 
-    element := val.object.elements[index];
-    value   := to_value(type, to_be);
+    element := array_value.object.elements[index];
+    expected_value := to_value(type, to_be);
 
     #if T == *void {
-        if element.type != value.type {
+        if element.type != expected_value.type {
             has_error = true;
-            log_error("[%]: expect_array_element(%, .%, %) %", context.test_name, index, type, to_be, loc);
+            log_error("[%]: expect_array_element(%, .%, %) %", context.test_name, index, type, to_be, location);
         }
         return element;
     }
 
-    if !values_strict_equal(element, value) {
+    if !values_strict_equal(element, expected_value) {
         has_error = true;
-        log_error("[%]: expect_array_element(%, .%, %) %", context.test_name, index, type, to_be, loc);
+        log_error("[%]: expect_array_element(%, .%, %) %", context.test_name, index, type, to_be, location);
     }
 
     return element;

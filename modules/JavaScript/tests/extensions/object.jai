@@ -7,7 +7,7 @@ test_object :: () {
             let a = obj.x;
             let b = obj.y;
             let c = obj.z;
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 10.0);
@@ -24,20 +24,20 @@ test_object :: () {
             Object.defineProperty(obj, 'b', { value: 2 });
             valB = obj.b;
             let desc = Object.getOwnPropertyDescriptor(obj, 'b');
-        JS
+        JS;
 
         run_test(code);
         expect_global("valB", .NUMBER, 2.0);
         
-        obj := get_global(context.vm, "obj");
-        p := get_global(context.vm, "p");
-        proto := get_global(context.vm, "proto");
-        desc := get_global(context.vm, "desc");
+        object_value := get_global(context.vm, "obj");
+        prototype_property_value := get_global(context.vm, "p");
+        prototype_value := get_global(context.vm, "proto");
+        descriptor_value := get_global(context.vm, "desc");
 
-        expect_type(obj, .OBJECT);
-        expect_equals(obj.object.prototype, proto.object);
-        expect_equals(p.object, proto.object);
-        expect_type(desc, .OBJECT);
+        expect_type(object_value, .OBJECT);
+        expect_equals(object_value.object.prototype, prototype_value.object);
+        expect_equals(prototype_property_value.object, prototype_value.object);
+        expect_type(descriptor_value, .OBJECT);
 
         expect_global_property("desc", .OBJECT, "value", .NUMBER, 2.0);
     });

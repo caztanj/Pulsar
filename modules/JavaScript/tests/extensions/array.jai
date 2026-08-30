@@ -13,7 +13,7 @@ test_array :: () {
             a.push(10);
             let idx = a.indexOf(3);
             let idx2 = a.indexOf(100);
-        JS
+        JS;
 
         run_test(code);
         expect_global("len", .NUMBER, 5.0);
@@ -31,7 +31,7 @@ test_array :: () {
         code := #string JS
             let sum = 0;
             [1, 2, 3].forEach(function(x) { sum = sum + x; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("sum", .NUMBER, 6.0);
@@ -40,7 +40,7 @@ test_array :: () {
     test(() => {
         code := #string JS
             let a = [1, 2, 3].map(function(x) { return x * 2; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .ARRAY, null);
@@ -54,7 +54,7 @@ test_array :: () {
     test(() => {
         code := #string JS
             let a = [1, 2, 3, 4].filter(function(x) { return x % 2 == 0; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .ARRAY, null);
@@ -67,7 +67,7 @@ test_array :: () {
     test(() => {
         code := #string JS
             let sum = [1, 2, 3, 4].reduce(function(a, b) { return a + b; }, 0);
-        JS
+        JS;
 
         run_test(code);
         expect_global("sum", .NUMBER, 10.0);
@@ -76,7 +76,7 @@ test_array :: () {
     test(() => {
         code := #string JS
             let sum = [1, 2, 3, 4].reduce(function(a, b) { return a + b; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("sum", .NUMBER, 10.0);
@@ -85,15 +85,15 @@ test_array :: () {
     test(() => {
         code := #string JS
             let res = [1, 2, 3].reduce(function(a, b, i) { a.push(i); return a; }, []);
-        JS
+        JS;
 
         run_test(code);
         expect_global("res", .ARRAY, null);
-        res := get_global(context.vm, "res");
-        expect_array_count(res, 3);
-        expect_array_element(res, 0, .NUMBER, 0.0);
-        expect_array_element(res, 1, .NUMBER, 1.0);
-        expect_array_element(res, 2, .NUMBER, 2.0);
+        result_array := get_global(context.vm, "res");
+        expect_array_count(result_array, 3);
+        expect_array_element(result_array, 0, .NUMBER, 0.0);
+        expect_array_element(result_array, 1, .NUMBER, 1.0);
+        expect_array_element(result_array, 2, .NUMBER, 2.0);
     });
 
     test(() => {
@@ -101,7 +101,7 @@ test_array :: () {
             let a = [1, 2, 3];
             a.reverse();
             let s = a.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "3,2,1");
@@ -112,7 +112,7 @@ test_array :: () {
             let a = [1, 2];
             let b = a.concat([3, 4], 5);
             let s = b.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "1,2,3,4,5");
@@ -124,7 +124,7 @@ test_array :: () {
             let b = a.splice(1, 2, 10, 20);
             let s1 = a.join(',');
             let s2 = b.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s1", .STRING, "1,10,20,4,5");
@@ -136,7 +136,7 @@ test_array :: () {
             let a = [5, 2, 8, 1, 4];
             a.sort();
             let s = a.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "1,2,4,5,8");
@@ -147,7 +147,7 @@ test_array :: () {
             let a = [5, 2, 8, 1, 4];
             a.sort(function(x, y) { return y - x; });
             let s = a.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "8,5,4,2,1");
@@ -161,7 +161,7 @@ test_array :: () {
             let flat = [1, [2, [3]]].flat(2);
             let flatMap = [1, 2].flatMap(x => [x, x * 2]);
             let filled = [0, 0, 0].fill(7, 1);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a1", .ARRAY, null);

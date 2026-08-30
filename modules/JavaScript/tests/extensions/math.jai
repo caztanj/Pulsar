@@ -2,7 +2,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.min();
-        JS
+        JS;
 
         run_test(code);
         expect_true(get_global(context.vm, "a") == get_global(context.vm, "Infinity"));
@@ -11,7 +11,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.min(1);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1.0);
@@ -20,7 +20,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.min(8, 3, 4, 5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 3.0);
@@ -29,7 +29,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.max();
-        JS
+        JS;
 
         run_test(code);
         negative_infinity := get_global(context.vm, "Infinity");
@@ -41,7 +41,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.max(2);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 2.0);
@@ -50,7 +50,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.max(1, -2, 3);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 3.0);
@@ -59,7 +59,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.sqrt(16);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 4.0);
@@ -68,7 +68,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.abs(-5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 5.0);
@@ -77,7 +77,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.floor(1.9);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1.0);
@@ -86,7 +86,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.ceil(1.1);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 2.0);
@@ -95,7 +95,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.round(1.5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 2.0);
@@ -104,18 +104,18 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.random();
-        JS
+        JS;
 
         run_test(code);
-        val := get_global(context.vm, "a");
-        expect_type(val, .NUMBER);
-        expect_true(val.number >= 0.0 && val.number < 1.0);
+        random_value := get_global(context.vm, "a");
+        expect_type(random_value, .NUMBER);
+        expect_true(random_value.number >= 0.0 && random_value.number < 1.0);
     });
 
     test(() => {
         code := #string JS
             let a = Math.PI;
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 3.141592653589793);
@@ -124,7 +124,7 @@ test_math :: () {
     test(() => {
         code := #string JS
             let a = Math.E;
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 2.718281828459045);
@@ -134,7 +134,7 @@ test_math :: () {
         code := #string JS
             let a = Math.trunc(13.37);
             let b = Math.trunc(-13.37);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 13.0);
@@ -146,7 +146,7 @@ test_math :: () {
             let a = Math.sign(5);
             let b = Math.sign(-5);
             let c = Math.sign(0);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1.0);
@@ -158,7 +158,7 @@ test_math :: () {
         code := #string JS
             let a = Math.cbrt(8);
             let b = Math.cbrt(-27);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 2.0);
@@ -171,7 +171,7 @@ test_math :: () {
         code := #string JS
             let a = Math.pow(2, 3);
             let b = Math.pow(9, 0.5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 8.0);
@@ -187,7 +187,7 @@ test_math :: () {
             let c = Math.atan(1);
             let d = Math.atan2(1, 1);
             let e = Math.log2(8);
-        JS
+        JS;
 
         run_test(code);
         expect_true(abs(get_global(context.vm, "a").number - 1.570796) < 0.000001);
@@ -201,7 +201,7 @@ test_math :: () {
         code := #string JS
             let a = Math.min(0, -0);
             let b = Math.max(0, -0);
-        JS
+        JS;
 
         run_test(code);
         a := get_global(context.vm, "a");

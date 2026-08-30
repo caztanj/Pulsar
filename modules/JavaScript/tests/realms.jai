@@ -8,7 +8,7 @@ test_realms :: () {
             });
             let y = r.import('x');
             let z = x;
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 20);
@@ -19,7 +19,7 @@ test_realms :: () {
     test(() => {
         code := #string JS
             let x = 1;
-        JS
+        JS;
 
 
         run_test(code);
@@ -43,7 +43,7 @@ test_realms :: () {
     test(() => {
         code := #string JS
             var a = 'global';
-        JS
+        JS;
 
         run_test(code);
 
@@ -66,7 +66,7 @@ test_realms :: () {
     test(() => {
         code := #string JS
             Array.prototype.myMethod = function() { return 42; };
-        JS
+        JS;
 
         run_test(code);
 
@@ -82,17 +82,19 @@ test_realms :: () {
     });
 }
 
+#scope_file
+
 run_in_realm :: (vm: *Vm, code: string) -> Value {
     tokens: [] Token;
-    ast:    *Ast_Program;
+    abstract_syntax_tree:    *Ast_Program;
 
     {
         push_allocator(temp);
         _, _, tokens = tokenize(code);
-        ast    = build_ast(code, tokens);
+        abstract_syntax_tree    = build_ast(code, tokens);
     }
 
-    program := generate_bytecode(ast, vm.program);
+    program := generate_bytecode(abstract_syntax_tree, vm.program);
 
     return execute_main(vm, program);
 }

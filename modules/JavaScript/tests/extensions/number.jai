@@ -9,12 +9,12 @@ test_number :: () {
             let f = Infinity * 2;
             let g = 1 / Infinity;
             let h = 1 / 0;
-        JS
+        JS;
 
         run_test(code);
         a := get_global(context.vm, "a");
         b := get_global(context.vm, "b");
-        c := get_global(context.vm, "c");
+        negative_infinity := get_global(context.vm, "c");
         d := get_global(context.vm, "d");
         e := get_global(context.vm, "e");
         f := get_global(context.vm, "f");
@@ -22,15 +22,15 @@ test_number :: () {
         h := get_global(context.vm, "h");
 
         zero_value: float64 = 0.0;
-        v1 := a.number;
-        v2 := 1.0 / zero_value;
-        p1 := *v1;
-        p2 := *v2;
-        u1 := (cast(*u64) p1).*;
-        u2 := (cast(*u64) p2).*;
-        expect_equals(u1, u2);
+        value_1 := a.number;
+        value_2 := 1.0 / zero_value;
+        pointer_1 := *value_1;
+        pointer_2 := *value_2;
+        bits_1 := (cast(*u64) pointer_1).*;
+        bits_2 := (cast(*u64) pointer_2).*;
+        expect_equals(bits_1, bits_2);
         expect_true(b.number == 1.0 / zero_value);
-        expect_true(c.number == -1.0 / zero_value);
+        expect_true(negative_infinity.number == -1.0 / zero_value);
         expect_true(d.number == -1.0 / zero_value);
         expect_true(e.number == 1.0 / zero_value);
         expect_true(f.number == 1.0 / zero_value);
@@ -57,7 +57,7 @@ test_number :: () {
             let tf = (123.456).toFixed(2);
             let maxv = Number.MAX_VALUE;
             let minv = Number.MIN_VALUE;
-        JS
+        JS;
 
         run_test(code);
         expect_global("n1", .NUMBER, 123.0);
