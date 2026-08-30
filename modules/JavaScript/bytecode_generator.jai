@@ -332,6 +332,8 @@ print :: (program: *Bytecode_Program) {
                 case .CALL_APPLY;         print(" CALL_APPLY         dest: R%, callee: R%, this: R%, args_array: R% (imm)", instruction.dest, instruction.arg1, instruction.arg2, instruction.imm);
                 case .DYNAMIC_IMPORT;     print(" DYNAMIC_IMPORT     dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .REQUIRE_OBJECT_COERCIBLE; print(" REQUIRE_OBJECT_COERCIBLE arg1: R%", instruction.arg1);
+                case .NEW_ITERATION_ENV;        print(" NEW_ITERATION_ENV");
+                case .POP_ENV;                  print(" POP_ENV");
             }
 
             print("\n");

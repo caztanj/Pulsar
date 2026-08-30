@@ -1,24 +1,24 @@
 main :: () {
     #if DEBUG_MEMORY defer report_memory_leaks();
 
-    success, args, is_set, free_args := parse_arguments(Arguments);
+    success, arguments, is_set, free_arguments := parse_arguments(Arguments);
     if !success exit(EXIT_CODE_INVALID_ARGUMENTS);
 
     permissions: Permission;
-    if args.network    permissions |= .NETWORK;
-    if args.filesystem permissions |= .FILESYSTEM;
+    if arguments.network    permissions |= .NETWORK;
+    if arguments.filesystem permissions |= .FILESYSTEM;
 
-    if args.repl {
+    if arguments.repl {
         run_repl(permissions);
         exit(EXIT_CODE_SUCCESS);
     }
 
-    if free_args.count != 1 {
+    if free_arguments.count != 1 {
         log_error("Usage: Pulsar [options] <file.js>");
         exit(EXIT_CODE_INVALID_ARGUMENTS);
     }
 
-    file_path := free_args[0];
+    file_path := free_arguments[0];
 
     code:, success = read_entire_file(file_path);
     if !success {
@@ -32,22 +32,22 @@ main :: () {
         exit(EXIT_CODE_JS_ERROR);
     }
 
-    ast := build_ast(code, tokens,, temp);
-    if ast.has_error {
-        log_error("Unknown JavaScript: %", ast.error_message);
+    abstract_syntax_tree := build_ast(code, tokens,, temp);
+    if abstract_syntax_tree.has_error {
+        log_error("Unknown JavaScript: %", abstract_syntax_tree.error_message);
         exit(EXIT_CODE_JS_ERROR);
     }
 
-    optimize_ast(ast);
+    optimize_ast(abstract_syntax_tree);
 
-    if args.print_ast {
-        print("AST:\n%\n\n", ast.*);
+    if arguments.print_ast {
+        print("AST:\n%\n\n", abstract_syntax_tree.*);
     }
 
-    bytecode := generate_bytecode(ast);
+    bytecode := generate_bytecode(abstract_syntax_tree);
     optimize_bytecode(bytecode);
 
-    if args.print_bytecode {
+    if arguments.print_bytecode {
         print("Bytecode:\n");
         print(bytecode);
         print("\n");
@@ -84,10 +84,10 @@ Arguments :: struct {
     repl:       bool;
 }
 
-EXIT_CODE_SUCCESS            :: 0;
-EXIT_CODE_INVALID_ARGUMENTS  :: 1;
-EXIT_CODE_FILE_NOT_FOUND     :: 2;
-EXIT_CODE_JS_ERROR           :: 3;
+EXIT_CODE_SUCCESS           :: 0;
+EXIT_CODE_INVALID_ARGUMENTS :: 1;
+EXIT_CODE_FILE_NOT_FOUND    :: 2;
+EXIT_CODE_JS_ERROR          :: 3;
 
 #if OS == .WINDOWS {
     Windows :: #import "Windows";
