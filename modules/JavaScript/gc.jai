@@ -5,10 +5,16 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
     }
 
     object: *Gc_Object;
+    #if TRACE_ALLOCATIONS {
+        is_from_pool := false;
+    }
 
     if vm.gc.object_pool {
         object            = vm.gc.object_pool;
         vm.gc.object_pool = object.next;
+        #if TRACE_ALLOCATIONS {
+            is_from_pool = true;
+        }
 
         array_reset(*object.fields);
         array_reset(*object.elements);
@@ -41,7 +47,7 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.viewed_fixed_length          = -1;
         object.array_length                 = 0;
         object.mapped_registers_data        = null;
-        object.mapped_parameter_count           = 0;
+        object.mapped_parameter_count       = 0;
     } else {
         push_allocator(context.default_allocator);
         object       = New(Gc_Object);
@@ -61,11 +67,22 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
 
     if !object.prototype object.prototype = vm.object_prototype;
 
+    #if TRACE_ALLOCATIONS {
+        print("[Alloc] Gc_Object % (from_pool: %, young_count: %)\n", object, is_from_pool, vm.gc.young_object_count);
+    }
+
     return object;
 }
 
 collect_garbage_major :: (vm: *Vm) {
     push_allocator(context.default_allocator);
+    #if TRACE_GARBAGE_COLLECTION {
+        young_before   := vm.gc.young_object_count;
+        old_before     := vm.gc.old_object_count;
+        strings_before := vm.gc.allocated_string_count;
+        print("[GC Major] Starting full collection (young: %, old: %, strings: %)\n", young_before, old_before, strings_before);
+    }
+
     mark_roots(vm, false);
 
     sweep_list :: (vm: *Vm, list_head: **Gc_Object, list_count: *int) {
@@ -129,6 +146,13 @@ collect_garbage_major :: (vm: *Vm) {
 
     if vm.gc.allocated_string_count >= vm.gc.string_threshold / 2 {
         vm.gc.string_threshold = max(10000, vm.gc.allocated_string_count * 2);
+    }
+
+    #if TRACE_GARBAGE_COLLECTION {
+        print("[GC Major] Finished full collection | young: % (freed %), old: % (freed %), strings: % (freed %)\n",
+            vm.gc.young_object_count, young_before - vm.gc.young_object_count,
+            vm.gc.old_object_count, old_before - vm.gc.old_object_count,
+            vm.gc.allocated_string_count, strings_before - vm.gc.allocated_string_count);
     }
 }
 
@@ -276,11 +300,17 @@ init_gc :: (gc: *Gc) {
 
 allocate_environment :: inline (vm: *Vm) -> *Environment {
     environment: *Environment;
+    #if TRACE_ALLOCATIONS {
+        is_from_pool := false;
+    }
 
     if vm.gc.environment_pool {
         environment            = vm.gc.environment_pool;
         vm.gc.environment_pool = environment.next;
         environment.values.count = 0;
+        #if TRACE_ALLOCATIONS {
+            is_from_pool = true;
+        }
     } else {
         environment = New(Environment);
     }
@@ -290,6 +320,10 @@ allocate_environment :: inline (vm: *Vm) -> *Environment {
     environment.parent      = null;
     environment.next        = null;
     environment.previous    = null;
+
+    #if TRACE_ALLOCATIONS {
+        print("[Alloc] Environment % (from_pool: %)\n", environment, is_from_pool);
+    }
 
     return environment;
 }
@@ -322,7 +356,9 @@ write_barrier_object :: inline (vm: *Vm, object: *Gc_Object, target: *Gc_Object)
 collect_garbage_minor :: (vm: *Vm) {
     push_allocator(context.default_allocator);
     #if TRACE_GARBAGE_COLLECTION {
-        print("Minor GC: Starting collection (young objects before: %)\n", vm.gc.young_object_count);
+        young_before := vm.gc.young_object_count;
+        old_before   := vm.gc.old_object_count;
+        print("[GC Minor] Starting collection (young: %, old: %)\n", young_before, old_before);
     }
 
     mark_roots(vm, true);
@@ -415,6 +451,12 @@ collect_garbage_minor :: (vm: *Vm) {
     }
 
     sweep_environments(vm);
+
+    #if TRACE_GARBAGE_COLLECTION {
+        print("[GC Minor] Finished collection | young: % (freed %), old: % (promoted: %)\n",
+            vm.gc.young_object_count, young_before - (vm.gc.young_object_count + (vm.gc.old_object_count - old_before)),
+            vm.gc.old_object_count, vm.gc.old_object_count - old_before);
+    }
 }
 
 #scope_file

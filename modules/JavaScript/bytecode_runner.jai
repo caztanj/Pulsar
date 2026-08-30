@@ -758,8 +758,8 @@ throw_exception :: (vm: *Vm, message: string) {
     vm.stack_trace = stack_trace;
 }
 
-allocate_string :: (vm: *Vm, s: string) -> string {
-    if !s || s.count == 0 return "";
+allocate_string :: (vm: *Vm, string_value: string) -> string {
+    if !string_value || string_value.count == 0 return "";
 
     if vm.gc.string_threshold > 0 && vm.gc.allocated_string_count >= vm.gc.string_threshold {
         collect_garbage_major(vm);
@@ -767,11 +767,11 @@ allocate_string :: (vm: *Vm, s: string) -> string {
 
     push_allocator(context.default_allocator);
 
-    total_size := size_of(String_Header) + s.count + 1;
+    total_size := size_of(String_Header) + string_value.count + 1;
     header := cast(*String_Header) alloc(total_size);
     header.marked   = false;
     header.magic    = 0x53545247;
-    header.count    = s.count;
+    header.count    = string_value.count;
     header.next     = vm.gc.allocated_strings;
     header.previous = null;
 
@@ -779,11 +779,15 @@ allocate_string :: (vm: *Vm, s: string) -> string {
     vm.gc.allocated_strings = header;
     vm.gc.allocated_string_count += 1;
 
-    data_ptr := cast(*u8)(header + 1);
-    memcpy(data_ptr, s.data, s.count);
-    data_ptr[s.count] = 0;
+    data_pointer := cast(*u8)(header + 1);
+    memcpy(data_pointer, string_value.data, string_value.count);
+    data_pointer[string_value.count] = 0;
 
-    return string.{ count = s.count, data = data_ptr };
+    #if TRACE_ALLOCATIONS {
+        print("[Alloc] String (count: %, total_strings: %)\n", string_value.count, vm.gc.allocated_string_count);
+    }
+
+    return string.{ count = string_value.count, data = data_pointer };
 }
 
 allocate_string_from_builder :: (vm: *Vm, builder: *String_Builder) -> string {
