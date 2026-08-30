@@ -44,7 +44,7 @@ test_file :: () {
             let list_has_files = list.length > 0;
 
             File.delete("test_file_write.txt");
-        JS
+        JS;
 
         run_test(code, permissions = .FILESYSTEM);
         expect_global("content", .STRING, "Hello World!");

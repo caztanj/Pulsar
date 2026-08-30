@@ -30,7 +30,7 @@ test_router :: () {
             results.push(res4 === null);
 
             var success = results.every(x => x === true);
-        JS
+        JS;
 
         run_test(code);
         expect_global("success", .BOOLEAN, true);

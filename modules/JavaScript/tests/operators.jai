@@ -2,7 +2,7 @@ test_operators :: () {
     test(() => {
         code := #string JS
             let s = 'hello ' + 'world';
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "hello world");
@@ -11,7 +11,7 @@ test_operators :: () {
     test(() => {
         code := #string JS
             let s = 'number: ' + 42;
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "number: 42");
@@ -26,7 +26,7 @@ test_operators :: () {
             let e = -10;
             let f = (false && (1 / 0));
             let g = (true || (1 / 0));
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .BOOLEAN, false);
@@ -41,7 +41,7 @@ test_operators :: () {
     test(() => {
         code := #string JS
             let result = 10 % 3;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 1);
@@ -50,7 +50,7 @@ test_operators :: () {
     test(() => {
         code := #string JS
             let result = 10 % 5;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 0);
@@ -59,7 +59,7 @@ test_operators :: () {
     test(() => {
         code := #string JS
             let result = 7 % 2;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 1);
@@ -68,7 +68,7 @@ test_operators :: () {
     test(() => {
         code := #string JS
             let result = 10 % 2.5;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 0);
@@ -81,7 +81,7 @@ test_operators :: () {
                 if (i % 2 == 0) continue;
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 5);
@@ -94,7 +94,7 @@ test_operators :: () {
             let b = x++;
             let c = --x;
             let d = x--;
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 10);
@@ -110,7 +110,7 @@ test_operators :: () {
             let log2 = (0 || 20);
             let log3 = (10 && 20);
             let log4 = (0 && 20);
-        JS
+        JS;
 
         run_test(code);
         expect_global("log1", .NUMBER, 10);
@@ -127,7 +127,7 @@ test_operators :: () {
             let arr = [1, 2];
             arr[1] = 10;
             let result2 = arr[1];
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 42);
@@ -139,7 +139,7 @@ test_operators :: () {
             let obj = { a: 1 };
             let result1 = 'a' in obj;
             let result2 = 'b' in obj;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result1", .BOOLEAN, true);
@@ -152,7 +152,7 @@ test_operators :: () {
             let result1 = '0' in arr;
             let result2 = '1' in arr;
             let result3 = '2' in arr;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result1", .BOOLEAN, true);
@@ -166,7 +166,7 @@ test_operators :: () {
             let f = new Foo();
             let result1 = f instanceof Foo;
             let result2 = f instanceof Object;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result1", .BOOLEAN, true);
@@ -179,7 +179,7 @@ test_operators :: () {
             let b = 5 | 2;
             let c = 5 ^ 3;
             let d = 5.5 & 1.1;
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1);
@@ -200,7 +200,7 @@ test_operators :: () {
             w /= 2;
             let s = 'hello';
             s += ' world';
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 15);
@@ -216,7 +216,7 @@ test_operators :: () {
             let y = 2 ** 3 ** 2;
             let z = 2;
             z **= 3;
-        JS
+        JS;
 
         run_test(code);
 
@@ -232,7 +232,7 @@ test_operators :: () {
             let c = 0 ?? 'default';
             let d = '' ?? 'default';
             let e = false ?? 'default';
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .STRING, "default");
@@ -250,7 +250,7 @@ test_operators :: () {
             let d = (0 > 1) ? 'yes' : 'no';
             let e = 1 ? 'truthy' : 'falsy';
             let f = 0 ? 'truthy' : 'falsy';
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 10);

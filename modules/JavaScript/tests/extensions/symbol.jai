@@ -4,7 +4,7 @@ test_symbol :: () {
             let s1 = Symbol("a");
             let s2 = Symbol("a");
             let isUnique = s1 !== s2;
-        JS
+        JS;
 
         run_test(code);
         expect_global("isUnique", .BOOLEAN, true);

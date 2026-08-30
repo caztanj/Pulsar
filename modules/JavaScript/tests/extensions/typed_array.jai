@@ -99,7 +99,7 @@ test_typed_array :: () {
             let sub_values_count = sub_values.length;
             let sub_first = sub_values[0];
             let sub_last = sub_values[9];
-        JS
+        JS;
 
         run_test(code);
         expect_global("len", .NUMBER, 5.0);

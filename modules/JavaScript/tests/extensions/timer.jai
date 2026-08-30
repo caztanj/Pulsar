@@ -11,7 +11,7 @@ test_timer :: () {
                 y = 100;
             }, 10);
             clearTimeout(id2);
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 42.0);
@@ -27,7 +27,7 @@ test_timer :: () {
                     clearInterval(id);
                 }
             }, 5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("count", .NUMBER, 3.0);

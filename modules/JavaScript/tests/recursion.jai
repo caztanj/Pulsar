@@ -7,7 +7,7 @@ test_recursion :: () {
             }
 
             let result = factorial(5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 120);
@@ -21,7 +21,7 @@ test_recursion :: () {
             }
 
             let result = fib(10);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 55);
@@ -41,7 +41,7 @@ test_recursion :: () {
 
             let result1 = is_even(4);
             let result2 = is_odd(4);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result1", .BOOLEAN, true);
@@ -60,7 +60,7 @@ test_recursion :: () {
             }
 
             let result = outer();
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 15);
@@ -76,7 +76,7 @@ test_recursion :: () {
             };
 
             let result = obj.factorial(5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 120);

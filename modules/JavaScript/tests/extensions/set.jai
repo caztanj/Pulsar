@@ -8,7 +8,7 @@ test_set :: () {
             let size = s.size;
             let has1 = s.has(1);
             let has3 = s.has(3);
-        JS
+        JS;
 
         run_test(code);
         expect_global("size", .NUMBER, 2.0);
@@ -26,7 +26,7 @@ test_set :: () {
             s.add('b');
             s.clear();
             let s2 = s.size;
-        JS
+        JS;
 
         run_test(code);
         expect_global("hasA", .BOOLEAN, false);

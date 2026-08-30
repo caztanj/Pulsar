@@ -3,7 +3,7 @@ test_fetch :: () {
         code := #string JS
             let error = '';
             try { fetch("http://example.com"); } catch (e) { error = e; }
-        JS
+        JS;
 
         run_test(code);
 
@@ -19,7 +19,7 @@ test_fetch :: () {
                 status = res.status;
                 ok = res.ok;
             });
-        JS
+        JS;
 
         run_test(code, permissions = .NETWORK);
 

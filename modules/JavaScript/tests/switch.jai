@@ -11,7 +11,7 @@ test_switch :: () {
                     result = 20;
                     break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 10);
@@ -29,7 +29,7 @@ test_switch :: () {
                     result = 20;
                     break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 20);
@@ -49,7 +49,7 @@ test_switch :: () {
                 default:
                     result = 30;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 30);
@@ -66,7 +66,7 @@ test_switch :: () {
                     result = 20;
                     break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 20);
@@ -82,7 +82,7 @@ test_switch :: () {
                     result = 20;
                     break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 20);
@@ -103,7 +103,7 @@ test_switch :: () {
                         result = result + 30;
                 }
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 60);
@@ -122,7 +122,7 @@ test_switch :: () {
                 }
                 result = result + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 22);
@@ -140,7 +140,7 @@ test_switch :: () {
                     result = 2;
                     break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 1);
@@ -158,7 +158,7 @@ test_switch :: () {
                     result = 10;
                     break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 10);

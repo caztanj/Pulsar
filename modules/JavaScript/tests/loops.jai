@@ -6,7 +6,7 @@ test_loops :: () {
             while (x < 5) {
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 5);
@@ -19,7 +19,7 @@ test_loops :: () {
             for (let i = 0; i < 10; i = i + 1) {
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 10);
@@ -35,7 +35,7 @@ test_loops :: () {
             }
 
             let result = sum;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 60);
@@ -49,7 +49,7 @@ test_loops :: () {
                 x = x + 1;
                 if (x == 5) break;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 5);
@@ -63,7 +63,7 @@ test_loops :: () {
                 if (i == 5) break;
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 5);
@@ -78,7 +78,7 @@ test_loops :: () {
                 if (v == 3) break;
                 x = x + v;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 3);
@@ -92,7 +92,7 @@ test_loops :: () {
                 if (i < 5) continue;
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 5);
@@ -108,7 +108,7 @@ test_loops :: () {
                 if (i <= 5) continue;
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 5);
@@ -123,7 +123,7 @@ test_loops :: () {
                 if (v <= 2) continue;
                 x = x + 1;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 3);
@@ -135,7 +135,7 @@ test_loops :: () {
             for (let k in obj) {
                 if (obj.hasOwnProperty(k)) keys = keys + k;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("keys", .STRING, "ab");
@@ -148,7 +148,7 @@ test_loops :: () {
             for (let k in obj) {
                 if (obj.hasOwnProperty(k)) keys = keys + k;
             }
-        JS
+        JS;
 
         run_test(code);
         expect_global("keys", .STRING, "01");

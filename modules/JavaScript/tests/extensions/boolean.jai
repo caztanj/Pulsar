@@ -2,7 +2,7 @@ test_boolean :: () {
     test(() => {
         code := #string JS
             let result = Boolean(true) === true;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -11,7 +11,7 @@ test_boolean :: () {
     test(() => {
         code := #string JS
             let result = Boolean(false) === false;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -20,7 +20,7 @@ test_boolean :: () {
     test(() => {
         code := #string JS
             let result = Boolean(0) === false;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -29,7 +29,7 @@ test_boolean :: () {
     test(() => {
         code := #string JS
             let result = Boolean(1) === true;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -38,7 +38,7 @@ test_boolean :: () {
     test(() => {
         code := #string JS
             let result = Boolean("") === false;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -47,7 +47,7 @@ test_boolean :: () {
     test(() => {
         code := #string JS
             let result = Boolean("hello") === true;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -57,7 +57,7 @@ test_boolean :: () {
         code := #string JS
             let b = new Boolean(true);
             let result = b.valueOf() === true;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -67,7 +67,7 @@ test_boolean :: () {
         code := #string JS
             let b = new Boolean(false);
             let result = b.toString() === "false";
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -77,7 +77,7 @@ test_boolean :: () {
         code := #string JS
             let b = new Boolean(true);
             let result = (typeof b === "object");
-        JS
+        JS;
 
         run_test(code);
         expect_global("b", .OBJECT, null);

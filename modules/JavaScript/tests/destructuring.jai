@@ -4,7 +4,7 @@ test_destructuring :: () {
             let a;
             let b;
             [a, b] = [1, 2];
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1);
@@ -14,7 +14,7 @@ test_destructuring :: () {
     test(() => {
         code := #string JS
             let [a, b] = [100, 200];
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 100);
@@ -24,7 +24,7 @@ test_destructuring :: () {
     test(() => {
         code := #string JS
             let { x, y } = { x: 300, y: 400 };
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 300);
@@ -34,7 +34,7 @@ test_destructuring :: () {
     test(() => {
         code := #string JS
             let { a: x, b: y } = { a: 10, b: 20 };
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 10);
@@ -44,7 +44,7 @@ test_destructuring :: () {
     test(() => {
         code := #string JS
             let [a, [b, c]] = [1, [2, 3]];
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1);
@@ -58,7 +58,7 @@ test_destructuring :: () {
             let a;
             let b;
             for ([a, b] of arr) {}
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .NUMBER, 1);

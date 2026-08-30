@@ -12,7 +12,7 @@ test_generators :: () {
             let r2 = g.next();
             let r3 = g.next();
             let r4 = g.next();
-        JS
+        JS;
 
         run_test(code);
         expect_global_property("r1", .OBJECT, "value", .NUMBER, 1);

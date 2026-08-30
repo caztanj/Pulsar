@@ -5,7 +5,7 @@ test_object_extra :: () {
             let keys = Object.keys(obj);
             let values = Object.values(obj);
             let entries = Object.entries(obj);
-        JS
+        JS;
 
         run_test(code);
 
@@ -29,7 +29,7 @@ test_object_extra :: () {
             let target = { a: 1 };
             let source = { b: 2, c: 3 };
             Object.assign(target, source);
-        JS
+        JS;
 
         run_test(code);
 
@@ -41,7 +41,7 @@ test_object_extra :: () {
             let a = [3, 1, 2, 5, 4];
             a.sort();
             let s = a.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "1,2,3,4,5");
@@ -54,7 +54,7 @@ test_object_extra :: () {
                 return y - x;
             });
             let s = a.join(',');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .STRING, "5,4,3,2,1");
@@ -69,7 +69,7 @@ test_object_extra :: () {
             m.forEach(function(v) {
                 sum += v;
             });
-        JS
+        JS;
 
         run_test(code);
         expect_global("sum", .NUMBER, 3);
@@ -84,7 +84,7 @@ test_object_extra :: () {
             s.forEach(function(v) {
                 sum += v;
             });
-        JS
+        JS;
 
         run_test(code);
         expect_global("sum", .NUMBER, 30);
@@ -94,7 +94,7 @@ test_object_extra :: () {
         code := #string JS
             let s = 'hello world';
             let s2 = s.replace('world', 'jai');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s2", .STRING, "hello jai");

@@ -3,7 +3,7 @@ test_regexp :: () {
         code := #string JS
             let r = new RegExp('foo');
             let t = r.test('foobar');
-        JS
+        JS;
 
         run_test(code);
         expect_global("t", .BOOLEAN, true);
@@ -13,7 +13,7 @@ test_regexp :: () {
         code := #string JS
             let r = new RegExp('bar');
             let t = r.test('foo');
-        JS
+        JS;
 
         run_test(code);
         expect_global("t", .BOOLEAN, false);
@@ -24,7 +24,7 @@ test_regexp :: () {
             let r = new RegExp('hello');
             let match = r.exec('hello world');
             let matched = match !== null && match[0] === 'hello';
-        JS
+        JS;
 
         run_test(code);
         expect_global("matched", .BOOLEAN, true);
@@ -35,7 +35,7 @@ test_regexp :: () {
             let r = new RegExp('o(o)');
             let match = r.exec('foobar');
             let matched = match !== null && match[0] === 'oo' && match[1] === 'o';
-        JS
+        JS;
 
         run_test(code);
         expect_global("matched", .BOOLEAN, true);

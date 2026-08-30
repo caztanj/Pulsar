@@ -3,7 +3,7 @@ test_automatic_semicolon_insertion :: () {
         code := #string JS
             let x = 1
             let y = 2
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 1);
@@ -18,7 +18,7 @@ test_automatic_semicolon_insertion :: () {
             };
 
             let result = f();
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .UNDEFINED, null);
@@ -28,7 +28,7 @@ test_automatic_semicolon_insertion :: () {
         code := #string JS
             let x = 1 + 2
             let y = x * 2
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 3);
@@ -40,7 +40,7 @@ test_automatic_semicolon_insertion :: () {
             let x = 10
             let y = 20
             let z = x + y
-        JS
+        JS;
 
         run_test(code);
         expect_global("z", .NUMBER, 30);
@@ -49,7 +49,7 @@ test_automatic_semicolon_insertion :: () {
     test(() => {
         code := #string JS
             function f() { return 5; } let y = f();
-        JS
+        JS;
 
         run_test(code);
         expect_global("y", .NUMBER, 5);

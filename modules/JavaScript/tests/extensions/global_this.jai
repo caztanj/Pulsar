@@ -2,7 +2,7 @@ test_global_this :: () {
     test(() => {
         code := #string JS
             let result = (globalThis === globalThis.globalThis);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -12,7 +12,7 @@ test_global_this :: () {
         code := #string JS
             let x = 10;
             let result = (globalThis.x === 10);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .BOOLEAN, true);
@@ -23,7 +23,7 @@ test_global_this :: () {
             let y = 0;
             globalThis.y = 42;
             let result = y;
-        JS
+        JS;
 
         run_test(code);
         expect_global("y", .NUMBER, 42.0);
@@ -35,7 +35,7 @@ test_global_this :: () {
             let x = 0;
             async function foo() { globalThis.x = 100; }
             foo();
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 100.0);

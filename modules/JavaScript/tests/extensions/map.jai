@@ -9,7 +9,7 @@ test_map :: () {
             let b = m.get('b');
             let hasA = m.has('a');
             let hasC = m.has('c');
-        JS
+        JS;
 
         run_test(code);
         expect_global("s", .NUMBER, 2.0);
@@ -26,7 +26,7 @@ test_map :: () {
             m.set(obj, 100);
             let val = m.get(obj);
             let hasObj = m.has(obj);
-        JS
+        JS;
 
         run_test(code);
         expect_global("val", .NUMBER, 100.0);
@@ -43,7 +43,7 @@ test_map :: () {
             m.set('b', 2);
             m.clear();
             let s2 = m.size;
-        JS
+        JS;
 
         run_test(code);
         expect_global("hasA", .BOOLEAN, false);

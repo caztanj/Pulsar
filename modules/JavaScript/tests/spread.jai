@@ -3,7 +3,7 @@ test_spread :: () {
         code := #string JS
             let a = [1, 2];
             let b = [...a, 3, 4];
-        JS
+        JS;
 
         run_test(code);
 
@@ -20,7 +20,7 @@ test_spread :: () {
         code := #string JS
             let a = { x: 1, y: 2 };
             let b = { ...a, z: 3 };
-        JS
+        JS;
 
         run_test(code);
         expect_global_property("b", .OBJECT, "x", .NUMBER, 1);
@@ -35,7 +35,7 @@ test_spread :: () {
             }
 
             let result = f(1, 2, 3, 4, 5);
-        JS
+        JS;
 
         run_test(code);
 
@@ -51,7 +51,7 @@ test_spread :: () {
         code := #string JS
             let a = [1, 2, 3, 4];
             let [b, c, ...d] = a;
-        JS
+        JS;
 
         run_test(code);
         expect_global("b", .NUMBER, 1);
@@ -72,7 +72,7 @@ test_spread :: () {
 
             let args = [1, 2, 3];
             let result = f(...args);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 6);

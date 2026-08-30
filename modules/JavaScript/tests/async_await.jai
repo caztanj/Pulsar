@@ -8,7 +8,7 @@ test_async_await :: () {
             }
 
             foo().then(function(value) { result = value; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 42);
@@ -26,7 +26,7 @@ test_async_await :: () {
             }
 
             foo().then(function(value) { result = value; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 30);
@@ -47,7 +47,7 @@ test_async_await :: () {
             }
 
             foo().then(function(value) { result = value; });
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 150);

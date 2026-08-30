@@ -4,7 +4,7 @@ test_vm_basic :: () {
             let x = 10;
             let y = 20;
             let z = x + y;
-        JS
+        JS;
 
         run_test(code);
         expect_global("x", .NUMBER, 10.0);
@@ -16,7 +16,7 @@ test_vm_basic :: () {
         code := #string JS
             let a = [10, 20, 30];
             let b = a[1];
-        JS
+        JS;
 
         run_test(code);
         expect_global("a", .ARRAY, null);
@@ -29,7 +29,7 @@ test_vm_basic :: () {
         code := #string JS
             let o = {x: 10, y: 20};
             let z = o.x + o.y;
-        JS
+        JS;
 
         run_test(code);
         expect_global("o", .OBJECT, null);
@@ -44,7 +44,7 @@ test_vm_basic :: () {
             let c = s.length;
             let d = [].length;
             let e = ''.length;
-        JS
+        JS;
 
         run_test(code);
         expect_global("b", .NUMBER, 4.0);

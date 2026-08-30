@@ -23,7 +23,7 @@ test_console :: () {
 
             console.assert(true, "this should not print");
             console.assert(false, "this should print assertion failed");
-        JS
+        JS;
 
         run_test(code);
         expect_global("hasLog", .BOOLEAN, true);

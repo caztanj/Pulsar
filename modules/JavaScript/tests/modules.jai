@@ -4,12 +4,12 @@ test_modules :: () {
             export const a = 1;
             export const b = 2;
             export default 3;
-        JS
+        JS;
 
         test_module_2 := #string JS
             export * from 'test_module_1.js';
             export const c = 4;
-        JS
+        JS;
 
         write_entire_file("test_module_1.js", test_module_1);
         write_entire_file("test_module_2.js", test_module_2);
@@ -29,7 +29,7 @@ test_modules :: () {
             let result_alias = aliasedA;
             let result_re_a = reA;
             let result_c = c;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result_a", .NUMBER, 1);
@@ -48,7 +48,7 @@ test_modules :: () {
     test(() => {
         test_cache := #string JS
             export const x = { a: 1 };
-        JS
+        JS;
 
         write_entire_file("test_cache.js", test_cache);
 
@@ -57,7 +57,7 @@ test_modules :: () {
             import * as mod2 from 'test_cache.js';
             let areSame = (mod1 === mod2);
             let areExportsSame = (mod1.x === mod2.x);
-        JS
+        JS;
 
         run_test(code);
         expect_global("areSame", .BOOLEAN, true);

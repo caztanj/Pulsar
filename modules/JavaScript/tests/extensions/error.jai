@@ -4,7 +4,7 @@ test_error :: () {
             let e = new Error("Something went wrong");
             let t = new TypeError("Bad type");
             let r = new ReferenceError();
-        JS
+        JS;
 
         run_test(code);
 
@@ -22,7 +22,7 @@ test_error :: () {
         code := #string JS
             let e = new Error("Hello");
             let string_value = e.toString();
-        JS
+        JS;
 
         run_test(code);
 
@@ -39,7 +39,7 @@ test_error :: () {
                 stack_string = e.stack;
             }
             a();
-        JS
+        JS;
 
         run_test(code);
 

@@ -3,7 +3,7 @@ test_http :: () {
         code := #string JS
             let error = '';
             try { new HttpServer(3000); } catch (e) { error = e; }
-        JS
+        JS;
 
         run_test(code);
         expect_object_property(context.vm, get_global(context.vm, "error"), "message", .STRING, "Permission denied: network");
@@ -13,7 +13,7 @@ test_http :: () {
         code := #string JS
             let server = new HttpServer(3000);
             server.shutdown();
-        JS
+        JS;
 
         run_test(code, permissions = .NETWORK);
 

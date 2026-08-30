@@ -10,7 +10,7 @@ test_exceptions :: () {
             }
 
             let result = x;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 42);
@@ -27,7 +27,7 @@ test_exceptions :: () {
             }
 
             let result = x;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 10);
@@ -48,7 +48,7 @@ test_exceptions :: () {
             }
 
             let result = x;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 100);
@@ -63,7 +63,7 @@ test_exceptions :: () {
                 x = 2;
             }
             let result = x;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 2);
@@ -80,7 +80,7 @@ test_exceptions :: () {
                 x = 2;
             }
             let result = x;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 2);
@@ -101,7 +101,7 @@ test_exceptions :: () {
             }
             let result_x = x;
             let result_caught = caught;
-        JS
+        JS;
 
         run_test(code);
         expect_global("result_x", .NUMBER, 1);

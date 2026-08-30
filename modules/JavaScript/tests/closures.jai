@@ -13,7 +13,7 @@ test_closures :: () {
 
             let f = outer();
             let result = f();
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 10);
@@ -46,7 +46,7 @@ test_closures :: () {
             inc();
 
             let result2 = get();
-        JS
+        JS;
 
         run_test(code);
         expect_global("result1", .NUMBER, 11);
@@ -63,7 +63,7 @@ test_closures :: () {
 
             let f = outer(10);
             let result = f(5);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 15);
@@ -87,7 +87,7 @@ test_closures :: () {
             let result1 = f1();
             let result2 = f1();
             let result3 = f2();
-        JS
+        JS;
 
         run_test(code);
         expect_global("result1", .NUMBER, 1);
@@ -105,7 +105,7 @@ test_closures :: () {
 
             let f = outer(42);
             let result = f();
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 42);
@@ -132,7 +132,7 @@ test_closures :: () {
             let r0 = f0();
             let r1 = f1();
             let r2 = f2();
-        JS
+        JS;
 
         run_test(code);
         expect_global("r0", .NUMBER, 0);
@@ -153,7 +153,7 @@ test_closures :: () {
             let f1 = a(10);
             let f2 = f1(20);
             let result = f2(30);
-        JS
+        JS;
 
         run_test(code);
         expect_global("result", .NUMBER, 60);
