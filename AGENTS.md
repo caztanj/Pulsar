@@ -50,3 +50,31 @@ In this project, there must be **zero abbreviated symbols of any kind**. All ide
 ### Exceptions
 
 - Jai reserved keywords where a full name would collide with the language (e.g., `op` in AST structures because `operator` is a reserved keyword in Jai).
+
+---
+
+## 3. Test Structure & Guidelines
+
+All test files under `modules/JavaScript/tests/` must follow these conventions:
+
+- **Suite Function Name**:
+  - Each test file defines an entry point named `test_<feature_name> :: ()` (e.g. `test_arrow_functions :: ()`).
+  - The suite must be loaded via `#load` and registered in `test_procs` within `modules/JavaScript/tests/main.jai`.
+
+- **Test Blocks**:
+  - Group individual test cases using `test("description", () => { ... })` or `test(() => { ... })`. Providing a descriptive test name is encouraged for clearer failure logs.
+
+- **Embedded JavaScript Code**:
+  - Define JavaScript snippets using `#string JS ... JS;`.
+
+- **Execution & Async Handling**:
+  - Call `run_test(code);` to execute the script in a fresh VM environment.
+  - For asynchronous code, promises, or async functions, invoke `run_microtasks(context.vm);` before asserting results.
+
+- **Assertions**:
+  - Use the built-in expectation helpers:
+    - `expect_global("name", .TYPE, expected_value)`
+    - `expect_object_property(vm, object_value, "property_name", .TYPE, expected_value)`
+    - `expect_property_exists(object, "property_name")`
+    - `expect_exception(message)`
+    - `expect_not_null(pointer)`
