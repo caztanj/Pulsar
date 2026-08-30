@@ -1,3 +1,6 @@
+#assert EXTENSIONS & .JSON;
+#assert EXTENSIONS & .PROMISE;
+
 #scope_module
 
 init_vm_fetch :: (vm: *Vm) {

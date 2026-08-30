@@ -866,3 +866,37 @@ parse_string_to_bigint :: (string_input: string) -> s64, bool {
         return .{ type = .UNDEFINED };
     }
 }
+
+iterator_close :: (vm: *Vm, iterator: Value) {
+    if iterator.type != .OBJECT || !iterator.object return;
+
+    found_return, return_method := lookup_property(vm, iterator.object, "return");
+    if !found_return || (return_method.type != .FUNCTION && return_method.type != .NATIVE_FUNCTION) return;
+
+    if vm.has_exception {
+        saved_exception       := vm.exception;
+        saved_stack_trace     := vm.stack_trace;
+        saved_has_stack_trace := vm.has_stack_trace;
+
+        vm.has_exception = false;
+        vm.exception = .{};
+        vm.stack_trace = "";
+        vm.has_stack_trace = false;
+
+        call_value(vm, iterator, return_method, .[]);
+
+        vm.has_exception   = true;
+        vm.exception       = saved_exception;
+        vm.stack_trace     = saved_stack_trace;
+        vm.has_stack_trace = saved_has_stack_trace;
+    } else {
+        call_value(vm, iterator, return_method, .[]);
+    }
+}
+
+can_be_held_weakly :: (value: Value) -> bool {
+    if value.type == .OBJECT || value.type == .ARRAY || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION || value.type == .SYMBOL || value.type == .GENERATOR {
+        return true;
+    }
+    return false;
+}

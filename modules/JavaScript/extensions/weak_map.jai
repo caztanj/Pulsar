@@ -12,33 +12,6 @@ init_vm_weak_map :: (vm: *Vm) {
     add_instance_method(vm, prototype, "set",    weak_map_set,    length = 2.0);
 }
 
-iterator_close :: (vm: *Vm, iterator: Value) {
-    if iterator.type != .OBJECT || !iterator.object return;
-
-    found_return, return_method := lookup_property(vm, iterator.object, "return");
-    if !found_return || (return_method.type != .FUNCTION && return_method.type != .NATIVE_FUNCTION) return;
-
-    if vm.has_exception {
-        saved_exception       := vm.exception;
-        saved_stack_trace     := vm.stack_trace;
-        saved_has_stack_trace := vm.has_stack_trace;
-
-        vm.has_exception = false;
-        vm.exception = .{};
-        vm.stack_trace = "";
-        vm.has_stack_trace = false;
-
-        call_value(vm, iterator, return_method, .[]);
-
-        vm.has_exception   = true;
-        vm.exception       = saved_exception;
-        vm.stack_trace     = saved_stack_trace;
-        vm.has_stack_trace = saved_has_stack_trace;
-    } else {
-        call_value(vm, iterator, return_method, .[]);
-    }
-}
-
 #scope_file
 
 weak_map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

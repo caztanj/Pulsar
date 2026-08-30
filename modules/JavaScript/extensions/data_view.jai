@@ -1,3 +1,5 @@
+#assert EXTENSIONS & .ARRAY_BUFFER;
+
 #scope_module
 
 init_vm_data_view :: (vm: *Vm) {

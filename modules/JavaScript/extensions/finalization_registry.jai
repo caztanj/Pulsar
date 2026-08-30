@@ -22,13 +22,6 @@ init_vm_finalization_registry :: (vm: *Vm) {
     }
 }
 
-can_be_held_weakly :: (value: Value) -> bool {
-    if value.type == .OBJECT || value.type == .ARRAY || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION || value.type == .SYMBOL || value.type == .GENERATOR {
-        return true;
-    }
-    return false;
-}
-
 #scope_file
 
 finalization_registry_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
