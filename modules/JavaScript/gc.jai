@@ -9,6 +9,7 @@ init_gc :: (gc: *Gc) {
     gc.environment_count  = 0;
     gc.allocated_strings      = null;
     gc.allocated_string_count = 0;
+    gc.string_threshold       = 10000;
 }
 
 allocate_environment :: inline (vm: *Vm) -> *Environment {
@@ -200,7 +201,7 @@ mark_value :: (vm: *Vm, value: Value, $is_minor: bool = false) {
         case .STRING;
             if value.s.data && value.s.count > 0 {
                 header := (cast(*String_Header) value.s.data) - 1;
-                if header.magic == 0x53545247 {
+                if header.magic == 0x53545247 && header.count == value.s.count {
                     header.marked = true;
                 }
             }
@@ -240,6 +241,7 @@ write_barrier_object :: inline (vm: *Vm, object: *Gc_Object, target: *Gc_Object)
 }
 
 sweep_strings :: (vm: *Vm) {
+    push_allocator(context.default_allocator);
     curr := vm.gc.allocated_strings;
     while curr {
         next := curr.next;
@@ -259,6 +261,7 @@ sweep_strings :: (vm: *Vm) {
 }
 
 sweep_environments :: (vm: *Vm, is_major := false) {
+    push_allocator(context.default_allocator);
     previous_env: *Environment;
 
     current_env := vm.gc.environments;
@@ -327,6 +330,7 @@ sweep_shapes :: (vm: *Vm) {
 }
 
 collect_garbage_minor :: (vm: *Vm) {
+    push_allocator(context.default_allocator);
     #if TRACE_GARBAGE_COLLECTION {
         print("Minor GC: Starting collection (young objects before: %)\n", vm.gc.young_object_count);
     }
@@ -424,6 +428,7 @@ collect_garbage_minor :: (vm: *Vm) {
 }
 
 collect_garbage_major :: (vm: *Vm) {
+    push_allocator(context.default_allocator);
     mark_roots(vm, false);
 
     sweep_list :: (vm: *Vm, list_head: **Gc_Object, list_count: *int) {
@@ -483,6 +488,11 @@ collect_garbage_major :: (vm: *Vm) {
     sweep_list(vm, *vm.gc.old_objects, *vm.gc.old_object_count);
 
     sweep_environments(vm, true);
+    sweep_strings(vm);
+
+    if vm.gc.allocated_string_count >= vm.gc.string_threshold / 2 {
+        vm.gc.string_threshold = max(10000, vm.gc.allocated_string_count * 2);
+    }
 }
 
 gc_array_reset :: inline (arr: *$T) {
@@ -619,4 +629,5 @@ Gc :: struct {
     environment_pool:  *Environment;
     allocated_strings: *String_Header;
     allocated_string_count: int;
+    string_threshold:       int;
 }

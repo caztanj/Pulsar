@@ -1373,8 +1373,16 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 case .GET_PROTOTYPE;
                     target := *registers_data[instruction.arg1];
                     obj := ifx target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION then target.object else null;
-                    if obj && obj.prototype {
-                        registers_data[instruction.dest] = Value.{ type = .OBJECT, object = obj.prototype };
+                    if obj {
+                        proto := obj.prototype;
+                        if proto && proto.prototype && (target.type == .OBJECT || target.type == .ARRAY) {
+                            proto = proto.prototype;
+                        }
+                        if proto {
+                            registers_data[instruction.dest] = Value.{ type = .OBJECT, object = proto };
+                        } else {
+                            registers_data[instruction.dest] = Value.{ type = .NULL };
+                        }
                     } else {
                         registers_data[instruction.dest] = Value.{ type = .NULL };
                     }
@@ -1570,7 +1578,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         promise_resolve_inner(vm, awaited_promise, awaited_value.*);
                     }
 
-                    if generator && generator.kind == .ASYNC_EXECUTION {
+                    if generator && (generator.kind == .ASYNC_EXECUTION || (generator.kind == .GENERATOR && (function.flags & .ASYNC))) {
                         generator.generator_pc = cast(int)(pc_pointer - instructions_pointer);
 
                         resumer_object := allocate_object(vm);
@@ -2073,18 +2081,20 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                 case .NEW_ITERATION_ENV;
                     new_env := allocate_environment(vm);
-                    new_env.parent      = base_env.parent;
-                    new_env.this_value  = base_env.this_value;
+                    new_env.parent      = env;
+                    new_env.this_value  = env.this_value;
                     new_env.is_captured = false;
-                    if base_env.values.count > 0 {
-                        array_resize(*new_env.values, base_env.values.count);
-                        for i: 0..base_env.values.count-1 new_env.values[i] = base_env.values[i];
+                    src_registers := ifx (generator && env == base_env) generator.generator_registers else env.values;
+                    if src_registers.count > 0 {
+                        array_resize(*new_env.values, src_registers.count);
+                        for i: 0..src_registers.count-1 new_env.values[i] = src_registers[i];
                     }
                     env = new_env;
                     registers_data = env.values.data;
 
                 case .POP_ENV;
-                    if env != base_env {
+                    if env != base_env && env.parent {
+                        prev_env := env.parent;
                         if env.is_captured {
                             env.next = vm.gc.environments;
                             if vm.gc.environments vm.gc.environments.previous = env;
@@ -2097,12 +2107,13 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             vm.gc.environment_pool = env;
                         }
 
-                        if base_env.values.count > 0 {
-                            for i: 0..base_env.values.count-1 base_env.values[i] = env.values[i];
+                        dest_registers := ifx (generator && prev_env == base_env) generator.generator_registers else prev_env.values;
+                        if dest_registers.count > 0 && env.values.count > 0 {
+                            for i: 0..min(dest_registers.count-1, env.values.count-1) dest_registers[i] = env.values[i];
                         }
+                        env = prev_env;
                     }
-                    env = base_env;
-                    registers_data = env.values.data;
+                    registers_data = ifx (generator && env == base_env) generator.generator_registers.data else env.values.data;
             }
         }
 
@@ -2801,44 +2812,40 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
     vm.current_realm = eval_realm;
     defer vm.current_realm = old_realm;
 
-    state := get_temporary_storage_mark();
-    defer set_temporary_storage_mark(state);
-
     code := arguments[0].s;
 
     is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
 
     has_error: bool;
     error_message: string;
-    tokens: [] Token;
-    ast: *Ast_Program;
-    {
-        push_allocator(temp);
-        has_error, error_message, tokens = tokenize(code);
-        if has_error {
-            throw_exception(vm, tprint("SyntaxError: %", error_message));
-            return .{};
-        }
-
-        ast = build_ast(code, tokens, is_strict = is_caller_strict);
-        if ast.has_error {
-            throw_exception(vm, tprint("SyntaxError: %", ast.error_message));
-            return .{};
-        }
-    }
-
     old_globals_count := vm.program.globals.count;
-
     eval_func: *Bytecode_Function;
     {
-        push_allocator(context.default_allocator);
-        eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict);
+        state := get_temporary_storage_mark();
+        defer set_temporary_storage_mark(state);
+
+        tokens: [] Token;
+        ast: *Ast_Program;
+        {
+            push_allocator(temp);
+            has_error, error_message, tokens = tokenize(code);
+            if !has_error {
+                ast = build_ast(code, tokens, is_strict = is_caller_strict);
+                if ast.has_error {
+                    has_error = true;
+                    error_message = ast.error_message;
+                }
+            }
+        }
+
+        if !has_error {
+            push_allocator(context.default_allocator);
+            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict);
+        }
     }
 
-    if vm.program.has_error {
-        throw_exception(vm, tprint("SyntaxError: %", vm.program.error_message));
-        vm.program.has_error = false;
-        vm.program.error_message = "";
+    if has_error {
+        throw_exception(vm, tprint("SyntaxError: %", error_message));
         return .{};
     }
 
@@ -2862,6 +2869,13 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
                 if old_data free(old_data);
             }
         }
+    }
+
+    if vm.program.has_error {
+        throw_exception(vm, tprint("SyntaxError: %", vm.program.error_message));
+        vm.program.has_error = false;
+        vm.program.error_message = "";
+        return .{};
     }
 
     if !eval_func return .{ type = .UNDEFINED };
@@ -3211,7 +3225,7 @@ value_to_string :: (vm: *Vm, value: Value) -> string {
 allocate_string :: (vm: *Vm, s: string) -> string {
     if !s || s.count == 0 return "";
 
-    if vm.gc.allocated_string_count > 10000 {
+    if vm.gc.string_threshold > 0 && vm.gc.allocated_string_count >= vm.gc.string_threshold {
         collect_garbage_major(vm);
     }
 
@@ -3422,7 +3436,7 @@ values_modulo :: (vm: *Vm, a: Value, b: Value) -> Value {
 
 values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) & (cast(s32) b.number)) };
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) & to_int32(b.number)) };
     }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
@@ -3434,8 +3448,8 @@ values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
-    value_a := cast(s32) abstract_to_number(vm, pa);
-    value_b := cast(s32) abstract_to_number(vm, pb);
+    value_a := to_int32(abstract_to_number(vm, pa));
+    value_b := to_int32(abstract_to_number(vm, pb));
 
     return .{ type = .NUMBER, number = cast(float64) (value_a & value_b) };
 }
@@ -3445,8 +3459,8 @@ to_int32 :: (n: float64) -> s32 {
     int_val := ifx n < 0 then -floor(abs(n)) else floor(n);
     d := fmod_cycling(int_val, 4294967296.0);
     if d < 0 d += 4294967296.0;
-    u := cast(u32) d;
-    return cast(s32) u;
+    u := cast,no_check(u32) d;
+    return cast,no_check(s32) u;
 }
 
 to_uint32 :: (n: float64) -> u32 {
@@ -3454,12 +3468,12 @@ to_uint32 :: (n: float64) -> u32 {
     int_val := ifx n < 0 then -floor(abs(n)) else floor(n);
     d := fmod_cycling(int_val, 4294967296.0);
     if d < 0 d += 4294967296.0;
-    return cast(u32) d;
+    return cast,no_check(u32) d;
 }
 
 values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) | (cast(s32) b.number)) };
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) | to_int32(b.number)) };
     }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
@@ -3471,15 +3485,15 @@ values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
-    value_a := cast(s32) abstract_to_number(vm, pa);
-    value_b := cast(s32) abstract_to_number(vm, pb);
+    value_a := to_int32(abstract_to_number(vm, pa));
+    value_b := to_int32(abstract_to_number(vm, pb));
 
     return .{ type = .NUMBER, number = cast(float64) (value_a | value_b) };
 }
 
 values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) ^ (cast(s32) b.number)) };
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) ^ to_int32(b.number)) };
     }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
@@ -3491,15 +3505,15 @@ values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
-    value_a := cast(s32) abstract_to_number(vm, pa);
-    value_b := cast(s32) abstract_to_number(vm, pb);
+    value_a := to_int32(abstract_to_number(vm, pa));
+    value_b := to_int32(abstract_to_number(vm, pb));
 
     return .{ type = .NUMBER, number = cast(float64) (value_a ^ value_b) };
 }
 
 values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) << ((cast(u32) b.number) & 0x1F)) };
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) << (to_uint32(b.number) & 0x1F)) };
     }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
@@ -3511,15 +3525,15 @@ values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
-    value_a := cast(s32) abstract_to_number(vm, pa);
-    value_b := (cast(u32) abstract_to_number(vm, pb)) & 0x1F;
+    value_a := to_int32(abstract_to_number(vm, pa));
+    value_b := to_uint32(abstract_to_number(vm, pb)) & 0x1F;
 
     return .{ type = .NUMBER, number = cast(float64) (value_a << value_b) };
 }
 
 values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) ((cast(s32) a.number) >> ((cast(u32) b.number) & 0x1F)) };
+        return .{ type = .NUMBER, number = cast(float64) (to_int32(a.number) >> (to_uint32(b.number) & 0x1F)) };
     }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
@@ -3531,15 +3545,15 @@ values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
-    value_a := cast(s32) abstract_to_number(vm, pa);
-    value_b := (cast(u32) abstract_to_number(vm, pb)) & 0x1F;
+    value_a := to_int32(abstract_to_number(vm, pa));
+    value_b := to_uint32(abstract_to_number(vm, pb)) & 0x1F;
 
     return .{ type = .NUMBER, number = cast(float64) (value_a >> value_b) };
 }
 
 values_unsigned_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
     if a.type == .NUMBER && b.type == .NUMBER {
-        return .{ type = .NUMBER, number = cast(float64) ((cast(u32) (cast(s32) a.number)) >> ((cast(u32) b.number) & 0x1F)) };
+        return .{ type = .NUMBER, number = cast(float64) (to_uint32(a.number) >> (to_uint32(b.number) & 0x1F)) };
     }
     pa := to_primitive(vm, a, .NUMBER);
     if vm.has_exception return .{};
@@ -3550,8 +3564,8 @@ values_unsigned_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
         throw_exception(vm, "TypeError: BigInt has no unsigned right shift, use >> instead");
         return .{};
     }
-    value_a := cast(u32) (cast(s32) abstract_to_number(vm, pa));
-    value_b := (cast(u32) abstract_to_number(vm, pb)) & 0x1F;
+    value_a := to_uint32(abstract_to_number(vm, pa));
+    value_b := to_uint32(abstract_to_number(vm, pb)) & 0x1F;
 
     return .{ type = .NUMBER, number = cast(float64) (value_a >> value_b) };
 }
@@ -4010,9 +4024,9 @@ throw_exception :: (vm: *Vm, message: string) {
     error_object := allocate_object(vm);
     error_object.prototype = proto;
 
-    set_object_property(vm, error_object, "name", Value.{ type = .STRING, s = name });
+    set_object_property(vm, error_object, "name", Value.{ type = .STRING, s = allocate_string(vm, name) });
 
-    message_value := Value.{ type = .STRING, s = actual_message };
+    message_value := Value.{ type = .STRING, s = allocate_string(vm, actual_message) };
     set_object_property(vm, error_object, "message", message_value);
 
     stack_value := Value.{ type = .STRING, s = stack_trace };
@@ -4105,17 +4119,17 @@ set_typed_array_element :: inline (object: *Gc_Object, index: int, val: float64)
     if index < 0 || index >= total_len return;
 
     if object.kind == {
-        case .UINT8_ARRAY;         data[index] = cast(u8) val;
-        case .INT8_ARRAY;          (cast(*s8) data)[index] = cast(s8) val;
+        case .UINT8_ARRAY;         data[index] = cast,no_check(u8) cast,no_check(s64) val;
+        case .INT8_ARRAY;          (cast(*s8) data)[index] = cast,no_check(s8) cast,no_check(s64) val;
         case .UINT8_CLAMPED_ARRAY; data[index] = cast(u8) max(cast(float64) 0.0, min(cast(float64) 255.0, val));
-        case .UINT16_ARRAY;        (cast(*u16) data)[index] = cast(u16) val;
-        case .INT16_ARRAY;         (cast(*s16) data)[index] = cast(s16) val;
-        case .UINT32_ARRAY;        (cast(*u32) data)[index] = cast(u32) val;
-        case .INT32_ARRAY;         (cast(*s32) data)[index] = cast(s32) val;
+        case .UINT16_ARRAY;        (cast(*u16) data)[index] = cast,no_check(u16) cast,no_check(s64) val;
+        case .INT16_ARRAY;         (cast(*s16) data)[index] = cast,no_check(s16) cast,no_check(s64) val;
+        case .UINT32_ARRAY;        (cast(*u32) data)[index] = cast,no_check(u32) cast,no_check(s64) val;
+        case .INT32_ARRAY;         (cast(*s32) data)[index] = cast,no_check(s32) cast,no_check(s64) val;
         case .FLOAT32_ARRAY;       (cast(*float32) data)[index] = cast(float32) val;
         case .FLOAT64_ARRAY;       (cast(*float64) data)[index] = cast(float64) val;
-        case .BIGINT64_ARRAY;      (cast(*s64) data)[index] = cast(s64) val;
-        case .BIGUINT64_ARRAY;     (cast(*u64) data)[index] = cast(u64) val;
+        case .BIGINT64_ARRAY;      (cast(*s64) data)[index] = cast,no_check(s64) val;
+        case .BIGUINT64_ARRAY;     (cast(*u64) data)[index] = cast,no_check(u64) cast,no_check(s64) val;
     }
 }
 

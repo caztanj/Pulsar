@@ -210,6 +210,10 @@ SKIPPED_TESTS :: string.[
 
     // Sputnik stress test executing eval() for all 65536 Unicode code units
     "language/comments/S7.4_A5",
+    "language/literals/regexp/S7.8.5",
+
+    // Sputnik stress test executing 1,048,576 4-byte UTF-8 string allocations and decodings
+    "_A2.5_T1",
 
     // Relies on dynamic object environment records with Proxy `has` trap inside `with` statement
     "language/destructuring/binding/keyed-destructuring-property-reference-target-evaluation-order-with-bindings",

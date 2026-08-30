@@ -190,18 +190,19 @@ array_for_each :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
         if arguments.count == 0 return .{ type = .UNDEFINED };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .UNDEFINED };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
+        len := object.elements.count;
+        for i: 0..len-1 {
+            if i >= object.elements.count break;
+            val := object.elements[i];
+            if val.type == .EMPTY continue;
 
-        for object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
-
+            arguments: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
             call_value(vm, this_argument, callback, arguments);
-
             if vm.has_exception return .{};
         }
     }
@@ -214,7 +215,6 @@ array_map :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
         if arguments.count == 0 return .{ type = .UNDEFINED };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .UNDEFINED };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
@@ -223,11 +223,16 @@ array_map :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
         object.kind       = .ARRAY;
         object.prototype  = vm.array_prototype;
 
-        for this.object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
+        len := this.object.elements.count;
+        for i: 0..len-1 {
+            val := ifx i < this.object.elements.count then this.object.elements[i] else Value.{ type = .EMPTY };
+            if val.type == .EMPTY {
+                array_add(*object.elements, .{ type = .EMPTY });
+                continue;
+            }
 
+            arguments: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
             result := call_value(vm, this_argument, callback, arguments);
-
             if vm.has_exception return .{};
 
             array_add(*object.elements, result);
@@ -244,24 +249,25 @@ array_filter :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Val
         if arguments.count == 0 return .{ type = .UNDEFINED };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .UNDEFINED };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := allocate_object(vm);
-
         object.kind       = .ARRAY;
         object.prototype  = vm.array_prototype;
 
-        for this.object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
+        len := this.object.elements.count;
+        for i: 0..len-1 {
+            if i >= this.object.elements.count break;
+            val := this.object.elements[i];
+            if val.type == .EMPTY continue;
 
+            arguments: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
             result := call_value(vm, this_argument, callback, arguments);
-
             if vm.has_exception return .{};
 
-            if is_truthy(result) array_add(*object.elements, it);
+            if is_truthy(result) array_add(*object.elements, val);
         }
 
         return .{ type = .ARRAY, object = object };
@@ -304,35 +310,51 @@ array_slice :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 
 array_reduce :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if (this.type == .ARRAY || (this.type == .OBJECT && this.object.kind == .ARRAY)) && this.object {
-        if arguments.count == 0 return .{ type = .UNDEFINED };
-
-        callback := arguments[0];
-
-        if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .UNDEFINED };
-
-        object := this.object;
-
-        if object.elements.count == 0 {
-            if arguments.count >= 2 return arguments[1];
-            return .{ type = .UNDEFINED };
+        if arguments.count == 0 {
+            throw_exception(vm, "TypeError: Array.prototype.reduce callback must be a function");
+            return .{};
         }
 
+        callback := arguments[0];
+        if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION {
+            throw_exception(vm, "TypeError: Array.prototype.reduce callback must be a function");
+            return .{};
+        }
+
+        object := this.object;
+        len := object.elements.count;
+
         accumulator: Value;
-        start_index := 0;
+        k := 0;
+        k_present := false;
 
         if arguments.count >= 2 {
             accumulator = arguments[1];
+            k_present = true;
         } else {
-            accumulator = object.elements[0];
-            start_index = 1;
+            while k < len {
+                if k < object.elements.count && object.elements[k].type != .EMPTY {
+                    accumulator = object.elements[k];
+                    k_present = true;
+                    k += 1;
+                    break;
+                }
+                k += 1;
+            }
+            if !k_present {
+                throw_exception(vm, "TypeError: Reduce of empty array with no initial value");
+                return .{};
+            }
         }
 
-        for start_index..object.elements.count - 1 {
-            arguments: [4] Value = .[accumulator, object.elements[it], .{ type = .NUMBER, number = cast(float64) it }, this];
-
-            accumulator = call_value(vm, .{}, callback, arguments);
-
-            if vm.has_exception return .{};
+        while k < len {
+            if k < object.elements.count && object.elements[k].type != .EMPTY {
+                k_val := object.elements[k];
+                args: [4] Value = .[accumulator, k_val, .{ type = .NUMBER, number = cast(float64) k }, this];
+                accumulator = call_value(vm, .{}, callback, args);
+                if vm.has_exception return .{};
+            }
+            k += 1;
         }
 
         return accumulator;
@@ -346,18 +368,20 @@ array_every :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         if arguments.count == 0 return .{ type = .BOOLEAN, boolean = true };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .BOOLEAN, boolean = true };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
+        len := object.elements.count;
 
-        for object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
+        for i: 0..len-1 {
+            if i >= object.elements.count break;
+            val := object.elements[i];
+            if val.type == .EMPTY continue;
 
-            result := call_value(vm, this_argument, callback, arguments);
-
+            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
+            result := call_value(vm, this_argument, callback, args);
             if vm.has_exception return .{};
 
             if !is_truthy(result) return .{ type = .BOOLEAN, boolean = false };
@@ -372,18 +396,20 @@ array_some :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
         if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .BOOLEAN, boolean = false };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
         object := this.object;
+        len := object.elements.count;
 
-        for object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
+        for i: 0..len-1 {
+            if i >= object.elements.count break;
+            val := object.elements[i];
+            if val.type == .EMPTY continue;
 
-            result := call_value(vm, this_argument, callback, arguments);
-
+            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
+            result := call_value(vm, this_argument, callback, args);
             if vm.has_exception return .{};
 
             if is_truthy(result) return .{ type = .BOOLEAN, boolean = true };
@@ -398,19 +424,22 @@ array_find :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value
         if arguments.count == 0 return .{ type = .UNDEFINED };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .UNDEFINED };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
-        for this.object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
+        object := this.object;
+        len := object.elements.count;
 
-            result := call_value(vm, this_argument, callback, arguments);
+        for i: 0..len-1 {
+            val := ifx i < object.elements.count then object.elements[i] else Value.{ type = .UNDEFINED };
+            if val.type == .EMPTY val = .{ type = .UNDEFINED };
 
+            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
+            result := call_value(vm, this_argument, callback, args);
             if vm.has_exception return .{};
 
-            if is_truthy(result) return it;
+            if is_truthy(result) return val;
         }
     }
 
@@ -422,19 +451,22 @@ array_find_index :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         if arguments.count == 0 return .{ type = .NUMBER, number = -1.0 };
 
         callback := arguments[0];
-
         if callback.type != .FUNCTION && callback.type != .NATIVE_FUNCTION return .{ type = .NUMBER, number = -1.0 };
 
         this_argument := ifx arguments.count > 1 then arguments[1] else Value.{};
 
-        for this.object.elements {
-            arguments: [3] Value = .[it, .{ type = .NUMBER, number = cast(float64) it_index }, this];
+        object := this.object;
+        len := object.elements.count;
 
-            result := call_value(vm, this_argument, callback, arguments);
+        for i: 0..len-1 {
+            val := ifx i < object.elements.count then object.elements[i] else Value.{ type = .UNDEFINED };
+            if val.type == .EMPTY val = .{ type = .UNDEFINED };
 
+            args: [3] Value = .[val, .{ type = .NUMBER, number = cast(float64) i }, this];
+            result := call_value(vm, this_argument, callback, args);
             if vm.has_exception return .{};
 
-            if is_truthy(result) return .{ type = .NUMBER, number = cast(float64) it_index };
+            if is_truthy(result) return .{ type = .NUMBER, number = cast(float64) i };
         }
     }
 

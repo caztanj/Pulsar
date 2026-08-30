@@ -576,7 +576,7 @@ transition_shape :: (vm: *Vm, current_shape: *Shape, property_name: string) -> *
         array_add(*new_shape.property_names, it);
     }
 
-    allocated_name := allocate_string(vm, property_name);
+    allocated_name := copy_string(property_name,, context.default_allocator);
     array_add(*new_shape.property_names, allocated_name);
 
     for v, k: current_shape.property_offsets {

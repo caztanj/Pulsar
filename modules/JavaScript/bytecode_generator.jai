@@ -194,7 +194,7 @@ add_global :: (generator: *Bytecode_Generator, name: string, is_declared := fals
     }
 
     index := generator.program.globals.count;
-    array_add(*generator.program.globals, name);
+    array_add(*generator.program.globals, copy_string(name,, context.default_allocator));
     array_add(*generator.program.declared_globals, is_declared);
     return index;
 }
@@ -669,6 +669,8 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
     if generator.has_error {
         generator.program.has_error = true;
         generator.program.error_message = generator.error_message;
+        array_ordered_remove_by_value(*generator.program.functions, module_function);
+        return null;
     }
 
     return module_function;
@@ -851,9 +853,11 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
 }
 
 load_const :: (generator: *Bytecode_Generator, register: u16, value: Value) {
+    v := value;
+    if v.type == .STRING v.s = copy_string(v.s,, context.default_allocator);
     index := generator.program.constants.count;
 
-    array_add(*generator.program.constants, value);
+    array_add(*generator.program.constants, v);
 
     instruction := Instruction.{
         op_code = .LOAD_CONST,
@@ -2401,7 +2405,7 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
             literal_string := cast(*Ast_Literal_String) node;
             index          := generator.program.constants.count;
 
-            array_add(*generator.program.constants, .{ type = .STRING, s = literal_string.value });
+            array_add(*generator.program.constants, .{ type = .STRING, s = copy_string(literal_string.value,, context.default_allocator) });
 
             register := allocate_register(generator, destination_register);
 
@@ -2417,6 +2421,12 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
 
         case .LITERAL_REGEXP;
             literal_regexp := cast(*Ast_Literal_RegExp) node;
+
+            pattern_const_index := generator.program.constants.count;
+            array_add(*generator.program.constants, .{ type = .STRING, s = copy_string(literal_regexp.pattern,, context.default_allocator) });
+
+            flags_const_index := generator.program.constants.count;
+            array_add(*generator.program.constants, .{ type = .STRING, s = copy_string(literal_regexp.flags,, context.default_allocator) });
 
             register := allocate_register(generator, destination_register);
 
@@ -2434,20 +2444,16 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
             first_argument_new := generator.next_register;
             generator.next_register += 2;
 
-            pattern_index := generator.program.constants.count;
-            array_add(*generator.program.constants, .{ type = .STRING, s = literal_regexp.pattern });
             emit_instruction(generator, Instruction.{
                 op_code = .LOAD_CONST,
                 dest    = first_argument_new,
-                imm     = cast(s32) pattern_index,
+                imm     = cast(s32) pattern_const_index,
             });
 
-            flags_index := generator.program.constants.count;
-            array_add(*generator.program.constants, .{ type = .STRING, s = literal_regexp.flags });
             emit_instruction(generator, Instruction.{
                 op_code = .LOAD_CONST,
                 dest    = first_argument_new + 1,
-                imm     = cast(s32) flags_index,
+                imm     = cast(s32) flags_const_index,
             });
 
             emit_instruction(generator, Instruction.{
@@ -2666,8 +2672,9 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
 
         case .UPDATE_EXPRESSION;
             update_expression := cast(*Ast_Update_Expression) node;
+            if !update_expression.argument return 0;
 
-            if generator.is_strict && update_expression.argument && update_expression.argument.kind == .IDENTIFIER {
+            if generator.is_strict && update_expression.argument.kind == .IDENTIFIER {
                 ident := cast(*Ast_Identifier) update_expression.argument;
                 if ident.name == "eval" || ident.name == "arguments" {
                     generator.has_error = true;
@@ -2983,7 +2990,7 @@ emit_class_declaration :: (generator: *Bytecode_Generator, node: *Ast_Class_Decl
             }
 
             if global_index == -1 {
-                array_add(*generator.program.globals, identifier.name);
+                array_add(*generator.program.globals, copy_string(identifier.name,, context.default_allocator));
                 global_index = generator.program.globals.count - 1;
             }
 
@@ -4382,7 +4389,7 @@ emit_template_literal_helper :: (generator: *Bytecode_Generator, template_litera
         if it.count > 0 || (it_index == 0 && template_literal.expressions.count > 0) || (template_literal.quasis.count == 1 && template_literal.expressions.count == 0) {
             quasi_index := generator.program.constants.count;
 
-            array_add(*generator.program.constants, .{ type = .STRING, s = it });
+            array_add(*generator.program.constants, .{ type = .STRING, s = copy_string(it,, context.default_allocator) });
 
             quasi_reg := generator.next_register;
 
@@ -4485,6 +4492,7 @@ emit_template_literal_helper :: (generator: *Bytecode_Generator, template_litera
 
 emit_unary_expression_helper :: (generator: *Bytecode_Generator, unary_expression: *Ast_Unary_Expression, destination_register: s32) -> u16 {
     register := allocate_register(generator, destination_register);
+    if !unary_expression || !unary_expression.right return register;
 
     if unary_expression.op == "delete" {
         if unary_expression.right.kind == .MEMBER_EXPRESSION {

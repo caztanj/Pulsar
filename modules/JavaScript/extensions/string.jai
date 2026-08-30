@@ -328,10 +328,9 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
             if !is_global break;
 
             if match_len == 0 {
-                if last_pos < this.s.count {
-                    append(*builder, slice(this.s, last_pos, 1));
-                    last_pos += 1;
-                }
+                if match_index >= this.s.count break;
+                append(*builder, slice(this.s, match_index, 1));
+                last_pos = match_index + 1;
                 last_index = last_pos;
             } else {
                 last_index = match_index + match_len;

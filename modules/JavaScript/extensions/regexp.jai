@@ -799,8 +799,9 @@ regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     regexp_object.kind   = .REGEXP;
     regexp_object.regexp = regexp;
 
-    set_object_property(vm, regexp_object, "source", .{ type = .STRING, s = allocate_string(vm, pattern) });
-    set_object_property(vm, regexp_object, "flags",  .{ type = .STRING, s = allocate_string(vm, flags) });
+    set_own_property(vm, regexp_object, "source",    .{ type = .STRING, s = allocate_string(vm, pattern) });
+    set_own_property(vm, regexp_object, "flags",     .{ type = .STRING, s = allocate_string(vm, flags) });
+    set_own_property(vm, regexp_object, "lastIndex", .{ type = .NUMBER, number = 0.0 });
 
     return .{ type = .OBJECT, object = regexp_object };
 }

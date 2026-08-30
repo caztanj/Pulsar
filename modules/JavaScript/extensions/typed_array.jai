@@ -137,7 +137,7 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
                 } else if kind == .BIGUINT64_ARRAY {
                     for i: 0..length-1 {
                         elem := arg.object.elements[i];
-                        (cast(*u64) buffer)[i] = ifx elem.type == .BIGINT then cast(u64) elem.bigint_val else cast(u64) value_to_number(elem);
+                        (cast(*u64) buffer)[i] = ifx elem.type == .BIGINT then cast,no_check(u64) elem.bigint_val else cast,no_check(u64) cast,no_check(s64) value_to_number(elem);
                     }
                 } else {
                     for i: 0..length-1 {

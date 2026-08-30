@@ -407,6 +407,12 @@ parse_do_while_statement :: (parser: *Parser) -> *Ast_Node {
 }
 
 parse_with_statement :: (parser: *Parser) -> *Ast_Node {
+    if parser.is_strict {
+        token := peek(parser);
+        report_parse_error(parser, token, "Strict mode code may not include a with statement");
+        return null;
+    }
+
     node := new_node(parser, Ast_With_Statement);
     node.kind = .WITH_STATEMENT;
 
@@ -1221,6 +1227,11 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
         advance(parser);
 
         if token.text == "++" || token.text == "--" {
+            arg := parse_unary(parser);
+            if !arg {
+                report_parse_error(parser, token, tprint("SyntaxError: Unexpected token '%' (PUNCTUATION)", token.text));
+                return null;
+            }
             node := New(Ast_Update_Expression);
 
             node.kind     = .UPDATE_EXPRESSION;
@@ -1228,7 +1239,7 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
             node.column   = token.column;
             node.op       = token.text;
             node.prefix   = true;
-            node.argument = parse_unary(parser);
+            node.argument = arg;
 
             return xx node;
         }
@@ -1250,14 +1261,25 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
         }
 
         if token.text == "await" {
+            arg := parse_expression(parser);
+            if !arg {
+                report_parse_error(parser, token, "SyntaxError: Expected expression after await");
+                return null;
+            }
             node := New(Ast_Yield_Expression);
 
             node.kind     = .AWAIT_EXPRESSION;
             node.line     = token.line;
             node.column   = token.column;
-            node.argument = parse_expression(parser);
+            node.argument = arg;
 
             return xx node;
+        }
+
+        right := parse_unary(parser);
+        if !right {
+            report_parse_error(parser, token, tprint("SyntaxError: Unexpected token '%' (PUNCTUATION)", token.text));
+            return null;
         }
 
         node := New(Ast_Unary_Expression);
@@ -1266,7 +1288,7 @@ parse_unary :: (parser: *Parser) -> *Ast_Node {
         node.line   = token.line;
         node.column = token.column;
         node.op     = token.text;
-        node.right  = parse_unary(parser);
+        node.right  = right;
 
         return xx node;
     }
@@ -2782,6 +2804,15 @@ report_parse_error :: (parser: *Parser, token: Token, message: string, args: ..A
     column    := token.column;
     error_ptr := token.text.data;
     code      := parser.code;
+
+    if !error_ptr || error_ptr < code.data || error_ptr > code.data + code.count {
+        error_ptr = ifx code.count > 0 then code.data else null;
+    }
+
+    if !error_ptr {
+        parser.error_message = builder_to_string(*builder);
+        return;
+    }
 
     line_start := error_ptr;
     while line_start > code.data && (line_start - 1).* != "\n" {
