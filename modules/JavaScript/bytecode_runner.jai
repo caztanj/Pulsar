@@ -591,18 +591,27 @@ deinit :: (vm: *Vm) {
             array_free(current_object.fields);
             array_free(current_object.elements);
 
-            if current_object.kind == .MAP || current_object.kind == .SET || current_object.kind == .WEAK_MAP {
-                array_free(current_object.map_entries);
-            } else if current_object.kind == .PROMISE {
-                array_free(current_object.promise_then_callbacks);
-            } else if current_object.kind == .GENERATOR || current_object.kind == .ASYNC_EXECUTION {
-                array_free(current_object.generator_registers);
-            } else if current_object.kind == .REGEXP {
-                Uniform.uninit(*current_object.regexp);
-            } else if is_typed_array(current_object.kind) {
-                if current_object.primitive_value.s.data && !current_object.viewed_array_buffer free(current_object.primitive_value.s.data);
-            } else if current_object.kind == .ARRAY_BUFFER || current_object.kind == .SHARED_ARRAY_BUFFER {
-                if current_object.primitive_value.s.data free(current_object.primitive_value.s.data);
+            if current_object.kind == {
+                case .MAP; #through;
+                case .SET; #through;
+                case .WEAK_MAP;
+                    array_free(current_object.map_entries);
+                case .PROMISE;
+                    array_free(current_object.promise_then_callbacks);
+                case .GENERATOR; #through;
+                case .ASYNC_EXECUTION;
+                    array_free(current_object.generator_registers);
+                case .REGEXP;
+                    #if EXTENSIONS & .REGEXP {
+                        Uniform.uninit(*current_object.regexp);
+                    }
+                case .ARRAY_BUFFER; #through;
+                case .SHARED_ARRAY_BUFFER;
+                    if current_object.primitive_value.s.data free(current_object.primitive_value.s.data);
+                case;
+                    if is_typed_array(current_object.kind) {
+                        if current_object.primitive_value.s.data && !current_object.viewed_array_buffer free(current_object.primitive_value.s.data);
+                    }
             }
 
             free(current_object);
@@ -1153,46 +1162,47 @@ init_common_vm_globals :: (vm: *Vm) {
         vm.function_prototype.prototype = vm.object_prototype;
     }
 
-    init_vm_object(vm);
-    init_vm_function(vm);
     init_vm_core(vm);
-    init_vm_boolean(vm);
-    init_vm_math(vm);
-    init_vm_intl(vm);
-    init_vm_number(vm);
-    init_vm_symbol(vm);
-    init_vm_iterator(vm);
-    init_vm_array(vm);
-    init_vm_string(vm);
-    init_vm_promise(vm);
-    init_vm_json(vm);
-    init_vm_map(vm);
-    init_vm_set(vm);
-    init_vm_date(vm);
-    init_vm_file(vm);
-    init_vm_print(vm);
-    init_vm_console(vm);
-    init_vm_http(vm);
-    init_vm_router(vm);
-    init_vm_fetch(vm);
-    init_vm_global_this(vm);
-    init_vm_typed_arrays(vm);
-    init_vm_timer(vm);
-    init_vm_error(vm);
-    init_vm_regexp(vm);
-    init_vm_reflect(vm);
-    init_vm_proxy(vm);
-    init_vm_array_buffer(vm);
-    init_vm_data_view(vm);
-    init_vm_disposable_stack(vm);
-    init_vm_atomics(vm);
-    init_vm_bigint(vm);
-    init_vm_uri(vm);
-    init_vm_finalization_registry(vm);
-    init_vm_weak_ref(vm);
-    init_vm_weak_map(vm);
-    init_vm_weak_set(vm);
-    init_vm_temporal(vm);
+
+    #if EXTENSIONS & .OBJECT                 init_vm_object(vm);
+    #if EXTENSIONS & .FUNCTION               init_vm_function(vm);
+    #if EXTENSIONS & .BOOLEAN                init_vm_boolean(vm);
+    #if EXTENSIONS & .MATH                   init_vm_math(vm);
+    #if EXTENSIONS & .INTL                   init_vm_intl(vm);
+    #if EXTENSIONS & .NUMBER                 init_vm_number(vm);
+    #if EXTENSIONS & .SYMBOL                 init_vm_symbol(vm);
+    #if EXTENSIONS & .ITERATOR               init_vm_iterator(vm);
+    #if EXTENSIONS & .ARRAY                  init_vm_array(vm);
+    #if EXTENSIONS & .STRING                 init_vm_string(vm);
+    #if EXTENSIONS & .PROMISE                init_vm_promise(vm);
+    #if EXTENSIONS & .JSON                   init_vm_json(vm);
+    #if EXTENSIONS & .MAP                    init_vm_map(vm);
+    #if EXTENSIONS & .SET                    init_vm_set(vm);
+    #if EXTENSIONS & .DATE                   init_vm_date(vm);
+    #if EXTENSIONS & .FILE                   init_vm_file(vm);
+    #if EXTENSIONS & .PRINT                  init_vm_print(vm);
+    #if EXTENSIONS & .CONSOLE                init_vm_console(vm);
+    #if EXTENSIONS & .HTTP                   init_vm_http(vm);
+    #if EXTENSIONS & .ROUTER                 init_vm_router(vm);
+    #if EXTENSIONS & .FETCH                  init_vm_fetch(vm);
+    #if EXTENSIONS & .GLOBAL_THIS            init_vm_global_this(vm);
+    #if EXTENSIONS & .TYPED_ARRAY            init_vm_typed_arrays(vm);
+    #if EXTENSIONS & .TIMER                  init_vm_timer(vm);
+    #if EXTENSIONS & .ERROR                  init_vm_error(vm);
+    #if EXTENSIONS & .REGEXP                 init_vm_regexp(vm);
+    #if EXTENSIONS & .REFLECT                init_vm_reflect(vm);
+    #if EXTENSIONS & .PROXY                  init_vm_proxy(vm);
+    #if EXTENSIONS & .ARRAY_BUFFER           init_vm_array_buffer(vm);
+    #if EXTENSIONS & .DATA_VIEW              init_vm_data_view(vm);
+    #if EXTENSIONS & .DISPOSABLE_STACK       init_vm_disposable_stack(vm);
+    #if EXTENSIONS & .ATOMICS                init_vm_atomics(vm);
+    #if EXTENSIONS & .BIGINT                 init_vm_bigint(vm);
+    #if EXTENSIONS & .URI                    init_vm_uri(vm);
+    #if EXTENSIONS & .FINALIZATION_REGISTRY  init_vm_finalization_registry(vm);
+    #if EXTENSIONS & .WEAK_REF               init_vm_weak_ref(vm);
+    #if EXTENSIONS & .WEAK_MAP               init_vm_weak_map(vm);
+    #if EXTENSIONS & .WEAK_SET               init_vm_weak_set(vm);
+    #if EXTENSIONS & .TEMPORAL               init_vm_temporal(vm);
 }
 
 init_vm_core :: (vm: *Vm) {

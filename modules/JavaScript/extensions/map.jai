@@ -31,14 +31,6 @@ init_vm_map :: (vm: *Vm) {
     add_instance_method(vm, prototype, "@@Symbol.iterator", map_entries_method, length = 0.0);
 }
 
-create_iterator_result_object :: (vm: *Vm, value: Value, done: bool) -> Value {
-    result_object := allocate_object(vm);
-    result_object.prototype = vm.object_prototype;
-    set_object_property(vm, result_object, "value", value);
-    set_object_property(vm, result_object, "done", Value.{ type = .BOOLEAN, boolean = done });
-    return Value.{ type = .OBJECT, object = result_object };
-}
-
 #scope_file
 
 map_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

@@ -100,31 +100,40 @@ collect_garbage_major :: (vm: *Vm) {
                 gc_array_reset(*unreachable.fields);
                 gc_array_reset(*unreachable.elements);
 
-                if unreachable.kind == .MAP || unreachable.kind == .SET || unreachable.kind == .WEAK_MAP {
-                    array_free(unreachable.map_entries);
-                    unreachable.map_entries.count = 0;
-                    unreachable.map_entries.allocated = 0;
-                    unreachable.map_entries.data = null;
-                } else if unreachable.kind == .PROMISE {
-                    array_free(unreachable.promise_then_callbacks);
-                    unreachable.promise_then_callbacks.count = 0;
-                    unreachable.promise_then_callbacks.allocated = 0;
-                    unreachable.promise_then_callbacks.data = null;
-                } else if unreachable.kind == .GENERATOR || unreachable.kind == .ASYNC_EXECUTION {
-                    array_free(unreachable.generator_registers);
-                    unreachable.generator_registers.count = 0;
-                    unreachable.generator_registers.allocated = 0;
-                    unreachable.generator_registers.data = null;
-                    array_free(unreachable.generator_arguments);
-                    unreachable.generator_arguments.count = 0;
-                    unreachable.generator_arguments.allocated = 0;
-                    unreachable.generator_arguments.data = null;
-                } else if unreachable.kind == .REGEXP {
-                    Uniform.uninit(*unreachable.regexp);
-                } else if is_typed_array(unreachable.kind) {
-                    if unreachable.primitive_value.s.data && !unreachable.viewed_array_buffer free(unreachable.primitive_value.s.data);
-                } else if unreachable.kind == .ARRAY_BUFFER || unreachable.kind == .SHARED_ARRAY_BUFFER {
-                    if unreachable.primitive_value.s.data free(unreachable.primitive_value.s.data);
+                if unreachable.kind == {
+                    case .MAP; #through;
+                    case .SET; #through;
+                    case .WEAK_MAP;
+                        array_free(unreachable.map_entries);
+                        unreachable.map_entries.count = 0;
+                        unreachable.map_entries.allocated = 0;
+                        unreachable.map_entries.data = null;
+                    case .PROMISE;
+                        array_free(unreachable.promise_then_callbacks);
+                        unreachable.promise_then_callbacks.count = 0;
+                        unreachable.promise_then_callbacks.allocated = 0;
+                        unreachable.promise_then_callbacks.data = null;
+                    case .GENERATOR; #through;
+                    case .ASYNC_EXECUTION;
+                        array_free(unreachable.generator_registers);
+                        unreachable.generator_registers.count = 0;
+                        unreachable.generator_registers.allocated = 0;
+                        unreachable.generator_registers.data = null;
+                        array_free(unreachable.generator_arguments);
+                        unreachable.generator_arguments.count = 0;
+                        unreachable.generator_arguments.allocated = 0;
+                        unreachable.generator_arguments.data = null;
+                    case .REGEXP;
+                        #if EXTENSIONS & .REGEXP {
+                            Uniform.uninit(*unreachable.regexp);
+                        }
+                    case .ARRAY_BUFFER; #through;
+                    case .SHARED_ARRAY_BUFFER;
+                        if unreachable.primitive_value.s.data free(unreachable.primitive_value.s.data);
+                    case;
+                        if is_typed_array(unreachable.kind) {
+                            if unreachable.primitive_value.s.data && !unreachable.viewed_array_buffer free(unreachable.primitive_value.s.data);
+                        }
                 }
 
                 unreachable.next   = vm.gc.object_pool;
@@ -251,7 +260,7 @@ Gc_Object :: struct {
             generator_executing: bool;
         };
 
-        regexp: Uniform.Regexp;
+        #if EXTENSIONS & .REGEXP regexp: Uniform.Regexp;
     };
 
     viewed_array_buffer: *Gc_Object;
@@ -402,31 +411,40 @@ collect_garbage_minor :: (vm: *Vm) {
             gc_array_reset(*unreachable.fields);
             gc_array_reset(*unreachable.elements);
 
-            if unreachable.kind == .MAP || unreachable.kind == .SET || unreachable.kind == .WEAK_MAP {
-                array_free(unreachable.map_entries);
-                unreachable.map_entries.count = 0;
-                unreachable.map_entries.allocated = 0;
-                unreachable.map_entries.data = null;
-            } else if unreachable.kind == .PROMISE {
-                array_free(unreachable.promise_then_callbacks);
-                unreachable.promise_then_callbacks.count = 0;
-                unreachable.promise_then_callbacks.allocated = 0;
-                unreachable.promise_then_callbacks.data = null;
-            } else if unreachable.kind == .GENERATOR || unreachable.kind == .ASYNC_EXECUTION {
-                array_free(unreachable.generator_registers);
-                unreachable.generator_registers.count = 0;
-                unreachable.generator_registers.allocated = 0;
-                unreachable.generator_registers.data = null;
-                array_free(unreachable.generator_arguments);
-                unreachable.generator_arguments.count = 0;
-                unreachable.generator_arguments.allocated = 0;
-                unreachable.generator_arguments.data = null;
-            } else if unreachable.kind == .REGEXP {
-                Uniform.uninit(*unreachable.regexp);
-            } else if is_typed_array(unreachable.kind) {
-                if unreachable.primitive_value.s.data && !unreachable.viewed_array_buffer free(unreachable.primitive_value.s.data);
-            } else if unreachable.kind == .ARRAY_BUFFER || unreachable.kind == .SHARED_ARRAY_BUFFER {
-                if unreachable.primitive_value.s.data free(unreachable.primitive_value.s.data);
+            if unreachable.kind == {
+                case .MAP; #through;
+                case .SET; #through;
+                case .WEAK_MAP;
+                    array_free(unreachable.map_entries);
+                    unreachable.map_entries.count = 0;
+                    unreachable.map_entries.allocated = 0;
+                    unreachable.map_entries.data = null;
+                case .PROMISE;
+                    array_free(unreachable.promise_then_callbacks);
+                    unreachable.promise_then_callbacks.count = 0;
+                    unreachable.promise_then_callbacks.allocated = 0;
+                    unreachable.promise_then_callbacks.data = null;
+                case .GENERATOR; #through;
+                case .ASYNC_EXECUTION;
+                    array_free(unreachable.generator_registers);
+                    unreachable.generator_registers.count = 0;
+                    unreachable.generator_registers.allocated = 0;
+                    unreachable.generator_registers.data = null;
+                    array_free(unreachable.generator_arguments);
+                    unreachable.generator_arguments.count = 0;
+                    unreachable.generator_arguments.allocated = 0;
+                    unreachable.generator_arguments.data = null;
+                case .REGEXP;
+                    #if EXTENSIONS & .REGEXP {
+                        Uniform.uninit(*unreachable.regexp);
+                    }
+                case .ARRAY_BUFFER; #through;
+                case .SHARED_ARRAY_BUFFER;
+                    if unreachable.primitive_value.s.data free(unreachable.primitive_value.s.data);
+                case;
+                    if is_typed_array(unreachable.kind) {
+                        if unreachable.primitive_value.s.data && !unreachable.viewed_array_buffer free(unreachable.primitive_value.s.data);
+                    }
             }
 
             unreachable.next = vm.gc.object_pool;

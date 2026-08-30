@@ -277,74 +277,76 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
     if this.type != .STRING return .{ type = .UNDEFINED };
     if arguments.count < 2 return this;
 
-    if arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
-        regexp_object := arguments[0].object;
-        flags_value := get_property_or_undefined(vm, regexp_object, "flags");
-        flags := ifx flags_value.type == .STRING then flags_value.s else "";
-        is_global := contains(flags, "g");
+    #if EXTENSIONS & .REGEXP {
+        if arguments[0].type == .OBJECT && arguments[0].object && arguments[0].object.kind == .REGEXP {
+            regexp_object := arguments[0].object;
+            flags_value := get_property_or_undefined(vm, regexp_object, "flags");
+            flags := ifx flags_value.type == .STRING then flags_value.s else "";
+            is_global := contains(flags, "g");
 
-        is_function_replace := false;
-        replace_value_string := "";
-        if arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION {
-            is_function_replace = true;
-        } else {
-            replace_value_string = value_to_string(vm, arguments[1]);
-        }
-
-        builder: String_Builder;
-        builder.allocator = temp;
-
-        last_position := 0;
-        last_index := 0;
-
-        while last_index <= this.s.count {
-            matched, captures := Uniform.match(this.s, regexp_object.regexp, .UNANCHORED, last_index);
-            defer array_free(captures);
-
-            if !matched break;
-
-            match_index := last_index;
-            if captures.count > 0 && captures[0].data >= this.s.data && captures[0].data <= this.s.data + this.s.count {
-                match_index = cast(int)(captures[0].data - this.s.data);
+            is_function_replace := false;
+            replace_value_string := "";
+            if arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION {
+                is_function_replace = true;
+            } else {
+                replace_value_string = value_to_string(vm, arguments[1]);
             }
 
-            match_length := ifx captures.count > 0 then captures[0].count else 0;
+            builder: String_Builder;
+            builder.allocator = temp;
 
-            append(*builder, slice(this.s, last_position, match_index - last_position));
+            last_position := 0;
+            last_index := 0;
 
-            if is_function_replace {
-                function_arguments: [..] Value;
-                function_arguments.allocator = temp;
-                for captured_string: captures {
-                    array_add(*function_arguments, Value.{ type = .STRING, s = captured_string });
+            while last_index <= this.s.count {
+                matched, captures := Uniform.match(this.s, regexp_object.regexp, .UNANCHORED, last_index);
+                defer array_free(captures);
+
+                if !matched break;
+
+                match_index := last_index;
+                if captures.count > 0 && captures[0].data >= this.s.data && captures[0].data <= this.s.data + this.s.count {
+                    match_index = cast(int)(captures[0].data - this.s.data);
                 }
-                array_add(*function_arguments, Value.{ type = .NUMBER, number = cast(float64) match_index });
-                array_add(*function_arguments, this);
-                function_result := call_value(vm, .{}, arguments[1], function_arguments);
-                if vm.has_exception return .{};
-                append(*builder, value_to_string(vm, function_result));
-            } else {
-                append(*builder, replace_value_string);
+
+                match_length := ifx captures.count > 0 then captures[0].count else 0;
+
+                append(*builder, slice(this.s, last_position, match_index - last_position));
+
+                if is_function_replace {
+                    function_arguments: [..] Value;
+                    function_arguments.allocator = temp;
+                    for captured_string: captures {
+                        array_add(*function_arguments, Value.{ type = .STRING, s = captured_string });
+                    }
+                    array_add(*function_arguments, Value.{ type = .NUMBER, number = cast(float64) match_index });
+                    array_add(*function_arguments, this);
+                    function_result := call_value(vm, .{}, arguments[1], function_arguments);
+                    if vm.has_exception return .{};
+                    append(*builder, value_to_string(vm, function_result));
+                } else {
+                    append(*builder, replace_value_string);
+                }
+
+                last_position = match_index + match_length;
+
+                if !is_global break;
+
+                if match_length == 0 {
+                    if match_index >= this.s.count break;
+                    append(*builder, slice(this.s, match_index, 1));
+                    last_position = match_index + 1;
+                    last_index = last_position;
+                } else {
+                    last_index = match_index + match_length;
+                }
             }
 
-            last_position = match_index + match_length;
+            append(*builder, slice(this.s, last_position, this.s.count - last_position));
 
-            if !is_global break;
-
-            if match_length == 0 {
-                if match_index >= this.s.count break;
-                append(*builder, slice(this.s, match_index, 1));
-                last_position = match_index + 1;
-                last_index = last_position;
-            } else {
-                last_index = match_index + match_length;
-            }
+            result := allocate_string_from_builder(vm, *builder);
+            return .{ type = .STRING, s = result };
         }
-
-        append(*builder, slice(this.s, last_position, this.s.count - last_position));
-
-        result := allocate_string_from_builder(vm, *builder);
-        return .{ type = .STRING, s = result };
     }
 
     search_value  := value_to_string(vm, arguments[0]);

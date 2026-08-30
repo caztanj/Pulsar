@@ -697,3 +697,172 @@ is_array_value :: (vm: *Vm, value: Value) -> (ok: bool, is_array: bool) {
     }
     return true, false;
 }
+
+create_iterator_result_object :: (vm: *Vm, value: Value, done: bool) -> Value {
+    result_object := allocate_object(vm);
+    result_object.prototype = vm.object_prototype;
+    set_object_property(vm, result_object, "value", value);
+    set_object_property(vm, result_object, "done", Value.{ type = .BOOLEAN, boolean = done });
+    return Value.{ type = .OBJECT, object = result_object };
+}
+
+get_prototype_from_constructor :: (vm: *Vm, new_target: Value, default_prototype: *Gc_Object, intrinsic_name: string = "") -> (success: bool, prototype: *Gc_Object) {
+    new_target_object: *Gc_Object;
+
+    if new_target.type == .OBJECT || new_target.type == .FUNCTION || new_target.type == .NATIVE_FUNCTION {
+        new_target_object = new_target.object;
+    }
+
+    if new_target_object {
+        found, prototype_value := lookup_property(vm, new_target_object, "prototype");
+
+        if vm.has_exception return false, null;
+
+        if found && (prototype_value.type == .OBJECT || prototype_value.type == .ARRAY) && prototype_value.object {
+            return true, prototype_value.object;
+        }
+
+        if intrinsic_name.count > 0 {
+            target_realm := ifx new_target_object.realm then new_target_object.realm else vm.current_realm;
+            if target_realm {
+                found_global, global_index := get_global_index(vm, intrinsic_name);
+                if found_global && global_index < target_realm.globals.count && target_realm.globals[global_index].type != .EMPTY {
+                    constructor_value := target_realm.globals[global_index];
+                    if (constructor_value.type == .OBJECT || constructor_value.type == .FUNCTION || constructor_value.type == .NATIVE_FUNCTION) && constructor_value.object {
+                        found_constructor_prototype, constructor_prototype_value := lookup_property(vm, constructor_value.object, "prototype");
+                        if found_constructor_prototype && (constructor_prototype_value.type == .OBJECT || constructor_prototype_value.type == .ARRAY) && constructor_prototype_value.object {
+                            return true, constructor_prototype_value.object;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return true, default_prototype;
+}
+
+parse_string_to_bigint :: (string_input: string) -> s64, bool {
+    trimmed_string := trim(string_input);
+    if trimmed_string.count == 0 return 0, true;
+
+    if trimmed_string.count >= 2 && trimmed_string[0] == "0" {
+        character := trimmed_string[1];
+        if character == "b" || character == "B" {
+            digits := trimmed_string;
+            digits.data  += 2;
+            digits.count -= 2;
+
+            if digits.count == 0 return 0, false;
+
+            result: u64 = 0;
+
+            for digit_index: 0..digits.count-1 {
+                digit_character := digits[digit_index];
+
+                if digit_character < "0" || digit_character > "1" return 0, false;
+
+                result = result * 2 + (cast(u64) (digit_character - "0"));
+            }
+
+            return cast,no_check(s64) result, true;
+        } else if character == "o" || character == "O" {
+            digits := trimmed_string;
+            digits.data  += 2;
+            digits.count -= 2;
+
+            if digits.count == 0 return 0, false;
+
+            result: u64 = 0;
+
+            for digit_index: 0..digits.count-1 {
+                digit_character := digits[digit_index];
+
+                if digit_character < "0" || digit_character > "7" return 0, false;
+
+                result = result * 8 + (cast(u64) (digit_character - "0"));
+            }
+
+            return cast,no_check(s64) result, true;
+        } else if character == "x" || character == "X" {
+            digits := trimmed_string;
+            digits.data  += 2;
+            digits.count -= 2;
+
+            if digits.count == 0 return 0, false;
+
+            result: u64 = 0;
+
+            for digit_index: 0..digits.count-1 {
+                digit_character := digits[digit_index];
+
+                digit_value: u64 = 0;
+                if digit_character >= "0" && digit_character <= "9" {
+                    digit_value = cast(u64) (digit_character - "0");
+                } else if digit_character >= "a" && digit_character <= "f" {
+                    digit_value = cast(u64) (digit_character - "a" + 10);
+                } else if digit_character >= "A" && digit_character <= "F" {
+                    digit_value = cast(u64) (digit_character - "A" + 10);
+                } else {
+                    return 0, false;
+                }
+
+                result = result * 16 + digit_value;
+            }
+
+            return cast,no_check(s64) result, true;
+        }
+    }
+
+    is_negative := false;
+    current_index := 0;
+
+    if trimmed_string[0] == "-" {
+        is_negative = true;
+        current_index += 1;
+    } else if trimmed_string[0] == "+" {
+        current_index += 1;
+    }
+
+    if current_index >= trimmed_string.count return 0, false;
+
+    result: u64 = 0;
+
+    for digit_index: current_index..trimmed_string.count-1 {
+        digit_character := trimmed_string[digit_index];
+
+        if digit_character < "0" || digit_character > "9" return 0, false;
+
+        result = result * 10 + (cast(u64) (digit_character - "0"));
+    }
+
+    if is_negative {
+        signed_result := -(cast,no_check(s64) result);
+        return signed_result, true;
+    }
+
+    return cast,no_check(s64) result, true;
+}
+
+#if !(EXTENSIONS & .OBJECT) {
+    object_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
+        return .{ type = .UNDEFINED };
+    }
+    object_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
+        return .{ type = .STRING, s = "[object Object]" };
+    }
+}
+
+#if !(EXTENSIONS & .PROMISE) {
+    allocate_promise :: (vm: *Vm, prototype: *Gc_Object = null) -> Value {
+        return .{ type = .UNDEFINED };
+    }
+    promise_reject_inner :: (vm: *Vm, promise_value: Value, reason: Value) {}
+    promise_resolve_inner :: (vm: *Vm, promise_value: Value, result: Value) {}
+    promise_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_async := false) -> Value {
+        return .{ type = .UNDEFINED };
+    }
+    promise_then :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Value {
+        return .{ type = .UNDEFINED };
+    }
+}

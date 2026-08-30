@@ -1,4 +1,46 @@
-#module_parameters () (TRACE_ALLOCATIONS := false, TRACE_GARBAGE_COLLECTION := false);
+#module_parameters () (TRACE_ALLOCATIONS := false, TRACE_GARBAGE_COLLECTION := false, EXTENSIONS: Extension = 0xFFFF_FFFF_FFFF_FFFF) {
+    Extension :: enum_flags u64 {
+        ARRAY;
+        ARRAY_BUFFER;
+        ATOMICS;
+        BIGINT;
+        BOOLEAN;
+        CONSOLE;
+        DATA_VIEW;
+        DATE;
+        DISPOSABLE_STACK;
+        ERROR;
+        FETCH;
+        FILE;
+        FINALIZATION_REGISTRY;
+        FUNCTION;
+        GLOBAL_THIS;
+        HTTP;
+        INTL;
+        ITERATOR;
+        JSON;
+        MAP;
+        MATH;
+        NUMBER;
+        OBJECT;
+        PRINT;
+        PROMISE;
+        PROXY;
+        REFLECT;
+        REGEXP;
+        ROUTER;
+        SET;
+        STRING;
+        SYMBOL;
+        TEMPORAL;
+        TIMER;
+        TYPED_ARRAY;
+        URI;
+        WEAK_MAP;
+        WEAK_REF;
+        WEAK_SET;
+    }
+};
 
 run :: (code: string, optimize := true, permissions: Permission = 0, silence_console_output := false) -> *Vm {
     tokens: [] Token;
@@ -78,10 +120,18 @@ switch_realm :: (vm: *Vm, realm: *Realm) -> *Realm {
     return old_realm;
 }
 
+#if !(EXTENSIONS & .PRINT) {
+    print :: (vm: *Vm, this: Value, arguments: [] Value) -> Value {
+        return .{ type = .UNDEFINED };
+    }
+}
+
 Permission :: enum_flags {
     NETWORK;
     FILESYSTEM;
 }
+
+#scope_module
 
 #load "ast.jai";
 #load "ast_rewriter.jai";
@@ -92,47 +142,45 @@ Permission :: enum_flags {
 #load "object.jai";
 #load "tokenizer.jai";
 
-#load "extensions/array.jai";
-#load "extensions/boolean.jai";
-#load "extensions/date.jai";
-#load "extensions/fetch.jai";
-#load "extensions/file.jai";
-#load "extensions/global_this.jai";
-#load "extensions/http.jai";
-#load "extensions/json.jai";
-#load "extensions/map.jai";
-#load "extensions/math.jai";
-#load "extensions/intl.jai";
-#load "extensions/number.jai";
-#load "extensions/object.jai";
-#load "extensions/print.jai";
-#load "extensions/console.jai";
-#load "extensions/promise.jai";
-#load "extensions/router.jai";
-#load "extensions/set.jai";
-#load "extensions/string.jai";
-#load "extensions/typed_array.jai";
-#load "extensions/array_buffer.jai";
-#load "extensions/data_view.jai";
-#load "extensions/timer.jai";
-#load "extensions/error.jai";
-#load "extensions/regexp.jai";
-#load "extensions/symbol.jai";
-#load "extensions/function.jai";
-#load "extensions/reflect.jai";
-#load "extensions/proxy.jai";
-#load "extensions/disposable_stack.jai";
-#load "extensions/atomics.jai";
-#load "extensions/bigint.jai";
-#load "extensions/uri.jai";
-#load "extensions/finalization_registry.jai";
-#load "extensions/weak_ref.jai";
-#load "extensions/weak_map.jai";
-#load "extensions/weak_set.jai";
-#load "extensions/temporal.jai";
-#load "extensions/iterator.jai";
-
-#scope_module
+#if EXTENSIONS & .ARRAY                 #load "extensions/array.jai";
+#if EXTENSIONS & .ARRAY_BUFFER          #load "extensions/array_buffer.jai";
+#if EXTENSIONS & .ATOMICS               #load "extensions/atomics.jai";
+#if EXTENSIONS & .BIGINT                #load "extensions/bigint.jai";
+#if EXTENSIONS & .BOOLEAN               #load "extensions/boolean.jai";
+#if EXTENSIONS & .CONSOLE               #load "extensions/console.jai";
+#if EXTENSIONS & .DATA_VIEW             #load "extensions/data_view.jai";
+#if EXTENSIONS & .DATE                  #load "extensions/date.jai";
+#if EXTENSIONS & .DISPOSABLE_STACK      #load "extensions/disposable_stack.jai";
+#if EXTENSIONS & .ERROR                 #load "extensions/error.jai";
+#if EXTENSIONS & .FETCH                 #load "extensions/fetch.jai";
+#if EXTENSIONS & .FILE                  #load "extensions/file.jai";
+#if EXTENSIONS & .FINALIZATION_REGISTRY #load "extensions/finalization_registry.jai";
+#if EXTENSIONS & .FUNCTION              #load "extensions/function.jai";
+#if EXTENSIONS & .GLOBAL_THIS           #load "extensions/global_this.jai";
+#if EXTENSIONS & .HTTP                  #load "extensions/http.jai";
+#if EXTENSIONS & .INTL                  #load "extensions/intl.jai";
+#if EXTENSIONS & .ITERATOR              #load "extensions/iterator.jai";
+#if EXTENSIONS & .JSON                  #load "extensions/json.jai";
+#if EXTENSIONS & .MAP                   #load "extensions/map.jai";
+#if EXTENSIONS & .MATH                  #load "extensions/math.jai";
+#if EXTENSIONS & .NUMBER                #load "extensions/number.jai";
+#if EXTENSIONS & .OBJECT                #load "extensions/object.jai";
+#if EXTENSIONS & .PRINT                 #load "extensions/print.jai";
+#if EXTENSIONS & .PROMISE               #load "extensions/promise.jai";
+#if EXTENSIONS & .PROXY                 #load "extensions/proxy.jai";
+#if EXTENSIONS & .REFLECT               #load "extensions/reflect.jai";
+#if EXTENSIONS & .REGEXP                #load "extensions/regexp.jai";
+#if EXTENSIONS & .ROUTER                #load "extensions/router.jai";
+#if EXTENSIONS & .SET                   #load "extensions/set.jai";
+#if EXTENSIONS & .STRING                #load "extensions/string.jai";
+#if EXTENSIONS & .SYMBOL                #load "extensions/symbol.jai";
+#if EXTENSIONS & .TEMPORAL              #load "extensions/temporal.jai";
+#if EXTENSIONS & .TIMER                 #load "extensions/timer.jai";
+#if EXTENSIONS & .TYPED_ARRAY           #load "extensions/typed_array.jai";
+#if EXTENSIONS & .URI                   #load "extensions/uri.jai";
+#if EXTENSIONS & .WEAK_MAP              #load "extensions/weak_map.jai";
+#if EXTENSIONS & .WEAK_REF              #load "extensions/weak_ref.jai";
+#if EXTENSIONS & .WEAK_SET              #load "extensions/weak_set.jai";
 
 #import "Basic";
 #import "File";
@@ -144,7 +192,14 @@ Permission :: enum_flags {
 #import "String";
 #import "Thread";
 
-#import,dir "../Http_Server";
-#import,dir "../Http_Client";
+#if EXTENSIONS & (.HTTP | .ROUTER) {
+    #import,dir "../Http_Server";
+}
 
-Uniform :: #import,dir "../Uniform";
+#if EXTENSIONS & (.FETCH | .HTTP) {
+    #import,dir "../Http_Client";
+}
+
+#if EXTENSIONS & .REGEXP {
+    Uniform :: #import,dir "../Uniform";
+}
