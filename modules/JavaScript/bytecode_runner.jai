@@ -1372,11 +1372,7 @@ format_js_number :: (number_value: float64) -> string {
     }
     if number_value == 0 return "0";
 
-    buffer: [64] u8;
-    length := snprintf_f64(buffer.data, 64, "%.16g", number_value);
-    if length <= 0 return "0";
-
-    result_string := copy_string(to_string(buffer.data, length),, temp);
+    result_string := tprint("%", FormatFloat.{ value = number_value, mode = .SHORTEST });
 
     exponent_position := find_index_from_left(result_string, "e");
     if exponent_position == -1 exponent_position = find_index_from_left(result_string, "E");
@@ -4350,8 +4346,6 @@ generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool
 
     return .{ type = .OBJECT, object = result };
 }
-
-snprintf_f64 :: (buffer: *u8, size: u64, format_string: *u8, value: float64) -> s32 #c_call #foreign libc "snprintf";
 
 async_resumer :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool) -> Value {
     function_object := ifx vm.current_native_callee.type == .NATIVE_FUNCTION vm.current_native_callee.object else this.object;

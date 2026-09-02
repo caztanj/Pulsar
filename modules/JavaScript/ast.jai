@@ -625,13 +625,8 @@ parse_number_literal :: (text: string) -> float64 {
         }
         return cast(float64) value;
     }
-
-    strtod :: (string_pointer: *u8, end_pointer: **u8) -> float64 #c_call #foreign libc;
-
-    c_string_pointer := temp_c_string(trimmed_text);
-    end_pointer: *u8;
-    result := strtod(c_string_pointer, *end_pointer);
-    remainder_string := to_string(end_pointer);
+    result, success, remainder_string := string_to_float64(trimmed_text);
+    if !success return not_a_number_value;
     if trim_ecma_whitespace(remainder_string).count > 0 return not_a_number_value;
     return result;
 }
