@@ -282,4 +282,51 @@ test_vm_basic :: () {
         expect_global("indirectImportThrew", .BOOLEAN, true);
         expect_global("functionExportThrew", .BOOLEAN, true);
     });
+
+    test("nested direct eval and with-block direct eval resolve enclosing scopes", () => {
+        code := #string JS
+            var sharedName = "global";
+            var nestedDirectResult = false;
+            var withDirectResult = false;
+            var nestedIndirectResult = false;
+            var withIndirectResult = false;
+
+            function testNestedDirect() {
+                var sharedName = "local";
+                nestedDirectResult = eval("var sharedName = 'updated'; eval(\"'updated' === sharedName\");");
+            }
+            testNestedDirect();
+
+            function testWithDirect() {
+                var target = { sharedName: "withObject" };
+                var sharedName = "local";
+                with (target) {
+                    withDirectResult = eval("'withObject' === sharedName");
+                }
+            }
+            testWithDirect();
+
+            function testNestedIndirect() {
+                var sharedName = "local";
+                nestedIndirectResult = eval("var indirectEval = eval; var sharedName = 'updated'; indirectEval(\"'global' === sharedName\");");
+            }
+            testNestedIndirect();
+
+            function testWithIndirect() {
+                var target = { sharedName: "withObject" };
+                var indirectEval = eval;
+                var sharedName = "local";
+                with (target) {
+                    withIndirectResult = indirectEval("'global' === sharedName");
+                }
+            }
+            testWithIndirect();
+        JS;
+
+        run_test(code);
+        expect_global("nestedDirectResult", .BOOLEAN, true);
+        expect_global("withDirectResult", .BOOLEAN, true);
+        expect_global("nestedIndirectResult", .BOOLEAN, true);
+        expect_global("withIndirectResult", .BOOLEAN, true);
+    });
 }

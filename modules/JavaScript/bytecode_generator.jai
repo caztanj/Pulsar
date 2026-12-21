@@ -144,6 +144,7 @@ deinit :: (program: *Bytecode_Program) {
         array_free(info.lexical_names);
         array_free(info.local_names);
         array_free(info.local_registers);
+        array_free(info.local_levels);
     }
 
     array_free(program.functions);
@@ -487,10 +488,13 @@ Direct_Eval_Info :: struct {
     is_strict:                   bool;
     is_top_level:                bool;
     is_arrow:                    bool;
+    with_depth:                  int;
+    var_env_level:               u16;
     parameter_names:             [..] string;
     lexical_names:               [..] string;
     local_names:                 [..] string;
     local_registers:             [..] u16;
+    local_levels:                [..] u16;
 }
 
 Bytecode_Program :: struct {
@@ -546,6 +550,7 @@ Bytecode_Generator :: struct {
     in_direct_eval_scope:         bool;
     in_parameter_initializer:     bool;
     is_direct_eval_function_code: bool;
+    direct_eval_var_env_level:    u16;
     parameter_names:              [..] string;
     completion_register:          s32 = -1;
 }
@@ -666,23 +671,37 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
 }
 
 generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: *Direct_Eval_Info, is_strict: bool) -> *Bytecode_Function {
-    caller_scope: *Lexical_Scope;
-    caller_generator: Bytecode_Generator;
+    caller_generators: [] Bytecode_Generator;
+    caller_scopes: [] *Lexical_Scope;
     if !info.is_top_level {
-        caller_scope = New(Lexical_Scope,, temp);
-        caller_scope.variables.allocator = temp;
-        caller_scope.indices.allocator = temp;
-        caller_scope.is_const.allocator = temp;
-        for local_name, local_index: info.local_names {
-            array_add(*caller_scope.variables, local_name);
-            array_add(*caller_scope.indices, cast(int) info.local_registers[local_index]);
-            array_add(*caller_scope.is_const, false);
+        max_level := 0;
+        for local_level: info.local_levels {
+            if cast(int) local_level > max_level max_level = cast(int) local_level;
         }
-        caller_generator.current_scope = caller_scope;
-        caller_generator.function_scope = caller_scope;
-        caller_generator.program = program;
-        caller_generator.locals.allocator = temp;
-        caller_generator.loop_stack.allocator = temp;
+        caller_generators = NewArray(max_level + 1, Bytecode_Generator,, temp);
+        caller_scopes = NewArray(max_level + 1, *Lexical_Scope,, temp);
+        for level_index: 0..max_level {
+            caller_scopes[level_index] = New(Lexical_Scope,, temp);
+            caller_scopes[level_index].variables.allocator = temp;
+            caller_scopes[level_index].indices.allocator = temp;
+            caller_scopes[level_index].is_const.allocator = temp;
+
+            caller_generators[level_index].current_scope = caller_scopes[level_index];
+            caller_generators[level_index].function_scope = caller_scopes[level_index];
+            caller_generators[level_index].program = program;
+            caller_generators[level_index].locals.allocator = temp;
+            caller_generators[level_index].loop_stack.allocator = temp;
+        }
+        for level_index: 0..max_level - 1 {
+            caller_generators[level_index].parent = *caller_generators[level_index + 1];
+            caller_generators[level_index].captured_scope = caller_scopes[level_index + 1];
+        }
+        for local_name, local_index: info.local_names {
+            target_level := cast(int) info.local_levels[local_index];
+            array_add(*caller_scopes[target_level].variables, local_name);
+            array_add(*caller_scopes[target_level].indices, cast(int) info.local_registers[local_index]);
+            array_add(*caller_scopes[target_level].is_const, false);
+        }
     }
 
     eval_function_scope := New(Lexical_Scope,, temp);
@@ -693,12 +712,14 @@ generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: 
     eval_generator: Bytecode_Generator;
     eval_generator.current_scope = eval_function_scope;
     eval_generator.function_scope = eval_function_scope;
-    eval_generator.captured_scope = ifx !info.is_top_level then caller_scope else null;
-    eval_generator.parent = ifx !info.is_top_level then *caller_generator else null;
+    eval_generator.captured_scope = ifx !info.is_top_level then caller_scopes[0] else null;
+    eval_generator.parent = ifx !info.is_top_level then *caller_generators[0] else null;
     eval_generator.program = program;
     eval_generator.locals.allocator = temp;
     eval_generator.loop_stack.allocator = temp;
     eval_generator.is_strict = is_strict;
+    eval_generator.with_depth = info.with_depth;
+    eval_generator.direct_eval_var_env_level = info.var_env_level;
     eval_generator.in_direct_eval_scope = !info.is_top_level;
     eval_generator.is_direct_eval_function_code = !is_strict && !info.is_top_level;
 
@@ -1520,7 +1541,7 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
 
         if is_var && generator.is_direct_eval_function_code && target_scope == generator.function_scope {
             location := resolve_variable(generator, name);
-            if location.type == .UPVALUE {
+            if location.type == .UPVALUE && location.level == cast(int) generator.direct_eval_var_env_level + 1 {
                 instruction.op_code = .STORE_UPVALUE;
                 instruction.imm = (cast(s32) location.level << 16) | cast(s32) location.index;
                 emit_instruction(generator, instruction);
@@ -4422,11 +4443,14 @@ emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression:
             info.is_strict = generator.is_strict;
             info.is_top_level = generator.current_function != null && (generator.current_function.flags & .TOP_LEVEL) != 0;
             info.is_arrow = generator.current_function != null && (generator.current_function.flags & .ARROW) != 0;
+            info.with_depth = generator.with_depth;
+            info.var_env_level = ifx generator.is_direct_eval_function_code then generator.direct_eval_var_env_level + 1 else 0;
 
             info.parameter_names.allocator = context.default_allocator;
             info.lexical_names.allocator = context.default_allocator;
             info.local_names.allocator = context.default_allocator;
             info.local_registers.allocator = context.default_allocator;
+            info.local_levels.allocator = context.default_allocator;
 
             for parameter_name: generator.parameter_names {
                 array_add(*info.parameter_names, copy_string(parameter_name,, context.default_allocator));
@@ -4452,22 +4476,30 @@ emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression:
                 scope = scope.parent;
             }
 
-            scope = generator.current_scope;
-            while scope != null {
-                for < variable_name, variable_index: scope.variables {
-                    already_added := false;
-                    for existing_name: info.local_names {
-                        if existing_name == variable_name {
-                            already_added = true;
-                            break;
+            current_generator := generator;
+            scope = current_generator.current_scope;
+            level: u16 = 0;
+            while current_generator {
+                while scope {
+                    for < variable_name, variable_index: scope.variables {
+                        already_added := false;
+                        for existing_name: info.local_names {
+                            if existing_name == variable_name {
+                                already_added = true;
+                                break;
+                            }
+                        }
+                        if !already_added {
+                            array_add(*info.local_names, copy_string(variable_name,, context.default_allocator));
+                            array_add(*info.local_registers, cast(u16) scope.indices[variable_index]);
+                            array_add(*info.local_levels, level);
                         }
                     }
-                    if !already_added {
-                        array_add(*info.local_names, copy_string(variable_name,, context.default_allocator));
-                        array_add(*info.local_registers, cast(u16) scope.indices[variable_index]);
-                    }
+                    scope = scope.parent;
                 }
-                scope = scope.parent;
+                scope = current_generator.captured_scope;
+                current_generator = current_generator.parent;
+                level += 1;
             }
 
             info_index := generator.program.direct_eval_infos.count;

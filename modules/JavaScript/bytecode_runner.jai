@@ -103,15 +103,15 @@ execute_main :: (vm: *Vm, program: *Bytecode_Program) -> Value {
     return result;
 }
 
-execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_environment: *Environment = null, callee_value: Value = .{}) -> Value {
+execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_environment: *Environment = null, callee_value: Value = .{}, inherited_with_count: int = 0) -> Value {
     if vm.call_stack.count >= 1000 {
         throw_exception(vm, "RangeError: Maximum call stack size exceeded");
         return .{};
     }
     if vm.profile {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, true);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, inherited_with_count, true);
     } else {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, false);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, inherited_with_count, false);
     }
 }
 
@@ -892,6 +892,7 @@ Call_Frame :: struct {
     dest_register:        u16;
     initial_try_count:    s64;
     initial_with_count:   int;
+    with_search_floor:    int;
     generator:            *Gc_Object;
     realm:                *Realm;
     callee_value:         Value;
@@ -2174,7 +2175,7 @@ with_has_binding :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     return true;
 }
 
-execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_environment: *Environment, initial_callee_value: Value, $profile: bool) -> Value {
+execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_environment: *Environment, initial_callee_value: Value, initial_inherited_with_count: int, $profile: bool) -> Value {
     start_frame_count := vm.call_frames.count;
 
     function             := initial_function;
@@ -2204,6 +2205,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
     initial_try_count: s64;
     initial_with_count: int;
+    with_search_floor: int;
+    inherited_with_count := initial_inherited_with_count;
 
     constants_data: *Value;
 
@@ -2265,6 +2268,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
             try_stack         = *vm.try_context_stack;
             initial_try_count = try_stack.count;
             initial_with_count = vm.with_objects.count;
+            with_search_floor = max(0, initial_with_count - inherited_with_count);
+            inherited_with_count = 0;
 
             if generator {
                 registers      = generator.generator_registers;
@@ -2634,6 +2639,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         frame.dest_register        = instruction.dest;
                         frame.initial_try_count    = initial_try_count;
                         frame.initial_with_count   = initial_with_count;
+                        frame.with_search_floor    = with_search_floor;
                         frame.generator            = generator;
                         frame.realm                = vm.current_realm;
                         frame.callee_value         = callee_value;
@@ -3130,6 +3136,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         try_stack            = *vm.try_context_stack;
                         initial_try_count    = frame.initial_try_count;
                         initial_with_count   = frame.initial_with_count;
+                        with_search_floor    = frame.with_search_floor;
                         constants_data       = vm.program.constants.data;
                         instructions_pointer = frame.instructions_pointer;
                         pc_pointer           = frame.pc_pointer;
@@ -3451,7 +3458,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     property_name := vm.program.property_names[instruction.imm];
                     found_binding := false;
                     object_index := vm.with_objects.count - 1;
-                    while object_index >= initial_with_count {
+                    while object_index >= with_search_floor {
                         with_object := vm.with_objects[object_index];
                         if with_has_binding(vm, with_object, property_name) {
                             loaded_value := get_property_or_undefined(vm, with_object, property_name);
@@ -3473,7 +3480,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     property_name := vm.program.property_names[instruction.imm];
                     registers_data[instruction.dest] = .{ type = .UNDEFINED };
                     object_index := vm.with_objects.count - 1;
-                    while object_index >= initial_with_count {
+                    while object_index >= with_search_floor {
                         with_object := vm.with_objects[object_index];
                         if with_has_binding(vm, with_object, property_name) {
                             registers_data[instruction.dest] = .{ type = .OBJECT, object = with_object };
@@ -4383,6 +4390,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     try_stack            = *vm.try_context_stack;
                     initial_try_count    = frame.initial_try_count;
                     initial_with_count   = frame.initial_with_count;
+                    with_search_floor    = frame.with_search_floor;
                     constants_data       = vm.program.constants.data;
                     instructions_pointer = frame.instructions_pointer;
                     pc_pointer           = frame.pc_pointer;
@@ -4422,6 +4430,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 try_stack            = *vm.try_context_stack;
                 initial_try_count    = frame.initial_try_count;
                 initial_with_count   = frame.initial_with_count;
+                with_search_floor    = frame.with_search_floor;
                 constants_data       = vm.program.constants.data;
                 instructions_pointer = frame.instructions_pointer;
                 pc_pointer           = frame.pc_pointer;
@@ -4557,8 +4566,8 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
         }
         for var_name: var_names {
             in_caller_locals := false;
-            for local_name: info.local_names {
-                if local_name == var_name {
+            for local_name, local_index: info.local_names {
+                if local_name == var_name && info.local_levels[local_index] == info.var_env_level {
                     in_caller_locals = true;
                     break;
                 }
@@ -4571,7 +4580,7 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
         }
     }
 
-    result := execute_function(vm, eval_function, .[], caller_environment.this_value, null, caller_environment);
+    result := execute_function(vm, eval_function, .[], caller_environment.this_value, null, caller_environment, .{}, info.with_depth);
     return result;
 }
 
