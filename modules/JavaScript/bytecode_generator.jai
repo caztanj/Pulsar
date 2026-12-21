@@ -553,6 +553,7 @@ Bytecode_Generator :: struct {
     direct_eval_var_env_level:    u16;
     parameter_names:              [..] string;
     completion_register:          s32 = -1;
+    tdz_registers:                [..] int;
 }
 
 Value_Type :: enum u8 {
@@ -627,6 +628,7 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
     generator.program          = program;
     generator.locals.allocator = temp;
     generator.loop_stack.allocator = temp;
+    generator.tdz_registers.allocator = temp;
 
     module_function := New(Bytecode_Function);
 
@@ -643,12 +645,20 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
     }
 
     if track_completion {
+        module_function.flags |= .EVAL_CODE;
+        if generator.is_strict {
+            module_function.flags &= ~.TOP_LEVEL;
+        }
         completion_register := allocate_register(*generator, -1);
         generator.completion_register = cast(s32) completion_register;
         load_const(*generator, completion_register, .{ type = .UNDEFINED });
+        predeclare_lexical_bindings(*generator, ast.statements);
+        if !generator.is_strict {
+            for ast.statements collect_globals(*generator, it, is_top_level = false);
+        }
+    } else {
+        for ast.statements collect_globals(*generator, it);
     }
-
-    for ast.statements collect_globals(*generator, it);
     for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
     for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
 
@@ -673,7 +683,8 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
 generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: *Direct_Eval_Info, is_strict: bool) -> *Bytecode_Function {
     caller_generators: [] Bytecode_Generator;
     caller_scopes: [] *Lexical_Scope;
-    if !info.is_top_level {
+    has_caller_locals := !info.is_top_level || info.local_names.count > 0;
+    if has_caller_locals {
         max_level := 0;
         for local_level: info.local_levels {
             if cast(int) local_level > max_level max_level = cast(int) local_level;
@@ -712,11 +723,12 @@ generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: 
     eval_generator: Bytecode_Generator;
     eval_generator.current_scope = eval_function_scope;
     eval_generator.function_scope = eval_function_scope;
-    eval_generator.captured_scope = ifx !info.is_top_level then caller_scopes[0] else null;
-    eval_generator.parent = ifx !info.is_top_level then *caller_generators[0] else null;
+    eval_generator.captured_scope = ifx has_caller_locals then caller_scopes[0] else null;
+    eval_generator.parent = ifx has_caller_locals then *caller_generators[0] else null;
     eval_generator.program = program;
     eval_generator.locals.allocator = temp;
     eval_generator.loop_stack.allocator = temp;
+    eval_generator.tdz_registers.allocator = temp;
     eval_generator.is_strict = is_strict;
     eval_generator.with_depth = info.with_depth;
     eval_generator.direct_eval_var_env_level = info.var_env_level;
@@ -735,9 +747,10 @@ generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: 
     completion_register := allocate_register(*eval_generator, -1);
     eval_generator.completion_register = cast(s32) completion_register;
     load_const(*eval_generator, completion_register, .{ type = .UNDEFINED });
+    predeclare_lexical_bindings(*eval_generator, ast.statements);
 
     if !is_strict && info.is_top_level {
-        for ast.statements collect_globals(*eval_generator, it, is_top_level = true);
+        for ast.statements collect_globals(*eval_generator, it, is_top_level = false);
     }
 
     for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*eval_generator, it);
@@ -780,6 +793,68 @@ add_global :: (generator: *Bytecode_Generator, name: string, is_declared := fals
 }
 
 #scope_file
+
+predeclare_lexical_bindings :: (generator: *Bytecode_Generator, statements: [] *Ast_Node) {
+    generator.tdz_registers.allocator = temp;
+    for statement: statements {
+        if !statement continue;
+
+        if statement.kind == .VARIABLE_DECLARATION {
+            variable_declaration := cast(*Ast_Variable_Declaration) statement;
+            if variable_declaration.declaration_type == "let" || variable_declaration.declaration_type == "const" {
+                is_const := variable_declaration.declaration_type == "const";
+                identifiers: [..] string;
+                identifiers.allocator = temp;
+                for declarator: variable_declaration.declarations {
+                    collect_identifiers(declarator.identifier, *identifiers);
+                }
+                for name: identifiers {
+                    already_declared := false;
+                    for existing_name: generator.current_scope.variables {
+                        if existing_name == name {
+                            already_declared = true;
+                            break;
+                        }
+                    }
+                    if already_declared continue;
+
+                    register := allocate_register(generator, -1);
+                    while generator.locals.count <= register array_add(*generator.locals, "");
+                    generator.locals[register] = name;
+
+                    array_add(*generator.current_scope.variables, name);
+                    array_add(*generator.current_scope.indices, cast(int) register);
+                    array_add(*generator.current_scope.is_const, is_const);
+                    array_add(*generator.tdz_registers, cast(int) register);
+                    load_const(generator, register, .{ type = .EMPTY });
+                }
+            }
+        } else if statement.kind == .CLASS_DECLARATION {
+            class_declaration := cast(*Ast_Class_Declaration) statement;
+            if class_declaration.identifier && class_declaration.identifier.kind == .IDENTIFIER {
+                name := (cast(*Ast_Identifier) class_declaration.identifier).name;
+                already_declared := false;
+                for existing_name: generator.current_scope.variables {
+                    if existing_name == name {
+                        already_declared = true;
+                        break;
+                    }
+                }
+                if !already_declared {
+                    register := allocate_register(generator, -1);
+                    while generator.locals.count <= register array_add(*generator.locals, "");
+                    generator.locals[register] = name;
+
+                    array_add(*generator.current_scope.variables, name);
+                    array_add(*generator.current_scope.indices, cast(int) register);
+                    array_add(*generator.current_scope.is_const, false);
+                    array_add(*generator.tdz_registers, cast(int) register);
+                    load_const(generator, register, .{ type = .EMPTY });
+                }
+            }
+        }
+    }
+}
 
 compile_deferred_functions :: (generator: *Bytecode_Generator) {
     while generator.program.deferred_functions.count > 0 {
@@ -1019,7 +1094,7 @@ node_contains_direct_eval :: (node: *Ast_Node) -> bool {
             call_expression := cast(*Ast_Call_Expression) node;
             if call_expression.callee && call_expression.callee.kind == .IDENTIFIER {
                 identifier := cast(*Ast_Identifier) call_expression.callee;
-                if identifier.name == "eval" return true;
+                if identifier.name == "eval" && !identifier.is_sequence_expression return true;
             }
             if node_contains_direct_eval(call_expression.callee) return true;
             for argument: call_expression.arguments {
@@ -1554,7 +1629,8 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
             return;
         }
 
-        is_global := generator.current_function && (generator.current_function.flags & .TOP_LEVEL) && (target_scope == generator.function_scope);
+        is_eval := generator.current_function && ((generator.current_function.flags & .EVAL_CODE) != 0);
+        is_global := generator.current_function && (generator.current_function.flags & .TOP_LEVEL) && (target_scope == generator.function_scope) && (!is_eval || is_var);
         if is_global {
             index := add_global(generator, name, is_declared = true);
 
@@ -1565,6 +1641,29 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
                 emit_instruction(generator, instruction);
             }
             return;
+        }
+
+        for < existing_name, variable_index: target_scope.variables {
+            if existing_name == name {
+                existing_register := target_scope.indices[variable_index];
+                tdz_found := false;
+                for tdz_register, tdz_index: generator.tdz_registers {
+                    if tdz_register == existing_register {
+                        array_unordered_remove_by_index(*generator.tdz_registers, tdz_index);
+                        tdz_found = true;
+                        break;
+                    }
+                }
+                if tdz_found {
+                    instruction.op_code = .STORE_LOCAL;
+                    instruction.imm = cast(s32) existing_register;
+                    if generator.current_function {
+                        emit_instruction(generator, instruction);
+                    }
+                    return;
+                }
+                break;
+            }
         }
 
         index := allocate_register(generator, -1);
@@ -2142,7 +2241,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             if is_direct_eval_top_function {
                 store_local_or_global(generator, function_declaration.identifier.name, register, true, false, true);
             } else {
-                store_local_or_global(generator, function_declaration.identifier.name, register, is_global, false, false);
+                store_local_or_global(generator, function_declaration.identifier.name, register, is_global, false, is_global);
             }
 
         case .RETURN_STATEMENT;
@@ -3553,7 +3652,17 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
                 return register;
             }
 
-            if location.type == .LOCAL && !force_new_register && destination_register == -1 return cast(u16) location.index;
+            is_in_tdz := false;
+            if location.type == .LOCAL {
+                for tdz_register: generator.tdz_registers {
+                    if tdz_register == location.index {
+                        is_in_tdz = true;
+                        break;
+                    }
+                }
+            }
+
+            if location.type == .LOCAL && !is_in_tdz && !force_new_register && destination_register == -1 return cast(u16) location.index;
 
             register := allocate_register(generator, destination_register);
 
@@ -4075,28 +4184,7 @@ emit_class_declaration :: (generator: *Bytecode_Generator, node: *Ast_Class_Decl
 
     if node.identifier {
         identifier := cast(*Ast_Identifier) node.identifier;
-        local_index := get_local_index(generator, identifier.name);
-
-        if local_index != -1 {
-            store_instruction := Instruction.{
-                op_code = .STORE_LOCAL,
-                arg1    = constructor_register,
-                imm     = cast(s32) local_index,
-            };
-
-            emit_instruction(generator, store_instruction);
-        } else {
-            global_index := add_global(generator, identifier.name, is_declared = true);
-
-            store_instruction := Instruction.{
-                op_code = .STORE_GLOBAL,
-                arg1    = constructor_register,
-                arg2    = 1,
-                imm     = cast(s32) global_index,
-            };
-
-            emit_instruction(generator, store_instruction);
-        }
+        store_local_or_global(generator, identifier.name, constructor_register, is_declaration = true, is_const = false, is_var = false);
     }
 }
 
@@ -4437,7 +4525,7 @@ emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression:
 
         for call_expression.arguments emit_expression(generator, it, false, cast(s16) (first_argument + it_index));
 
-        if call_expression.callee.kind == .IDENTIFIER && (cast(*Ast_Identifier) call_expression.callee).name == "eval" {
+        if call_expression.callee.kind == .IDENTIFIER && (cast(*Ast_Identifier) call_expression.callee).name == "eval" && !(cast(*Ast_Identifier) call_expression.callee).is_sequence_expression {
             info: Direct_Eval_Info;
             info.is_in_parameter_initializer = generator.in_parameter_initializer;
             info.is_strict = generator.is_strict;

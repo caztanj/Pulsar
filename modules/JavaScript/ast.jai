@@ -246,7 +246,8 @@ Ast_Literal_RegExp :: struct {
 Ast_Identifier :: struct {
     using base: Ast_Node;
 
-    name: string;
+    name:                   string;
+    is_sequence_expression: bool;
 }
 
 Ast_Array_Literal :: struct {
@@ -2401,9 +2402,11 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
         }
 
         expression := parse_expression(parser);
+        is_sequence := false;
 
         skip_whitespace_and_comments(parser);
         while check(parser, ",") {
+            is_sequence = true;
             match(parser, ",");
             skip_whitespace_and_comments(parser);
             expression = parse_assignment(parser);
@@ -2414,6 +2417,8 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
         if expression && expression.kind == .LITERAL_STRING {
             (cast(*Ast_Literal_String) expression).is_parenthesized = true;
+        } else if is_sequence && expression && expression.kind == .IDENTIFIER {
+            (cast(*Ast_Identifier) expression).is_sequence_expression = true;
         }
 
         return expression;

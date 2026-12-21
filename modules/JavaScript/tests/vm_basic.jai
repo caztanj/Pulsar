@@ -329,4 +329,67 @@ test_vm_basic :: () {
         expect_global("nestedIndirectResult", .BOOLEAN, true);
         expect_global("withIndirectResult", .BOOLEAN, true);
     });
+
+    test("eval isolates lexical environments, inherits outer bindings, and enforces TDZ", () => {
+        code := #string JS
+            class outerClass {}
+            const outerConst = null;
+            let outerLet = "outside";
+
+            eval("class outerClass {}");
+            eval("const outerConst = null;");
+            eval("let outerLet = 1;");
+            eval("class directClass {}");
+            eval("const directConst = null;");
+            eval("let directLet = 2;");
+            (0, eval)("class indirectClass {}");
+            (0, eval)("const indirectConst = null;");
+            (0, eval)("let indirectLet = 3;");
+
+            var leakedDirectClass = typeof directClass !== "undefined";
+            var leakedDirectConst = typeof directConst !== "undefined";
+            var leakedDirectLet = typeof directLet !== "undefined";
+            var leakedIndirectClass = typeof indirectClass !== "undefined";
+            var leakedIndirectConst = typeof indirectConst !== "undefined";
+            var leakedIndirectLet = typeof indirectLet !== "undefined";
+
+            var directHeritage = "";
+            var indirectHeritage = "";
+            {
+                let outerLet = "inside";
+                directHeritage = eval("outerLet;");
+                indirectHeritage = (0, eval)("outerLet;");
+            }
+
+            var directClassTdz = false;
+            var directConstTdz = false;
+            var directLetTdz = false;
+            var indirectClassTdz = false;
+            var indirectConstTdz = false;
+            var indirectLetTdz = false;
+
+            try { eval("typeof innerClass; class innerClass {}"); } catch (error) { directClassTdz = error instanceof ReferenceError; }
+            try { eval("typeof innerConst; const innerConst = null;"); } catch (error) { directConstTdz = error instanceof ReferenceError; }
+            try { eval("typeof innerLet; let innerLet;"); } catch (error) { directLetTdz = error instanceof ReferenceError; }
+            try { (0, eval)("typeof innerClass; class innerClass {}"); } catch (error) { indirectClassTdz = error instanceof ReferenceError; }
+            try { (0, eval)("typeof innerConst; const innerConst = null;"); } catch (error) { indirectConstTdz = error instanceof ReferenceError; }
+            try { (0, eval)("typeof innerLet; let innerLet;"); } catch (error) { indirectLetTdz = error instanceof ReferenceError; }
+        JS;
+
+        run_test(code);
+        expect_global("leakedDirectClass", .BOOLEAN, false);
+        expect_global("leakedDirectConst", .BOOLEAN, false);
+        expect_global("leakedDirectLet", .BOOLEAN, false);
+        expect_global("leakedIndirectClass", .BOOLEAN, false);
+        expect_global("leakedIndirectConst", .BOOLEAN, false);
+        expect_global("leakedIndirectLet", .BOOLEAN, false);
+        expect_global("directHeritage", .STRING, "inside");
+        expect_global("indirectHeritage", .STRING, "outside");
+        expect_global("directClassTdz", .BOOLEAN, true);
+        expect_global("directConstTdz", .BOOLEAN, true);
+        expect_global("directLetTdz", .BOOLEAN, true);
+        expect_global("indirectClassTdz", .BOOLEAN, true);
+        expect_global("indirectConstTdz", .BOOLEAN, true);
+        expect_global("indirectLetTdz", .BOOLEAN, true);
+    });
 }

@@ -2398,8 +2398,10 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     }
 
                 case .LOAD_GLOBAL_SAFE;
-                    registers_data[instruction.dest] = vm.current_realm.globals[instruction.imm];
-                    last_value                       = registers_data[instruction.dest];
+                    global_value := vm.current_realm.globals[instruction.imm];
+                    if global_value.type == .EMPTY global_value = .{ type = .UNDEFINED };
+                    registers_data[instruction.dest] = global_value;
+                    last_value                       = global_value;
 
                 case .STORE_GLOBAL;
                     global_name := vm.program.globals[instruction.imm];
@@ -2420,6 +2422,10 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     }
 
                 case .LOAD_LOCAL;
+                    if registers_data[instruction.imm].type == .EMPTY {
+                        throw_exception(vm, "ReferenceError: Cannot access lexical variable before initialization");
+                        break;
+                    }
                     registers_data[instruction.dest] = registers_data[instruction.imm];
                     last_value                       = registers_data[instruction.dest];
 
@@ -2444,6 +2450,10 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         }
                     }
                     if current && index < current.values.count {
+                        if current.values.data[index].type == .EMPTY {
+                            throw_exception(vm, "ReferenceError: Cannot access lexical variable before initialization");
+                            break;
+                        }
                         registers_data[instruction.dest] = current.values.data[index];
                     } else {
                         registers_data[instruction.dest] = .{ type = .UNDEFINED };
@@ -4599,8 +4609,6 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
 
     code := arguments[0].s;
 
-    is_caller_strict := vm.current_function && ((vm.current_function.flags & .IS_STRICT) != 0);
-
     has_error: bool;
     error_message: string;
     old_globals_count := vm.program.globals.count;
@@ -4615,7 +4623,7 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = is_caller_strict, allow_module_declarations = false);
+                ast = build_ast(code, tokens, is_strict = false, allow_module_declarations = false);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;
@@ -4625,7 +4633,7 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
 
         if !has_error {
             push_allocator(context.default_allocator);
-            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict, track_completion = true);
+            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = has_strict_directive(ast.statements), track_completion = true);
         }
     }
 
