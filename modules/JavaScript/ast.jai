@@ -1,10 +1,12 @@
-build_ast :: (code: string, tokens: [] Token, is_strict: bool = false, allow_module_declarations: bool = true, allow_new_target: bool = false) -> *Ast_Program {
+build_ast :: (code: string, tokens: [] Token, is_strict: bool = false, allow_module_declarations: bool = true, allow_new_target: bool = false, allow_super_property: bool = false, allow_super_call: bool = false) -> *Ast_Program {
     parser := Parser.{
         code                      = code,
         tokens                    = tokens,
         is_strict                 = is_strict || has_use_strict_directive(tokens),
         allow_module_declarations = allow_module_declarations,
         allow_new_target          = allow_new_target,
+        allow_super_property      = allow_super_property,
+        allow_super_call          = allow_super_call,
     };
 
     program := new_node(*parser, Ast_Program);
@@ -320,8 +322,10 @@ Ast_Function_Expression :: struct {
     parameters: [..] *Ast_Node;
     body:       *Ast_Block_Statement;
 
-    is_generator: bool;
-    is_async:     bool;
+    is_generator:           bool;
+    is_async:               bool;
+    has_home_object:        bool;
+    is_derived_constructor: bool;
 }
 
 Ast_Arrow_Function_Expression :: struct {
@@ -1437,8 +1441,16 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
 
 parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Declaration {
     old_allow_new_target := parser.allow_new_target;
+    old_allow_super_property := parser.allow_super_property;
+    old_allow_super_call := parser.allow_super_call;
     parser.allow_new_target = true;
-    defer parser.allow_new_target = old_allow_new_target;
+    parser.allow_super_property = false;
+    parser.allow_super_call = false;
+    defer {
+        parser.allow_new_target = old_allow_new_target;
+        parser.allow_super_property = old_allow_super_property;
+        parser.allow_super_call = old_allow_super_call;
+    }
 
     function_declaration := new_node(parser, Ast_Function_Declaration);
     function_declaration.kind = .FUNCTION_DECLARATION;
@@ -2023,6 +2035,11 @@ parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
         token := peek(parser);
 
         if allow_calls && token.type == .PUNCTUATION && token.text == "(" {
+            if left.kind == .SUPER_EXPRESSION && !parser.allow_super_call {
+                report_parse_error(parser, token, "'super' call unexpected here");
+                return null;
+            }
+
             advance(parser);
 
             call := New(Ast_Call_Expression);
@@ -2064,6 +2081,11 @@ parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
 
             left = xx call;
         } else if token.type == .PUNCTUATION && token.text == "." {
+            if left.kind == .SUPER_EXPRESSION && !parser.allow_super_property {
+                report_parse_error(parser, token, "'super' keyword unexpected here");
+                return null;
+            }
+
             advance(parser);
 
             member := New(Ast_Member_Expression);
@@ -2083,6 +2105,11 @@ parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
 
             left = xx member;
         } else if token.type == .PUNCTUATION && token.text == "[" {
+            if left.kind == .SUPER_EXPRESSION && !parser.allow_super_property {
+                report_parse_error(parser, token, "'super' keyword unexpected here");
+                return null;
+            }
+
             advance(parser);
 
             member := New(Ast_Member_Expression);
@@ -2117,6 +2144,11 @@ parse_postfix :: (parser: *Parser, allow_calls: bool = true) -> *Ast_Node {
         } else {
             break;
         }
+    }
+
+    if left.kind == .SUPER_EXPRESSION {
+        report_parse_error(parser, Token.{ line = left.line, column = left.column }, "'super' keyword unexpected here");
+        return null;
     }
 
     return left;
@@ -2701,12 +2733,21 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                     if is_getter || is_setter {
                         old_allow_new_target := parser.allow_new_target;
+                        old_allow_super_property := parser.allow_super_property;
+                        old_allow_super_call := parser.allow_super_call;
                         parser.allow_new_target = true;
-                        defer parser.allow_new_target = old_allow_new_target;
+                        parser.allow_super_property = true;
+                        parser.allow_super_call = false;
+                        defer {
+                            parser.allow_new_target = old_allow_new_target;
+                            parser.allow_super_property = old_allow_super_property;
+                            parser.allow_super_call = old_allow_super_call;
+                        }
 
                         consume(parser, "(");
                         function_expression := new_node(parser, Ast_Function_Expression);
                         function_expression.kind = .FUNCTION_EXPRESSION;
+                        function_expression.has_home_object = true;
 
                         if is_setter {
                             skip_whitespace_and_comments(parser);
@@ -2732,14 +2773,23 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                         value = parse_expression(parser);
                     } else if match(parser, "(") {
                         old_allow_new_target := parser.allow_new_target;
+                        old_allow_super_property := parser.allow_super_property;
+                        old_allow_super_call := parser.allow_super_call;
                         parser.allow_new_target = true;
-                        defer parser.allow_new_target = old_allow_new_target;
+                        parser.allow_super_property = true;
+                        parser.allow_super_call = false;
+                        defer {
+                            parser.allow_new_target = old_allow_new_target;
+                            parser.allow_super_property = old_allow_super_property;
+                            parser.allow_super_call = old_allow_super_call;
+                        }
 
                         is_method = true;
                         function_expression := new_node(parser, Ast_Function_Expression);
                         function_expression.kind = .FUNCTION_EXPRESSION;
                         function_expression.is_async = is_async;
                         function_expression.is_generator = is_generator;
+                        function_expression.has_home_object = true;
 
                         if !check(parser, ")") {
                             while true {
@@ -2864,8 +2914,16 @@ parse_template_literal :: (parser: *Parser) -> *Ast_Template_Literal {
 
 parse_function_expression :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Expression {
     old_allow_new_target := parser.allow_new_target;
+    old_allow_super_property := parser.allow_super_property;
+    old_allow_super_call := parser.allow_super_call;
     parser.allow_new_target = true;
-    defer parser.allow_new_target = old_allow_new_target;
+    parser.allow_super_property = false;
+    parser.allow_super_call = false;
+    defer {
+        parser.allow_new_target = old_allow_new_target;
+        parser.allow_super_property = old_allow_super_property;
+        parser.allow_super_call = old_allow_super_call;
+    }
 
     node := new_node(parser, Ast_Function_Expression);
     node.kind = .FUNCTION_EXPRESSION;
@@ -3295,7 +3353,7 @@ parse_class_declaration :: (parser: *Parser) -> *Ast_Class_Declaration {
         skip_whitespace_and_comments(parser);
     }
 
-    node.body = parse_class_body(parser);
+    node.body = parse_class_body(parser, is_derived = node.super_class != null);
 
     return node;
 }
@@ -3324,12 +3382,12 @@ parse_class_expression :: (parser: *Parser) -> *Ast_Class_Expression {
         skip_whitespace_and_comments(parser);
     }
 
-    node.body = parse_class_body(parser);
+    node.body = parse_class_body(parser, is_derived = node.super_class != null);
 
     return node;
 }
 
-parse_class_body :: (parser: *Parser) -> *Ast_Class_Body {
+parse_class_body :: (parser: *Parser, is_derived: bool = false) -> *Ast_Class_Body {
     node := new_node(parser, Ast_Class_Body);
     node.kind = .CLASS_BODY;
 
@@ -3346,7 +3404,7 @@ parse_class_body :: (parser: *Parser) -> *Ast_Class_Body {
 
         if parser.has_error break;
 
-        method_definition := parse_method_definition(parser);
+        method_definition := parse_method_definition(parser, is_derived = is_derived);
         array_add(*node.body, method_definition);
 
         skip_whitespace_and_comments(parser);
@@ -3357,7 +3415,7 @@ parse_class_body :: (parser: *Parser) -> *Ast_Class_Body {
     return node;
 }
 
-parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
+parse_method_definition :: (parser: *Parser, is_derived: bool = false) -> *Ast_Method_Definition {
     node := new_node(parser, Ast_Method_Definition);
 
     node.kind        = .METHOD_DEFINITION;
@@ -3475,14 +3533,25 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
 
     skip_whitespace_and_comments(parser);
 
+    is_constructor := !node.is_static && node.method_kind == .CONSTRUCTOR;
     old_allow_new_target := parser.allow_new_target;
+    old_allow_super_property := parser.allow_super_property;
+    old_allow_super_call := parser.allow_super_call;
     parser.allow_new_target = true;
-    defer parser.allow_new_target = old_allow_new_target;
+    parser.allow_super_property = true;
+    parser.allow_super_call = is_derived && is_constructor;
+    defer {
+        parser.allow_new_target = old_allow_new_target;
+        parser.allow_super_property = old_allow_super_property;
+        parser.allow_super_call = old_allow_super_call;
+    }
 
     function_expression := new_node(parser, Ast_Function_Expression);
     function_expression.kind = .FUNCTION_EXPRESSION;
     function_expression.is_async = is_async;
     function_expression.is_generator = is_generator;
+    function_expression.has_home_object = true;
+    function_expression.is_derived_constructor = is_derived && is_constructor;
 
     consume(parser, "(");
 
@@ -3749,5 +3818,7 @@ Parser :: struct {
     is_strict: bool = false;
     allow_module_declarations: bool = true;
     allow_new_target: bool = false;
+    allow_super_property: bool = false;
+    allow_super_call: bool = false;
     in_function_body: bool = false;
 }

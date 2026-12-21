@@ -2258,7 +2258,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
             if (function.flags & .ARROW) && parent_environment environment.this_value = parent_environment.this_value;
             else                                       environment.this_value = this_value;
 
-            if (function.flags & .ARROW) && parent_environment {
+            if (function.flags & (.ARROW | .EVAL_CODE)) != 0 && parent_environment {
                 environment.home_object = parent_environment.home_object;
             } else if callee_value.type == .FUNCTION && callee_value.object {
                 environment.home_object = callee_value.object.home_object;
@@ -4505,7 +4505,7 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = info.is_strict, allow_module_declarations = false, allow_new_target = info.allow_new_target);
+                ast = build_ast(code, tokens, is_strict = info.is_strict, allow_module_declarations = false, allow_new_target = info.allow_new_target, allow_super_property = info.allow_super_property, allow_super_call = info.allow_super_call);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;
@@ -4778,7 +4778,7 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = false, allow_module_declarations = false, allow_new_target = false);
+                ast = build_ast(code, tokens, is_strict = false, allow_module_declarations = false, allow_new_target = false, allow_super_property = false, allow_super_call = false);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;

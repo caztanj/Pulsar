@@ -491,6 +491,8 @@ Direct_Eval_Info :: struct {
     is_top_level:                bool;
     is_arrow:                    bool;
     allow_new_target:            bool;
+    allow_super_property:        bool;
+    allow_super_call:            bool;
     with_depth:                  int;
     var_env_level:               u16;
     parameter_names:             [..] string;
@@ -558,6 +560,8 @@ Bytecode_Generator :: struct {
     completion_register:          s32 = -1;
     tdz_registers:                [..] int;
     allow_new_target:             bool;
+    allow_super_property:         bool;
+    allow_super_call:             bool;
 }
 
 Value_Type :: enum u8 {
@@ -739,6 +743,8 @@ generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: 
     eval_generator.in_direct_eval_scope = !info.is_top_level;
     eval_generator.is_direct_eval_function_code = !is_strict && !info.is_top_level;
     eval_generator.allow_new_target = info.allow_new_target;
+    eval_generator.allow_super_property = info.allow_super_property;
+    eval_generator.allow_super_call = info.allow_super_call;
 
     eval_function := New(Bytecode_Function);
     eval_function.name = copy_string("eval");
@@ -2122,6 +2128,8 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             for parameter: function_declaration.parameters collect_identifiers(parameter, *nested_generator.parameter_names);
             nested_generator.in_direct_eval_scope = generator.in_direct_eval_scope || parameters_contain_direct_eval(function_declaration.parameters) || node_contains_direct_eval(cast(*Ast_Node) function_declaration.body);
             nested_generator.allow_new_target = true;
+            nested_generator.allow_super_property = false;
+            nested_generator.allow_super_call = false;
 
             bytecode_function := New(Bytecode_Function);
 
@@ -4551,6 +4559,8 @@ emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression:
             info.is_top_level = generator.current_function != null && (generator.current_function.flags & .TOP_LEVEL) != 0;
             info.is_arrow = generator.current_function != null && (generator.current_function.flags & .ARROW) != 0;
             info.allow_new_target = generator.allow_new_target;
+            info.allow_super_property = generator.allow_super_property;
+            info.allow_super_call = generator.allow_super_call;
             info.with_depth = generator.with_depth;
             info.var_env_level = ifx generator.is_direct_eval_function_code then generator.direct_eval_var_env_level + 1 else 0;
 
@@ -4657,6 +4667,8 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
     for parameter: function_expression.parameters collect_identifiers(parameter, *nested_generator.parameter_names);
     nested_generator.in_direct_eval_scope = generator.in_direct_eval_scope || parameters_contain_direct_eval(function_expression.parameters) || node_contains_direct_eval(cast(*Ast_Node) function_expression.body);
     nested_generator.allow_new_target = true;
+    nested_generator.allow_super_property = function_expression.has_home_object;
+    nested_generator.allow_super_call = function_expression.is_derived_constructor;
 
     bytecode_function := New(Bytecode_Function);
 
@@ -4802,6 +4814,8 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
     for parameter: arrow_expression.parameters collect_identifiers(parameter, *nested_generator.parameter_names);
     nested_generator.in_direct_eval_scope = generator.in_direct_eval_scope || parameters_contain_direct_eval(arrow_expression.parameters) || node_contains_direct_eval(arrow_expression.body);
     nested_generator.allow_new_target = generator.allow_new_target;
+    nested_generator.allow_super_property = generator.allow_super_property;
+    nested_generator.allow_super_call = generator.allow_super_call;
 
     bytecode_function := New(Bytecode_Function);
 

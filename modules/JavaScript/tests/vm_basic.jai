@@ -516,4 +516,57 @@ test_vm_basic :: () {
         expect_global("directForThrew", .BOOLEAN, true);
         expect_global("indirectForThrew", .BOOLEAN, true);
     });
+
+    test("eval enforces super context rules and inherits home object", () => {
+        code := #string JS
+            var globalSuperCallThrew = false;
+            var globalSuperPropertyThrew = false;
+            var arrowSuperCallThrew = false;
+            var arrowSuperPropertyThrew = false;
+            var functionSuperCallThrew = false;
+            var functionSuperPropertyThrew = false;
+            var indirectSuperCallThrew = false;
+            var indirectSuperPropertyThrew = false;
+            var methodSuperCallThrew = false;
+            var evaluated = false;
+
+            try { eval("super(evaluated = true);"); } catch (error) { globalSuperCallThrew = error instanceof SyntaxError; }
+            try { eval("super.property;"); } catch (error) { globalSuperPropertyThrew = error instanceof SyntaxError; }
+            try { (() => eval("super(evaluated = true);"))(); } catch (error) { arrowSuperCallThrew = error instanceof SyntaxError; }
+            try { (() => eval("super.property;"))(); } catch (error) { arrowSuperPropertyThrew = error instanceof SyntaxError; }
+            try { (function() { eval("super(evaluated = true);"); })(); } catch (error) { functionSuperCallThrew = error instanceof SyntaxError; }
+            try { (function() { eval("super.property;"); })(); } catch (error) { functionSuperPropertyThrew = error instanceof SyntaxError; }
+            try { (0, eval)("super(evaluated = true);"); } catch (error) { indirectSuperCallThrew = error instanceof SyntaxError; }
+            try { (0, eval)("super.property;"); } catch (error) { indirectSuperPropertyThrew = error instanceof SyntaxError; }
+
+            var target = {
+                readSuper() {
+                    return eval("super.value;");
+                },
+                callSuper() {
+                    eval("super(evaluated = true);");
+                },
+            };
+
+            try { target.callSuper(); } catch (error) { methodSuperCallThrew = error instanceof SyntaxError; }
+
+            var beforePrototypeIsUndefined = target.readSuper() === undefined;
+            Object.setPrototypeOf(target, { value: 262 });
+            var afterPrototype = target.readSuper();
+        JS;
+
+        run_test(code);
+        expect_global("globalSuperCallThrew", .BOOLEAN, true);
+        expect_global("globalSuperPropertyThrew", .BOOLEAN, true);
+        expect_global("arrowSuperCallThrew", .BOOLEAN, true);
+        expect_global("arrowSuperPropertyThrew", .BOOLEAN, true);
+        expect_global("functionSuperCallThrew", .BOOLEAN, true);
+        expect_global("functionSuperPropertyThrew", .BOOLEAN, true);
+        expect_global("indirectSuperCallThrew", .BOOLEAN, true);
+        expect_global("indirectSuperPropertyThrew", .BOOLEAN, true);
+        expect_global("methodSuperCallThrew", .BOOLEAN, true);
+        expect_global("evaluated", .BOOLEAN, false);
+        expect_global("beforePrototypeIsUndefined", .BOOLEAN, true);
+        expect_global("afterPrototype", .NUMBER, 262.0);
+    });
 }
