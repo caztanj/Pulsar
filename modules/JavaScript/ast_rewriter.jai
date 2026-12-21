@@ -271,7 +271,8 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
         case .LITERAL_STRING;   #through;
         case .LITERAL_REGEXP;   #through;
         case .IDENTIFIER;       #through;
-        case .THIS_EXPRESSION;  #through;
+        case .THIS_EXPRESSION;       #through;
+        case .NEW_TARGET_EXPRESSION; #through;
         case .IMPORT_STATEMENT; #through;
         case .BREAK_STATEMENT;  #through;
         case .CONTINUE_STATEMENT; #through;

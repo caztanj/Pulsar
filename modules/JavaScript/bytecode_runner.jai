@@ -103,15 +103,15 @@ execute_main :: (vm: *Vm, program: *Bytecode_Program) -> Value {
     return result;
 }
 
-execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_environment: *Environment = null, callee_value: Value = .{}, inherited_with_count: int = 0) -> Value {
+execute_function :: (vm: *Vm, function: *Bytecode_Function, call_final_arguments: [] Value = .[], this_value: Value = .{}, generator: *Gc_Object = null, parent_environment: *Environment = null, callee_value: Value = .{}, inherited_with_count: int = 0, new_target: Value = .{ type = .UNDEFINED }) -> Value {
     if vm.call_stack.count >= 1000 {
         throw_exception(vm, "RangeError: Maximum call stack size exceeded");
         return .{};
     }
     if vm.profile {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, inherited_with_count, true);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, inherited_with_count, new_target, true);
     } else {
-        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, inherited_with_count, false);
+        return execute_function_internal(vm, function, call_final_arguments, this_value, generator, parent_environment, callee_value, inherited_with_count, new_target, false);
     }
 }
 
@@ -395,7 +395,8 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
             }
         }
 
-        result := execute_function(vm, callee.function.function, final_arguments, effective_this, null, callee.function.environment, callee);
+        call_new_target := ifx is_new then (ifx (this.type == .FUNCTION || this.type == .NATIVE_FUNCTION) then this else callee) else Value.{ type = .UNDEFINED };
+        result := execute_function(vm, callee.function.function, final_arguments, effective_this, null, callee.function.environment, callee, 0, call_new_target);
 
         if is_new {
             if result.type == .OBJECT || result.type == .ARRAY || result.type == .FUNCTION || result.type == .NATIVE_FUNCTION return result;
@@ -1048,6 +1049,7 @@ Environment :: struct {
     this_value: Value;
     home_object: *Gc_Object;
     eval_scope: *Gc_Object;
+    new_target: Value;
 
     is_captured: bool;
 }
@@ -2175,7 +2177,7 @@ with_has_binding :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     return true;
 }
 
-execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_environment: *Environment, initial_callee_value: Value, initial_inherited_with_count: int, $profile: bool) -> Value {
+execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_environment: *Environment, initial_callee_value: Value, initial_inherited_with_count: int, initial_new_target: Value, $profile: bool) -> Value {
     start_frame_count := vm.call_frames.count;
 
     function             := initial_function;
@@ -2184,6 +2186,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
     generator            := initial_generator;
     parent_environment   := initial_parent_environment;
     callee_value         := initial_callee_value;
+    new_target_value     := initial_new_target;
 
     vm.current_function  = initial_function;
 
@@ -2261,6 +2264,12 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 environment.home_object = callee_value.object.home_object;
             } else {
                 environment.home_object = null;
+            }
+
+            if (function.flags & (.ARROW | .EVAL_CODE)) != 0 && parent_environment {
+                environment.new_target = parent_environment.new_target;
+            } else {
+                environment.new_target = new_target_value;
             }
 
             program_counter := 0;
@@ -2666,6 +2675,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         parent_environment   = callee.function.environment;
                         generator            = null;
                         callee_value         = callee.*;
+                        new_target_value     = .{ type = .UNDEFINED };
 
                         needs_frame_init = true;
                         break;
@@ -4236,6 +4246,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     new_environment := allocate_environment(vm);
                     new_environment.parent      = environment;
                     new_environment.this_value  = environment.this_value;
+                    new_environment.home_object = environment.home_object;
+                    new_environment.new_target  = environment.new_target;
                     new_environment.is_captured = false;
                     src_registers := ifx (generator && environment == base_environment) generator.generator_registers else environment.values;
                     if src_registers.count > 0 {
@@ -4355,6 +4367,10 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         vm.with_objects.count = initial_with_count;
                         return .{ type = .UNDEFINED };
                     }
+
+                case .LOAD_NEW_TARGET;
+                    registers_data[instruction.dest] = environment.new_target;
+                    last_value                       = registers_data[instruction.dest];
             }
         }
 
@@ -4489,7 +4505,7 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = info.is_strict, allow_module_declarations = false);
+                ast = build_ast(code, tokens, is_strict = info.is_strict, allow_module_declarations = false, allow_new_target = info.allow_new_target);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;
@@ -4623,7 +4639,7 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = false, allow_module_declarations = false);
+                ast = build_ast(code, tokens, is_strict = false, allow_module_declarations = false, allow_new_target = false);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;

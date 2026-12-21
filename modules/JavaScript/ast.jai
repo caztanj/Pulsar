@@ -1,9 +1,10 @@
-build_ast :: (code: string, tokens: [] Token, is_strict: bool = false, allow_module_declarations: bool = true) -> *Ast_Program {
+build_ast :: (code: string, tokens: [] Token, is_strict: bool = false, allow_module_declarations: bool = true, allow_new_target: bool = false) -> *Ast_Program {
     parser := Parser.{
         code                      = code,
         tokens                    = tokens,
         is_strict                 = is_strict || has_use_strict_directive(tokens),
         allow_module_declarations = allow_module_declarations,
+        allow_new_target          = allow_new_target,
     };
 
     program := new_node(*parser, Ast_Program);
@@ -78,6 +79,7 @@ Ast_Kind :: enum {
     CLASS_BODY;
     METHOD_DEFINITION;
     SUPER_EXPRESSION;
+    NEW_TARGET_EXPRESSION;
     LABELED_STATEMENT;
     EMPTY_STATEMENT;
 }
@@ -1394,6 +1396,10 @@ parse_parameter_item :: (parser: *Parser) -> *Ast_Node {
 }
 
 parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Declaration {
+    old_allow_new_target := parser.allow_new_target;
+    parser.allow_new_target = true;
+    defer parser.allow_new_target = old_allow_new_target;
+
     function_declaration := new_node(parser, Ast_Function_Declaration);
     function_declaration.kind = .FUNCTION_DECLARATION;
     function_declaration.is_async = is_async;
@@ -2237,6 +2243,29 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
         } else if token.text == "new" {
             advance(parser);
 
+            after_new := parser.current;
+            skip_whitespace_and_comments(parser);
+            if check(parser, ".") {
+                advance(parser);
+                skip_whitespace_and_comments(parser);
+                property_token := peek(parser);
+                if property_token.type != .IDENTIFIER || property_token.text != "target" {
+                    report_parse_error(parser, property_token, "Expected 'target' after 'new.'");
+                    return null;
+                }
+                advance(parser);
+                if !parser.allow_new_target {
+                    report_parse_error(parser, token, "new.target expression is not allowed here");
+                    return null;
+                }
+                new_target_node := new_node(parser, Ast_Node);
+                new_target_node.kind = .NEW_TARGET_EXPRESSION;
+                new_target_node.line = token.line;
+                new_target_node.column = token.column;
+                return new_target_node;
+            }
+            parser.current = after_new;
+
             node := New(Ast_New_Expression);
 
             node.kind   = .NEW_EXPRESSION;
@@ -2626,6 +2655,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     is_method := false;
 
                     if is_getter || is_setter {
+                        old_allow_new_target := parser.allow_new_target;
+                        parser.allow_new_target = true;
+                        defer parser.allow_new_target = old_allow_new_target;
+
                         consume(parser, "(");
                         function_expression := new_node(parser, Ast_Function_Expression);
                         function_expression.kind = .FUNCTION_EXPRESSION;
@@ -2653,6 +2686,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         value = parse_expression(parser);
                     } else if match(parser, "(") {
+                        old_allow_new_target := parser.allow_new_target;
+                        parser.allow_new_target = true;
+                        defer parser.allow_new_target = old_allow_new_target;
+
                         is_method = true;
                         function_expression := new_node(parser, Ast_Function_Expression);
                         function_expression.kind = .FUNCTION_EXPRESSION;
@@ -2781,6 +2818,10 @@ parse_template_literal :: (parser: *Parser) -> *Ast_Template_Literal {
 }
 
 parse_function_expression :: (parser: *Parser, is_async: bool = false) -> *Ast_Function_Expression {
+    old_allow_new_target := parser.allow_new_target;
+    parser.allow_new_target = true;
+    defer parser.allow_new_target = old_allow_new_target;
+
     node := new_node(parser, Ast_Function_Expression);
     node.kind = .FUNCTION_EXPRESSION;
     node.is_async = is_async;
@@ -3389,6 +3430,10 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
 
     skip_whitespace_and_comments(parser);
 
+    old_allow_new_target := parser.allow_new_target;
+    parser.allow_new_target = true;
+    defer parser.allow_new_target = old_allow_new_target;
+
     function_expression := new_node(parser, Ast_Function_Expression);
     function_expression.kind = .FUNCTION_EXPRESSION;
     function_expression.is_async = is_async;
@@ -3658,4 +3703,5 @@ Parser :: struct {
     allow_in: bool = true;
     is_strict: bool = false;
     allow_module_declarations: bool = true;
+    allow_new_target: bool = false;
 }

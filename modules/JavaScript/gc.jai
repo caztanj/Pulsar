@@ -332,6 +332,7 @@ allocate_environment :: inline (vm: *Vm) -> *Environment {
     environment.next        = null;
     environment.previous    = null;
     environment.eval_scope  = null;
+    environment.new_target  = .{ type = .UNDEFINED };
 
     #if TRACE_ALLOCATIONS {
         print("[Alloc] Environment % (from_pool: %)\n", environment, is_from_pool);
@@ -570,6 +571,7 @@ mark_environment :: (vm: *Vm, environment: *Environment) {
     for environment.values mark_value(vm, it);
     if environment.home_object mark_object(vm, environment.home_object);
     if environment.eval_scope mark_object(vm, environment.eval_scope);
+    mark_value(vm, environment.new_target);
 
     mark_environment(vm, environment.parent);
 }

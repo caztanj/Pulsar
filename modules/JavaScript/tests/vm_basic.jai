@@ -392,4 +392,64 @@ test_vm_basic :: () {
         expect_global("indirectConstTdz", .BOOLEAN, true);
         expect_global("indirectLetTdz", .BOOLEAN, true);
     });
+
+    test("new.target works in functions, arrows, and direct eval and rejects invalid contexts", () => {
+        code := #string JS
+            var directTarget = null;
+            var evalTarget = null;
+            var arrowTarget = null;
+            var TargetFunction = function() {
+                directTarget = new.target;
+                evalTarget = eval("new.target;");
+                var getArrowTarget = () => new.target;
+                arrowTarget = getArrowTarget();
+            };
+
+            TargetFunction();
+            var regularDirectUndefined = directTarget === undefined;
+            var regularEvalUndefined = evalTarget === undefined;
+            var regularArrowUndefined = arrowTarget === undefined;
+
+            new TargetFunction();
+            var constructDirectMatch = directTarget === TargetFunction;
+            var constructEvalMatch = evalTarget === TargetFunction;
+            var constructArrowMatch = arrowTarget === TargetFunction;
+
+            var globalEvalThrew = false;
+            var arrowEvalThrew = false;
+            var indirectEvalThrew = false;
+
+            try {
+                eval("new.target;");
+            } catch (error) {
+                globalEvalThrew = error instanceof SyntaxError;
+            }
+
+            try {
+                var topArrow = () => eval("new.target;");
+                topArrow();
+            } catch (error) {
+                arrowEvalThrew = error instanceof SyntaxError;
+            }
+
+            try {
+                (function() {
+                    (0, eval)("new.target;");
+                })();
+            } catch (error) {
+                indirectEvalThrew = error instanceof SyntaxError;
+            }
+        JS;
+
+        run_test(code);
+        expect_global("regularDirectUndefined", .BOOLEAN, true);
+        expect_global("regularEvalUndefined", .BOOLEAN, true);
+        expect_global("regularArrowUndefined", .BOOLEAN, true);
+        expect_global("constructDirectMatch", .BOOLEAN, true);
+        expect_global("constructEvalMatch", .BOOLEAN, true);
+        expect_global("constructArrowMatch", .BOOLEAN, true);
+        expect_global("globalEvalThrew", .BOOLEAN, true);
+        expect_global("arrowEvalThrew", .BOOLEAN, true);
+        expect_global("indirectEvalThrew", .BOOLEAN, true);
+    });
 }

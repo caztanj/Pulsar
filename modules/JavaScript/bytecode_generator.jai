@@ -293,6 +293,7 @@ print :: (program: *Bytecode_Program) {
                 case .EVAL_SCOPE_STORE;         print(" EVAL_SCOPE_STORE   arg1: R%, stored: R%, imm: % (name: %)", instruction.arg1, instruction.arg2, instruction.imm, program.property_names[instruction.imm]);
                 case .EVAL_SCOPE_DEFINE;        print(" EVAL_SCOPE_DEFINE  arg1: R%, imm: % (name: %)", instruction.arg1, instruction.imm, program.property_names[instruction.imm]);
                 case .GENERATOR_START;          print(" GENERATOR_START");
+                case .LOAD_NEW_TARGET;          print(" LOAD_NEW_TARGET    dest: R%", instruction.dest);
             }
 
             print("\n");
@@ -425,6 +426,7 @@ Op_Code :: enum u8 {
     EVAL_SCOPE_STORE;
     EVAL_SCOPE_DEFINE;
     GENERATOR_START;
+    LOAD_NEW_TARGET;
 }
 
 Instruction :: struct {
@@ -488,6 +490,7 @@ Direct_Eval_Info :: struct {
     is_strict:                   bool;
     is_top_level:                bool;
     is_arrow:                    bool;
+    allow_new_target:            bool;
     with_depth:                  int;
     var_env_level:               u16;
     parameter_names:             [..] string;
@@ -554,6 +557,7 @@ Bytecode_Generator :: struct {
     parameter_names:              [..] string;
     completion_register:          s32 = -1;
     tdz_registers:                [..] int;
+    allow_new_target:             bool;
 }
 
 Value_Type :: enum u8 {
@@ -734,6 +738,7 @@ generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: 
     eval_generator.direct_eval_var_env_level = info.var_env_level;
     eval_generator.in_direct_eval_scope = !info.is_top_level;
     eval_generator.is_direct_eval_function_code = !is_strict && !info.is_top_level;
+    eval_generator.allow_new_target = info.allow_new_target;
 
     eval_function := New(Bytecode_Function);
     eval_function.name = copy_string("eval");
@@ -2116,6 +2121,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             };
             for parameter: function_declaration.parameters collect_identifiers(parameter, *nested_generator.parameter_names);
             nested_generator.in_direct_eval_scope = generator.in_direct_eval_scope || parameters_contain_direct_eval(function_declaration.parameters) || node_contains_direct_eval(cast(*Ast_Node) function_declaration.body);
+            nested_generator.allow_new_target = true;
 
             bytecode_function := New(Bytecode_Function);
 
@@ -3458,6 +3464,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
         case .FUNCTION_EXPRESSION;
         case .ARROW_FUNCTION_EXPRESSION;
         case .THIS_EXPRESSION;
+        case .NEW_TARGET_EXPRESSION;
         case .CONDITIONAL_EXPRESSION;
         case .TEMPLATE_LITERAL;
         case .SPREAD_ELEMENT;
@@ -3717,6 +3724,18 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
 
             instruction := Instruction.{
                 op_code = .LOAD_THIS,
+                dest    = register,
+            };
+
+            emit_instruction(generator, instruction);
+
+            return register;
+
+        case .NEW_TARGET_EXPRESSION;
+            register := allocate_register(generator, destination_register);
+
+            instruction := Instruction.{
+                op_code = .LOAD_NEW_TARGET,
                 dest    = register,
             };
 
@@ -4531,6 +4550,7 @@ emit_call_expression_helper :: (generator: *Bytecode_Generator, call_expression:
             info.is_strict = generator.is_strict;
             info.is_top_level = generator.current_function != null && (generator.current_function.flags & .TOP_LEVEL) != 0;
             info.is_arrow = generator.current_function != null && (generator.current_function.flags & .ARROW) != 0;
+            info.allow_new_target = generator.allow_new_target;
             info.with_depth = generator.with_depth;
             info.var_env_level = ifx generator.is_direct_eval_function_code then generator.direct_eval_var_env_level + 1 else 0;
 
@@ -4636,6 +4656,7 @@ emit_function_expression_helper :: (generator: *Bytecode_Generator, function_exp
     };
     for parameter: function_expression.parameters collect_identifiers(parameter, *nested_generator.parameter_names);
     nested_generator.in_direct_eval_scope = generator.in_direct_eval_scope || parameters_contain_direct_eval(function_expression.parameters) || node_contains_direct_eval(cast(*Ast_Node) function_expression.body);
+    nested_generator.allow_new_target = true;
 
     bytecode_function := New(Bytecode_Function);
 
@@ -4780,6 +4801,7 @@ emit_arrow_function_expression_helper :: (generator: *Bytecode_Generator, arrow_
     };
     for parameter: arrow_expression.parameters collect_identifiers(parameter, *nested_generator.parameter_names);
     nested_generator.in_direct_eval_scope = generator.in_direct_eval_scope || parameters_contain_direct_eval(arrow_expression.parameters) || node_contains_direct_eval(arrow_expression.body);
+    nested_generator.allow_new_target = generator.allow_new_target;
 
     bytecode_function := New(Bytecode_Function);
 
