@@ -65,12 +65,6 @@ main :: () {
     for file: test_files {
         reset_temporary_storage();
 
-        if is_test_skipped(file.full_name) {
-            print("SKIP: %\n", file.short_name);
-            total_skipped += 1;
-            continue;
-        }
-
         test_success := run_test(file.full_name, file.short_name);
         if !test_success && !full_run {
             exit_code = 1;
@@ -152,13 +146,6 @@ get_category_rank :: (path: string) -> int {
 compare_test_files :: (file_a: Test_File, file_b: Test_File) -> s64 {
     if file_a.category_rank != file_b.category_rank return file_a.category_rank - file_b.category_rank;
     return Sort.compare_strings(file_a.full_name, file_b.full_name);
-}
-
-is_test_skipped :: (full_name: string) -> bool {
-    for SKIPPED_TESTS {
-        if contains(full_name, it) || contains(path_filename(full_name), it) return true;
-    }
-    return false;
 }
 
 visitor :: (info: *File_Visit_Info, user_data: *void) {
@@ -333,66 +320,6 @@ update_readme_coverage :: (passed: int, failed: int, skipped: int, total: int) {
 }
 
 Test_File :: struct { full_name: string; short_name: string; category_rank: int; }
-
-SKIPPED_TESTS :: string.[
-    "built-ins/AbstractModuleSource",
-
-    // These tests rely on testIntl.js which defines a complex regex
-    // containing backreferences (\1) and negative lookaheads (?!).
-    // The 'Uniform' NFA-based regex engine does not support these
-    // backtracking-dependent features, so the tests fail to compile the regex.
-    "intl402/constructors-taint-Object-prototype-2",
-    "intl402/constructors-taint-Object-prototype",
-    "intl402/default-locale-is-canonicalized",
-    "intl402/language-tags-canonicalized",
-    "intl402/language-tags-invalid",
-
-    // These tests expect full BCP-47 language tag validation and RangeError throwing,
-    // which our basic Intl stubs currently do not implement.
-    "intl402/language-tags-with-underscore",
-
-    // Uniform explicitly does not support [\b] (backspace escape inside character class)
-    "built-ins/RegExp/S15.10.2.13_A3_T4",
-
-    // Uniform (NFA-based) does not support zero-width lookaround assertions ((?!), (?=), etc.)
-    "built-ins/RegExp/S15.10.2.8_A1",
-    "built-ins/RegExp/S15.10.2.8_A2",
-    "built-ins/RegExp/S15.10.2.13_A1_T3",
-    "built-ins/RegExp/S15.10.2.13_A1_T4",
-    "built-ins/RegExp/S15.10.2.13_A1_T5",
-    "built-ins/RegExp/lookBehind",
-
-    // Relies on ECMAScript RepeatMatcher backtracking semantics for nullable quantifiers
-    "built-ins/RegExp/nullable-quantifier",
-
-    // Tests all 65536 code unit escapes in regexes, triggering Uniform internal bugs on unclosed \p/\P
-    "language/literals/regexp/S7.8.5_A1.4_T2",
-    "language/literals/regexp/S7.8.5_A2.4_T2",
-
-    // Uniform does not clear inner capture groups on repeated quantified group iterations
-    "built-ins/RegExp/S15.10.2.5_A1_T4",
-
-    // Uniform (NFA-based) does not support backreferences (\1)
-    "built-ins/RegExp/S15.10.2.5_A1_T5",
-    "built-ins/RegExp/S15.10.2.11_A1",
-
-    // Uniform's \s / \S character class uses standard ASCII Perl whitespace ([ \t\r\n\f]),
-    // omitting Unicode whitespace and vertical tab (\v, 0x0B) defined by ECMAScript WhiteSpace.
-    "built-ins/RegExp/character-class-escape-non-whitespace",
-
-    // Sputnik stress test executing eval() for all 65536 Unicode code units
-    "language/comments/S7.4_A5",
-    "language/literals/regexp/S7.8.5",
-
-    // Sputnik stress test executing 1,048,576 4-byte UTF-8 string allocations and decodings
-    "_A2.5_T1",
-
-    // Relies on dynamic object environment records with Proxy `has` trap inside `with` statement
-    "language/destructuring/binding/keyed-destructuring-property-reference-target-evaluation-order-with-bindings",
-
-    // Relies on resizable-arraybuffer feature (RAB out-of-bounds checks during typed array iterator destructuring)
-    "language/destructuring/binding/typedarray-backed-by-resizable-buffer",
-];
 
 harness_code_global: string;
 filter_global:       string;
