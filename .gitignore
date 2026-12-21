@@ -28,6 +28,9 @@ modules/JavaScript/examples/js
 modules/JavaScript/benchmarks/run_benchmark
 modules/JavaScript/tests/main
 
+modules/RegExp/tests/main
+modules/RegExp/examples/benchmark
+
 modules/LibreSSL/*_x64*
 modules/LibreSSL/*_arm64*
 modules/LibreSSL/LibreSSL-*/build

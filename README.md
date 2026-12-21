@@ -51,6 +51,7 @@ While building this JavaScript environment, we also developed several independen
 - **Http_Server** - An HTTP server for Jai. Implements HTTP/1.1, WebSockets, Server-Sent Events, TLS, and Gzip.
 - **JavaScript** - The core JavaScript bytecode engine.
 - **LibreSSL** - Jai bindings for LibreSSL.
+- **RegExp** - A high-performance regular expression engine supporting ECMAScript semantics, Lazy DFA, and SIMD prefilters.
 - **ZLib** - Jai bindings for ZLib.
 
 ## Support

@@ -603,7 +603,7 @@ deinit :: (vm: *Vm) {
                     array_free(current_object.generator_registers);
                 case .REGEXP;
                     #if EXTENSIONS & .REGEXP {
-                        Uniform.uninit(*current_object.regexp);
+                        RegExp.deinit(*current_object.regexp);
                     }
                 case .ARRAY_BUFFER; #through;
                 case .SHARED_ARRAY_BUFFER;

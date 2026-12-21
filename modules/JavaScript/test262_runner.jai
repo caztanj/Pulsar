@@ -410,7 +410,6 @@ test_files:          [..] Test_File;
 Sort :: #import "Sort";
 
 #import,file "module.jai";
-Uniform :: #import,dir "../Uniform";
 #if OS == .LINUX {
     #import "Curl" () (LINUX_USE_SYSTEM_LIBRARY = true);
 }

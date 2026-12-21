@@ -125,7 +125,7 @@ collect_garbage_major :: (vm: *Vm) {
                         unreachable.generator_arguments.data = null;
                     case .REGEXP;
                         #if EXTENSIONS & .REGEXP {
-                            Uniform.uninit(*unreachable.regexp);
+                            RegExp.deinit(*unreachable.regexp);
                         }
                     case .ARRAY_BUFFER; #through;
                     case .SHARED_ARRAY_BUFFER;
@@ -260,7 +260,7 @@ Gc_Object :: struct {
             generator_executing: bool;
         };
 
-        #if EXTENSIONS & .REGEXP regexp: Uniform.Regexp;
+        #if EXTENSIONS & .REGEXP regexp: RegExp.RegExp;
     };
 
     viewed_array_buffer: *Gc_Object;
@@ -436,7 +436,7 @@ collect_garbage_minor :: (vm: *Vm) {
                     unreachable.generator_arguments.data = null;
                 case .REGEXP;
                     #if EXTENSIONS & .REGEXP {
-                        Uniform.uninit(*unreachable.regexp);
+                        RegExp.deinit(*unreachable.regexp);
                     }
                 case .ARRAY_BUFFER; #through;
                 case .SHARED_ARRAY_BUFFER;

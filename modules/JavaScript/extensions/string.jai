@@ -284,40 +284,38 @@ string_replace :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> V
             flags := ifx flags_value.type == .STRING then flags_value.s else "";
             is_global := contains(flags, "g");
 
-            is_function_replace := false;
+            is_function_replace := arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION;
             replace_value_string := "";
-            if arguments[1].type == .FUNCTION || arguments[1].type == .NATIVE_FUNCTION {
-                is_function_replace = true;
-            } else {
+            if !is_function_replace {
                 replace_value_string = value_to_string(vm, arguments[1]);
             }
 
             builder: String_Builder;
             builder.allocator = temp;
 
+            captures := NewArray(regexp_object.regexp.capture_count + 1, RegExp.RegExp_Span,, temp);
             last_position := 0;
             last_index := 0;
 
             while last_index <= this.s.count {
-                matched, captures := Uniform.match(this.s, regexp_object.regexp, .UNANCHORED, last_index);
-                defer array_free(captures);
-
+                matched := RegExp.match(*regexp_object.regexp, this.s, captures, last_index, false);
                 if !matched break;
 
-                match_index := last_index;
-                if captures.count > 0 && captures[0].data >= this.s.data && captures[0].data <= this.s.data + this.s.count {
-                    match_index = cast(int)(captures[0].data - this.s.data);
-                }
-
-                match_length := ifx captures.count > 0 then captures[0].count else 0;
+                match_index := captures[0].start;
+                match_length := captures[0].end - captures[0].start;
 
                 append(*builder, slice(this.s, last_position, match_index - last_position));
 
                 if is_function_replace {
                     function_arguments: [..] Value;
                     function_arguments.allocator = temp;
-                    for captured_string: captures {
-                        array_add(*function_arguments, Value.{ type = .STRING, s = captured_string });
+                    for captured_span: captures {
+                        if captured_span.matched {
+                            captured_text := slice(this.s, captured_span.start, captured_span.end - captured_span.start);
+                            array_add(*function_arguments, Value.{ type = .STRING, s = allocate_string(vm, captured_text) });
+                        } else {
+                            array_add(*function_arguments, Value.{ type = .UNDEFINED });
+                        }
                     }
                     array_add(*function_arguments, Value.{ type = .NUMBER, number = cast(float64) match_index });
                     array_add(*function_arguments, this);

@@ -201,5 +201,5 @@ Permission :: enum_flags {
 }
 
 #if EXTENSIONS & .REGEXP {
-    Uniform :: #import,dir "../Uniform";
+    RegExp :: #import,dir "../RegExp";
 }

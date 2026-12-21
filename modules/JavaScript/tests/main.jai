@@ -340,11 +340,11 @@ to_value :: ($type: Value_Type, value: $T) -> Value
     return js_value;
 };
 
-run_test :: (code: string, permissions: Permission = 0) #expand {
+run_test :: (code: string, permissions: Permission = 0, caller_scope := #scope_caller) #expand {
     vm_to_free := run(code, permissions = permissions, silence_console_output = true);
     context.vm = vm_to_free;
 
-    `defer {
+    defer,scope(caller_scope) {
         deinit(vm_to_free.program);
         deinit(vm_to_free);
     }
@@ -410,7 +410,6 @@ has_error := false;
 #import,file "../module.jai";
 #import,dir "../../Http_Server";
 
-Uniform :: #import,dir "../../Uniform";
 #if OS == .LINUX {
     #import "Curl" () (LINUX_USE_SYSTEM_LIBRARY = true);
 }

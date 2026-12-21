@@ -628,69 +628,22 @@ validate_named_capture_groups :: (vm: *Vm, pattern: string) -> bool {
     return true;
 }
 
-preprocess_pattern_for_uniform :: (pattern: string) -> compiled_pattern: string, was_allocated: bool {
-    has_transforms := false;
-    for pattern_index: 0..pattern.count-2 {
-        if pattern[pattern_index] == #char "\\" && pattern[pattern_index+1] == #char "c" {
-            has_transforms = true;
-            break;
-        }
-        if pattern[pattern_index] == #char "(" && pattern[pattern_index+1] == #char "?" {
-            if pattern_index + 2 < pattern.count && pattern[pattern_index+2] == #char "<" {
-                if pattern_index + 3 < pattern.count && pattern[pattern_index+3] != #char "=" && pattern[pattern_index+3] != #char "!" {
-                    has_transforms = true;
-                    break;
-                }
-            }
+parse_javascript_regexp_flags :: (flags: string) -> RegExp.RegExp_Flags {
+    result: RegExp.RegExp_Flags;
+    for 0..flags.count-1 {
+        character := flags[it];
+        if character == {
+            case #char "i"; result |= .IGNORE_CASE;
+            case #char "m"; result |= .MULTILINE;
+            case #char "s"; result |= .DOT_ALL;
+            case #char "u"; result |= .UNICODE;
+            case #char "v"; result |= .UNICODE_SETS;
+            case #char "y"; result |= .STICKY;
+            case #char "g"; result |= .GLOBAL;
+            case #char "d"; result |= .HAS_INDICES;
         }
     }
-    if !has_transforms return pattern, false;
-
-    builder: String_Builder;
-    pattern_index := 0;
-    while pattern_index < pattern.count {
-        if pattern[pattern_index] == #char "\\" {
-            if pattern_index + 1 < pattern.count && pattern[pattern_index+1] == #char "c" {
-                if pattern_index + 2 < pattern.count {
-                    control_character := pattern[pattern_index+2];
-                    if (control_character >= #char "a" && control_character <= #char "z") || (control_character >= #char "A" && control_character <= #char "Z") {
-                        code := control_character % 32;
-                        print_to_builder(*builder, "\\x{%}", formatInt(code, base=16));
-                        pattern_index += 3;
-                        continue;
-                    }
-                }
-            }
-            append(*builder, pattern[pattern_index]);
-            if pattern_index + 1 < pattern.count {
-                append(*builder, pattern[pattern_index+1]);
-                pattern_index += 2;
-            } else {
-                pattern_index += 1;
-            }
-            continue;
-        }
-
-        if pattern[pattern_index] == #char "(" && pattern_index + 1 < pattern.count && pattern[pattern_index+1] == #char "?" {
-            if pattern_index + 2 < pattern.count && pattern[pattern_index+2] == #char "<" {
-                if pattern_index + 3 < pattern.count && pattern[pattern_index+3] != #char "=" && pattern[pattern_index+3] != #char "!" {
-                    inner_index := pattern_index + 3;
-                    while inner_index < pattern.count && pattern[inner_index] != #char ">" {
-                        inner_index += 1;
-                    }
-                    if inner_index < pattern.count && pattern[inner_index] == #char ">" {
-                        append(*builder, #char "(");
-                        pattern_index = inner_index + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-
-        append(*builder, pattern[pattern_index]);
-        pattern_index += 1;
-    }
-    return builder_to_string(*builder), true;
+    return result;
 }
 
 regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -774,29 +727,15 @@ regexp_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     regexp_object := allocate_object(vm);
     regexp_object.prototype = prototype;
 
-    compiled_pattern, was_allocated := preprocess_pattern_for_uniform(pattern);
-    defer if was_allocated free(compiled_pattern);
-
-    parse_flags := Uniform.ParseFlags.LikePerl;
-    if contains(flags, "i") {
-        parse_flags |= .FoldCase;
-    }
-    if contains(flags, "m") {
-        parse_flags &= ~.OneLine;
-    }
-    if contains(flags, "s") {
-        parse_flags |= .DotNL;
-    }
-
-    regexp, success := Uniform.compile(compiled_pattern, parse_flags);
-    if !success {
-        error_message := tprint("SyntaxError: Invalid regular expression: %", pattern);
+    compiled_regexp, compile_error := RegExp.compile(pattern, parse_javascript_regexp_flags(flags), .ECMASCRIPT);
+    if compile_error.code != .NONE {
+        error_message := tprint("SyntaxError: Invalid regular expression: %: %", pattern, compile_error.message);
         throw_exception(vm, allocate_string(vm, error_message));
-        return .{ type = .OBJECT, object = regexp_object };
+        return .{};
     }
 
-    regexp_object.kind   = .REGEXP;
-    regexp_object.regexp = regexp;
+    regexp_object.kind = .REGEXP;
+    regexp_object.regexp = compiled_regexp;
 
     set_own_property(vm, regexp_object, "source",    .{ type = .STRING, s = allocate_string(vm, pattern) });
     set_own_property(vm, regexp_object, "flags",     .{ type = .STRING, s = allocate_string(vm, flags) });
@@ -837,29 +776,18 @@ regexp_test :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         return .{ type = .BOOLEAN, boolean = false };
     }
 
-    anchor: Uniform.Anchor = .UNANCHORED;
-    if is_sticky anchor = .ANCHOR_START;
-
-    matched, captures := Uniform.match(input_string, this.object.regexp, anchor, last_index);
-    defer array_free(captures);
-    
-    if !matched {
+    found, span := RegExp.find(*this.object.regexp, input_string, last_index, is_sticky);
+    if !found {
         if is_global || is_sticky {
             set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = 0.0 });
         }
         return .{ type = .BOOLEAN, boolean = false };
     }
 
-    match_index := last_index;
-    if captures.count > 0 && captures[0].data >= input_string.data && captures[0].data <= input_string.data + input_string.count {
-        match_index = cast(int)(captures[0].data - input_string.data);
-    }
-    
     if is_global || is_sticky {
-        new_last_index := match_index + captures[0].count;
-        set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = cast(float64) new_last_index });
+        set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = cast(float64) span.end });
     }
-    
+
     return .{ type = .BOOLEAN, boolean = true };
 }
 
@@ -895,12 +823,8 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         return .{ type = .NULL };
     }
 
-    anchor: Uniform.Anchor = .UNANCHORED;
-    if is_sticky anchor = .ANCHOR_START;
-
-    matched, captures := Uniform.match(input_string, this.object.regexp, anchor, last_index);
-    defer array_free(captures);
-    
+    captures := NewArray(this.object.regexp.capture_count + 1, RegExp.RegExp_Span,, temp);
+    matched := RegExp.match(*this.object.regexp, input_string, captures, last_index, is_sticky);
     if !matched {
         if is_global || is_sticky {
             set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = 0.0 });
@@ -908,28 +832,62 @@ regexp_exec :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
         return .{ type = .NULL };
     }
 
-    match_index := last_index;
-    if captures.count > 0 && captures[0].data >= input_string.data && captures[0].data <= input_string.data + input_string.count {
-        match_index = cast(int)(captures[0].data - input_string.data);
-    }
-    
     if is_global || is_sticky {
-        new_last_index := match_index + captures[0].count;
-        set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = cast(float64) new_last_index });
+        set_object_property(vm, this.object, "lastIndex", .{ type = .NUMBER, number = cast(float64) captures[0].end });
     }
-    
+
     array_object := allocate_object(vm);
-    array_object.kind      = .ARRAY;
+    array_object.kind = .ARRAY;
     array_object.prototype = vm.array_prototype;
-    
+
     for captures {
-        array_add(*array_object.elements, .{ type = .STRING, s = allocate_string(vm, it) });
+        if it.matched {
+            capture_text := slice(input_string, it.start, it.end - it.start);
+            array_add(*array_object.elements, .{ type = .STRING, s = allocate_string(vm, capture_text) });
+        } else {
+            array_add(*array_object.elements, .{ type = .UNDEFINED });
+        }
     }
-    
+
     set_object_property(vm, array_object, "length", .{ type = .NUMBER, number = cast(float64) captures.count });
-    set_object_property(vm, array_object, "index",  .{ type = .NUMBER, number = cast(float64) match_index });
-    set_object_property(vm, array_object, "input",  .{ type = .STRING, s = allocate_string(vm, input_string) });
-    
+    set_object_property(vm, array_object, "index", .{ type = .NUMBER, number = cast(float64) captures[0].start });
+    set_object_property(vm, array_object, "input", .{ type = .STRING, s = allocate_string(vm, input_string) });
+
+    if this.object.regexp.named_captures.count > 0 {
+        groups_object := allocate_object(vm);
+        for this.object.regexp.named_captures {
+            span := captures[it.capture_index];
+            if span.matched {
+                group_text := slice(input_string, span.start, span.end - span.start);
+                set_object_property(vm, groups_object, it.name, .{ type = .STRING, s = allocate_string(vm, group_text) });
+            } else {
+                set_object_property(vm, groups_object, it.name, .{ type = .UNDEFINED });
+            }
+        }
+        set_object_property(vm, array_object, "groups", .{ type = .OBJECT, object = groups_object });
+    }
+
+    if contains(flags, "d") {
+        indices_array := allocate_object(vm);
+        indices_array.kind = .ARRAY;
+        indices_array.prototype = vm.array_prototype;
+        for captures {
+            if it.matched {
+                pair_array := allocate_object(vm);
+                pair_array.kind = .ARRAY;
+                pair_array.prototype = vm.array_prototype;
+                array_add(*pair_array.elements, .{ type = .NUMBER, number = cast(float64) it.start });
+                array_add(*pair_array.elements, .{ type = .NUMBER, number = cast(float64) it.end });
+                set_object_property(vm, pair_array, "length", .{ type = .NUMBER, number = 2.0 });
+                array_add(*indices_array.elements, .{ type = .OBJECT, object = pair_array });
+            } else {
+                array_add(*indices_array.elements, .{ type = .UNDEFINED });
+            }
+        }
+        set_object_property(vm, indices_array, "length", .{ type = .NUMBER, number = cast(float64) captures.count });
+        set_object_property(vm, array_object, "indices", .{ type = .OBJECT, object = indices_array });
+    }
+
     return .{ type = .OBJECT, object = array_object };
 }
 

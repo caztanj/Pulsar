@@ -143,14 +143,14 @@ message :: (p: *Metaprogram_Plugin, message: *Message) {
             if import.module_type == .PRELOAD continue;
             if import.module_type == .RUNTIME_SUPPORT continue;
 
-            if file && (contains(file.fully_pathed_filename, "Uniform") || contains(file.fully_pathed_filename, "Http_Server")) continue;
+            if file && contains(file.fully_pathed_filename, "Http_Server") continue;
 
             if import.module_type != .MAIN_PROGRAM {
                 if !my.instrument_modules continue;
 
                 use_guarded_macro = true;
 
-                if import.module_name == "Pool" || import.module_name == "Flat_Pool" || import.module_name == "Uniform" {
+                if import.module_name == "Pool" || import.module_name == "Flat_Pool" {
                     continue; // Do not instrument this stuff
                 }
 
