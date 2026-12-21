@@ -1,8 +1,9 @@
-build_ast :: (code: string, tokens: [] Token, is_strict: bool = false) -> *Ast_Program {
+build_ast :: (code: string, tokens: [] Token, is_strict: bool = false, allow_module_declarations: bool = true) -> *Ast_Program {
     parser := Parser.{
-        code      = code,
-        tokens    = tokens,
-        is_strict = is_strict || has_use_strict_directive(tokens),
+        code                      = code,
+        tokens                    = tokens,
+        is_strict                 = is_strict || has_use_strict_directive(tokens),
+        allow_module_declarations = allow_module_declarations,
     };
 
     program := new_node(*parser, Ast_Program);
@@ -782,10 +783,18 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
             if peek(parser).text == "(" {
                 parser.current = old_current;
             } else {
+                if !parser.allow_module_declarations {
+                    report_parse_error(parser, token, "Cannot use import statement outside a module");
+                    return null;
+                }
                 parser.current = old_current;
                 return xx parse_import_statement(parser);
             }
         } else if token.text == "export" {
+            if !parser.allow_module_declarations {
+                report_parse_error(parser, token, "Unexpected token 'export'");
+                return null;
+            }
             return xx parse_export_statement(parser);
         } else if token.text == "try" {
             return xx parse_try_statement(parser);
@@ -3643,4 +3652,5 @@ Parser :: struct {
 
     allow_in: bool = true;
     is_strict: bool = false;
+    allow_module_declarations: bool = true;
 }

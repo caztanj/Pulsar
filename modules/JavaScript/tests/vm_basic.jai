@@ -239,4 +239,47 @@ test_vm_basic :: () {
         expect_global("finallyResult", .NUMBER, 1.0);
         expect_global("indirectDoWhileResult", .UNDEFINED, null);
     });
+
+    test("eval and Function constructor reject import and export declarations", () => {
+        code := #string JS
+            var directExportThrew = false;
+            var directImportThrew = false;
+            var indirectExportThrew = false;
+            var indirectImportThrew = false;
+            var functionExportThrew = false;
+
+            try {
+                eval('export default null;');
+            } catch (error) {
+                directExportThrew = error instanceof SyntaxError;
+            }
+            try {
+                eval('import value from "./file.js";');
+            } catch (error) {
+                directImportThrew = error instanceof SyntaxError;
+            }
+            try {
+                (0, eval)('export default null;');
+            } catch (error) {
+                indirectExportThrew = error instanceof SyntaxError;
+            }
+            try {
+                (0, eval)('import value from "./file.js";');
+            } catch (error) {
+                indirectImportThrew = error instanceof SyntaxError;
+            }
+            try {
+                new Function('export default null;');
+            } catch (error) {
+                functionExportThrew = error instanceof SyntaxError;
+            }
+        JS;
+
+        run_test(code);
+        expect_global("directExportThrew", .BOOLEAN, true);
+        expect_global("directImportThrew", .BOOLEAN, true);
+        expect_global("indirectExportThrew", .BOOLEAN, true);
+        expect_global("indirectImportThrew", .BOOLEAN, true);
+        expect_global("functionExportThrew", .BOOLEAN, true);
+    });
 }

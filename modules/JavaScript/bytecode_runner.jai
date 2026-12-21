@@ -4470,7 +4470,7 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = info.is_strict);
+                ast = build_ast(code, tokens, is_strict = info.is_strict, allow_module_declarations = false);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;
@@ -4606,7 +4606,7 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
             push_allocator(temp);
             has_error, error_message, tokens = tokenize(code);
             if !has_error {
-                ast = build_ast(code, tokens, is_strict = is_caller_strict);
+                ast = build_ast(code, tokens, is_strict = is_caller_strict, allow_module_declarations = false);
                 if ast.has_error {
                     has_error = true;
                     error_message = ast.error_message;

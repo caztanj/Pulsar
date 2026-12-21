@@ -176,7 +176,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
             return .{};
         }
 
-        ast_temp := build_ast(code_string, tokens);
+        ast_temp := build_ast(code_string, tokens, allow_module_declarations = false);
         if ast_temp.has_error {
             throw_exception(vm, tprint("SyntaxError: %", ast_temp.error_message));
             return .{};
