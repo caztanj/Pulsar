@@ -118,4 +118,96 @@ test_vm_basic :: () {
         expect_global("parenthesizedResult", .BOOLEAN, true);
         expect_global("secondDirectiveResult", .BOOLEAN, true);
     });
+
+    test("direct eval in arrow function parameter initializer checks parameter collisions", () => {
+        code := #string JS
+            const oldArguments = globalThis.arguments;
+            const followingFunction = (first = eval("var arguments = 'param'"), getter = () => arguments, arguments) => {};
+            const precedingFunction = (arguments, first = eval("var arguments = 'param'"), getter = () => arguments) => {};
+            var followingThrew = false;
+            var precedingThrew = false;
+            try {
+                followingFunction();
+            } catch (error) {
+                followingThrew = error instanceof SyntaxError;
+            }
+            try {
+                precedingFunction();
+            } catch (error) {
+                precedingThrew = error instanceof SyntaxError;
+            }
+            var globalUnchanged = globalThis.arguments === oldArguments;
+        JS;
+
+        run_test(code);
+        expect_global("followingThrew", .BOOLEAN, true);
+        expect_global("precedingThrew", .BOOLEAN, true);
+        expect_global("globalUnchanged", .BOOLEAN, true);
+    });
+
+    test("direct eval in arrow function parameter initializer creates parameter scope binding", () => {
+        code := #string JS
+            const oldArguments = globalThis.arguments;
+            var bodyArguments = "";
+            var closureArguments = "";
+            var visibleArguments = "";
+            const shadowedFunction = (first = eval("var arguments = 'param'"), getter = () => arguments) => {
+                var arguments = "local";
+                bodyArguments = arguments;
+                closureArguments = getter();
+            };
+            shadowedFunction();
+            const unshadowedFunction = (first = eval("var arguments = 'param'"), getter = () => arguments) => {
+                visibleArguments = arguments;
+            };
+            unshadowedFunction();
+            var globalUnchanged = globalThis.arguments === oldArguments;
+        JS;
+
+        run_test(code);
+        expect_global("bodyArguments", .STRING, "local");
+        expect_global("closureArguments", .STRING, "param");
+        expect_global("visibleArguments", .STRING, "param");
+        expect_global("globalUnchanged", .BOOLEAN, true);
+    });
+
+    test("direct eval declaring arguments in function, generator, and async parameter initializers throws SyntaxError", () => {
+        code := #string JS
+            const oldArguments = globalThis.arguments;
+            var regularThrew = false;
+            var generatorThrew = false;
+            var asyncRejected = false;
+
+            function regularFunction(first = eval("var arguments = 'param'")) {}
+            try {
+                regularFunction();
+            } catch (error) {
+                regularThrew = error instanceof SyntaxError;
+            }
+
+            function* generatorFunction(first = eval("var arguments = 'param'")) {}
+            try {
+                generatorFunction();
+            } catch (error) {
+                generatorThrew = error instanceof SyntaxError;
+            }
+
+            async function asyncFunction(first = eval("var arguments = 'param'")) {}
+            asyncFunction().then(
+                () => {},
+                (error) => {
+                    asyncRejected = error instanceof SyntaxError;
+                }
+            );
+
+            var globalUnchanged = globalThis.arguments === oldArguments;
+        JS;
+
+        run_test(code);
+        run_microtasks(context.vm);
+        expect_global("regularThrew", .BOOLEAN, true);
+        expect_global("generatorThrew", .BOOLEAN, true);
+        expect_global("asyncRejected", .BOOLEAN, true);
+        expect_global("globalUnchanged", .BOOLEAN, true);
+    });
 }

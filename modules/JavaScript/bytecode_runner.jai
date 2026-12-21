@@ -266,6 +266,11 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
 
             set_object_property(vm, generator_object, "next", next_value);
 
+            if (callee.function.function.flags & .HAS_GENERATOR_PARAM_INIT) != 0 {
+                execute_function(vm, callee.function.function, .[], .{}, generator_object, callee.function.environment, callee);
+                if vm.has_exception return .{};
+            }
+
             return .{ type = .GENERATOR, generator_object = generator_object };
         }
 
@@ -302,7 +307,16 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
                 }
             }
 
-            execute_function(vm, callee.function.function, .[], .{}, async_object);
+            execute_function(vm, callee.function.function, .[], .{}, async_object, callee.function.environment, callee);
+
+            if vm.has_exception {
+                exception := vm.exception;
+                vm.has_exception = false;
+                vm.has_stack_trace = false;
+                vm.stack_trace = "";
+                vm.exception = .{};
+                promise_reject_inner(vm, promise_value, exception);
+            }
 
             return promise_value;
         }
@@ -1032,6 +1046,7 @@ Environment :: struct {
 
     this_value: Value;
     home_object: *Gc_Object;
+    eval_scope: *Gc_Object;
 
     is_captured: bool;
 }
@@ -4235,6 +4250,94 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         environment = previous_environment;
                     }
                     registers_data = ifx (generator && environment == base_environment) generator.generator_registers.data else environment.values.data;
+
+                case .DIRECT_EVAL;
+                    callee := *registers_data[instruction.arg1];
+                    info_index := instruction.arg2;
+                    arguments_count := instruction.imm & 0xFFFF;
+                    first_argument_register := instruction.imm >> 16;
+
+                    final_arguments: [] Value;
+                    final_arguments.data = *registers_data[first_argument_register];
+                    final_arguments.count = arguments_count;
+
+                    vm.current_function = function;
+                    vm.current_pc = pc_pointer;
+                    if callee.type == .NATIVE_FUNCTION && callee.native_function == eval_stub {
+                        registers_data[instruction.dest] = perform_direct_eval(vm, environment, info_index, final_arguments);
+                    } else {
+                        registers_data[instruction.dest] = call_value(vm, .{}, callee.*, final_arguments, false);
+                    }
+                    constants_data = vm.program.constants.data;
+                    globals_data = vm.current_realm.globals.data;
+
+                    if vm.has_exception break;
+
+                    last_value = registers_data[instruction.dest];
+
+                case .EVAL_SCOPE_LOAD;
+                    property_name := vm.program.property_names[instruction.imm];
+                    max_depth := cast(int) instruction.arg2;
+                    found_in_eval_scope := false;
+                    current_environment := environment;
+                    depth := 0;
+                    while current_environment != null && depth < max_depth {
+                        if current_environment.eval_scope {
+                            found_property, property_value := lookup_property(vm, current_environment.eval_scope, property_name);
+                            if found_property {
+                                registers_data[instruction.dest] = property_value;
+                                registers_data[instruction.arg1] = .{ type = .BOOLEAN, boolean = true };
+                                last_value = property_value;
+                                found_in_eval_scope = true;
+                                break;
+                            }
+                        }
+                        current_environment = current_environment.parent;
+                        depth += 1;
+                    }
+                    if !found_in_eval_scope {
+                        registers_data[instruction.arg1] = .{ type = .BOOLEAN, boolean = false };
+                    }
+
+                case .EVAL_SCOPE_STORE;
+                    property_name := vm.program.property_names[instruction.imm];
+                    stored_in_eval_scope := false;
+                    current_environment := environment;
+                    while current_environment != null {
+                        if current_environment.eval_scope {
+                            found_property, _ := lookup_property(vm, current_environment.eval_scope, property_name);
+                            if found_property {
+                                set_own_property(vm, current_environment.eval_scope, property_name, registers_data[instruction.arg1]);
+                                registers_data[instruction.arg2] = .{ type = .BOOLEAN, boolean = true };
+                                last_value = registers_data[instruction.arg1];
+                                stored_in_eval_scope = true;
+                                break;
+                            }
+                        }
+                        current_environment = current_environment.parent;
+                    }
+                    if !stored_in_eval_scope {
+                        registers_data[instruction.arg2] = .{ type = .BOOLEAN, boolean = false };
+                    }
+
+                case .EVAL_SCOPE_DEFINE;
+                    property_name := vm.program.property_names[instruction.imm];
+                    target_environment := ifx environment.parent then environment.parent else environment;
+                    if !target_environment.eval_scope {
+                        target_environment.eval_scope = allocate_object(vm);
+                    }
+                    set_own_property(vm, target_environment.eval_scope, property_name, registers_data[instruction.arg1]);
+                    last_value = registers_data[instruction.arg1];
+
+                case .GENERATOR_START;
+                    if generator {
+                        generator.generator_pc = cast(int) (pc_pointer - instructions_pointer);
+                        vm.call_stack.count -= 1;
+                        clean_up_frame_environments(vm, environment, base_environment);
+                        try_stack.count = initial_try_count;
+                        vm.with_objects.count = initial_with_count;
+                        return .{ type = .UNDEFINED };
+                    }
             }
         }
 
@@ -4298,7 +4401,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
             vm.call_stack.count -= 1;
             clean_up_frame_environments(vm, environment, base_environment);
 
-            return_value := ifx (function.flags & .TOP_LEVEL) then last_value else Value.{ type = .UNDEFINED };
+            return_value := ifx (function.flags & (.TOP_LEVEL | .EVAL_CODE)) then last_value else Value.{ type = .UNDEFINED };
 
             if vm.call_frames.count == start_frame_count {
                 try_stack.count = initial_try_count;
@@ -4336,6 +4439,140 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
     }
 
     return last_value;
+}
+
+perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u16, arguments: [] Value) -> Value {
+    if arguments.count == 0 return .{ type = .UNDEFINED };
+    if arguments[0].type != .STRING return arguments[0];
+
+    info := *vm.program.direct_eval_infos[info_index];
+    code := arguments[0].s;
+
+    has_error: bool;
+    error_message: string;
+    old_globals_count := vm.program.globals.count;
+    eval_function: *Bytecode_Function;
+    eval_is_strict := info.is_strict;
+    var_names: [..] string;
+    var_names.allocator = context.default_allocator;
+    defer {
+        for name: var_names if name.data free(name.data);
+        array_free(var_names);
+    }
+
+    {
+        state := get_temporary_storage_mark();
+        defer set_temporary_storage_mark(state);
+
+        tokens: [] Token;
+        ast: *Ast_Program;
+        {
+            push_allocator(temp);
+            has_error, error_message, tokens = tokenize(code);
+            if !has_error {
+                ast = build_ast(code, tokens, is_strict = info.is_strict);
+                if ast.has_error {
+                    has_error = true;
+                    error_message = ast.error_message;
+                }
+            }
+        }
+
+        if has_error {
+            throw_exception(vm, tprint("SyntaxError: %", error_message));
+            return .{};
+        }
+
+        eval_is_strict = info.is_strict || has_strict_directive(ast.statements);
+
+        temp_var_names: [..] string;
+        temp_var_names.allocator = temp;
+        collect_var_declared_names(ast.statements, *temp_var_names);
+
+        if !eval_is_strict {
+            if info.is_in_parameter_initializer {
+                for var_name: temp_var_names {
+                    for parameter_name: info.parameter_names {
+                        if var_name == parameter_name {
+                            throw_exception(vm, tprint("SyntaxError: Identifier '%' has already been declared", var_name));
+                            return .{};
+                        }
+                    }
+                }
+            }
+            for var_name: temp_var_names {
+                for lexical_name: info.lexical_names {
+                    if var_name == lexical_name {
+                        throw_exception(vm, tprint("SyntaxError: Identifier '%' has already been declared", var_name));
+                        return .{};
+                    }
+                }
+            }
+        }
+
+        for var_name: temp_var_names {
+            array_add(*var_names, copy_string(var_name,, context.default_allocator));
+        }
+
+        {
+            push_allocator(context.default_allocator);
+            eval_function = generate_eval_bytecode(ast, vm.program, info, is_strict = eval_is_strict);
+        }
+    }
+
+    if vm.program.globals.count > old_globals_count {
+        for realm: vm.realms {
+            if realm.globals.count < vm.program.globals.count {
+                old_count := realm.globals.count;
+                new_count := vm.program.globals.count;
+                new_globals: [] Value;
+                {
+                    push_allocator(context.default_allocator);
+                    new_globals = NewArray(new_count, Value);
+                }
+                memcpy(new_globals.data, realm.globals.data, old_count * size_of(Value));
+                for global_index: old_count..new_count-1 {
+                    is_declared := global_index < vm.program.declared_globals.count && vm.program.declared_globals[global_index];
+                    new_globals[global_index] = ifx is_declared then Value.{ type = .UNDEFINED } else Value.{ type = .EMPTY };
+                }
+                old_data := realm.globals.data;
+                realm.globals = new_globals;
+                if old_data free(old_data);
+            }
+        }
+    }
+
+    if vm.program.has_error {
+        throw_exception(vm, tprint("SyntaxError: %", vm.program.error_message));
+        vm.program.has_error = false;
+        vm.program.error_message = "";
+        return .{};
+    }
+
+    if !eval_function return .{ type = .UNDEFINED };
+
+    if !eval_is_strict && !info.is_top_level && var_names.count > 0 {
+        if !caller_environment.eval_scope {
+            caller_environment.eval_scope = allocate_object(vm);
+        }
+        for var_name: var_names {
+            in_caller_locals := false;
+            for local_name: info.local_names {
+                if local_name == var_name {
+                    in_caller_locals = true;
+                    break;
+                }
+            }
+            if in_caller_locals continue;
+            already_exists, _ := lookup_property(vm, caller_environment.eval_scope, var_name);
+            if !already_exists {
+                set_own_property(vm, caller_environment.eval_scope, copy_string(var_name,, context.default_allocator), .{ type = .UNDEFINED });
+            }
+        }
+    }
+
+    result := execute_function(vm, eval_function, .[], caller_environment.this_value, null, caller_environment);
+    return result;
 }
 
 eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {

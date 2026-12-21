@@ -251,6 +251,13 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         }
     }
 
+    direct_eval_map: [..] int;
+    direct_eval_map.allocator = temp;
+    for direct_eval_info: new_program.direct_eval_infos {
+        array_add(*direct_eval_map, vm.program.direct_eval_infos.count);
+        array_add(*vm.program.direct_eval_infos, direct_eval_info);
+    }
+
     function_map: [..] int;
     function_map.allocator = temp;
     target_function_index := -1;
@@ -284,8 +291,13 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                 case .WITH_LOAD; #through;
                 case .WITH_RESOLVE; #through;
                 case .WITH_STORE; #through;
+                case .EVAL_SCOPE_LOAD; #through;
+                case .EVAL_SCOPE_STORE; #through;
+                case .EVAL_SCOPE_DEFINE; #through;
                 case .DELETE_PROPERTY;
                     if instruction.imm < property_map.count instruction.imm = cast(u16) property_map[instruction.imm];
+                case .DIRECT_EVAL;
+                    if instruction.arg2 < direct_eval_map.count instruction.arg2 = cast(u16) direct_eval_map[instruction.arg2];
                 case .LOAD_FUNC;
                     if instruction.imm < function_map.count instruction.imm = cast(u16) function_map[instruction.imm];
             }
