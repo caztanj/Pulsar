@@ -1026,6 +1026,7 @@ Environment :: struct {
     values: [..] Value;
 
     this_value: Value;
+    home_object: *Gc_Object;
 
     is_captured: bool;
 }
@@ -2152,6 +2153,14 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
             if (function.flags & .ARROW) && parent_environment environment.this_value = parent_environment.this_value;
             else                                       environment.this_value = this_value;
+
+            if (function.flags & .ARROW) && parent_environment {
+                environment.home_object = parent_environment.home_object;
+            } else if callee_value.type == .FUNCTION && callee_value.object {
+                environment.home_object = callee_value.object.home_object;
+            } else {
+                environment.home_object = null;
+            }
 
             program_counter := 0;
 
@@ -3281,21 +3290,38 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         }
                     }
 
+                case .SET_HOME_OBJECT;
+                    method_value := registers_data[instruction.dest];
+                    home_value := registers_data[instruction.arg1];
+                    if method_value.type == .FUNCTION && method_value.object && (home_value.type == .OBJECT || home_value.type == .ARRAY || home_value.type == .FUNCTION || home_value.type == .NATIVE_FUNCTION) && home_value.object {
+                        method_value.object.home_object = home_value.object;
+                        write_barrier_object(vm, method_value.object, home_value.object);
+                    }
+
                 case .GET_PROTOTYPE;
-                    target := *registers_data[instruction.arg1];
-                    target_object := ifx target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION then target.object else null;
-                    if target_object {
-                        prototype := target_object.prototype;
-                        if prototype && prototype.prototype && (target.type == .OBJECT || target.type == .ARRAY) {
-                            prototype = prototype.prototype;
-                        }
+                    if environment && environment.home_object {
+                        prototype := environment.home_object.prototype;
                         if prototype {
                             registers_data[instruction.dest] = Value.{ type = .OBJECT, object = prototype };
                         } else {
                             registers_data[instruction.dest] = Value.{ type = .NULL };
                         }
                     } else {
-                        registers_data[instruction.dest] = Value.{ type = .NULL };
+                        target := *registers_data[instruction.arg1];
+                        target_object := ifx target.type == .OBJECT || target.type == .ARRAY || target.type == .FUNCTION || target.type == .NATIVE_FUNCTION then target.object else null;
+                        if target_object {
+                            prototype := target_object.prototype;
+                            if prototype && prototype.prototype && (target.type == .OBJECT || target.type == .ARRAY) {
+                                prototype = prototype.prototype;
+                            }
+                            if prototype {
+                                registers_data[instruction.dest] = Value.{ type = .OBJECT, object = prototype };
+                            } else {
+                                registers_data[instruction.dest] = Value.{ type = .NULL };
+                            }
+                        } else {
+                            registers_data[instruction.dest] = Value.{ type = .NULL };
+                        }
                     }
                 case .REQUIRE_OBJECT_COERCIBLE;
                     value_to_check := *registers_data[instruction.arg1];

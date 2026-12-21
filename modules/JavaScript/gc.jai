@@ -36,6 +36,7 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
 
         object.marked                       = false;
         object.prototype                    = vm.object_prototype;
+        object.home_object                  = null;
         object.fields.count                 = 0;
         object.elements.count               = 0;
         object.kind                         = .PLAIN;
@@ -221,6 +222,7 @@ Gc_Object :: struct {
     next: *Gc_Object;
 
     prototype: *Gc_Object;
+    home_object: *Gc_Object;
 
     fields:   [..] Value;
     elements: [..] Value;
@@ -533,6 +535,7 @@ mark_object :: (vm: *Vm, object: *Gc_Object, $is_minor: bool = false) {
     object.marked = true;
 
     if object.prototype mark_object(vm, object.prototype, is_minor);
+    if object.home_object mark_object(vm, object.home_object, is_minor);
     if object.shape object.shape.marked = true;
     if object.viewed_array_buffer mark_object(vm, object.viewed_array_buffer, is_minor);
 
@@ -563,6 +566,7 @@ mark_environment :: (vm: *Vm, environment: *Environment) {
     environment.marked = true;
 
     for environment.values mark_value(vm, it);
+    if environment.home_object mark_object(vm, environment.home_object);
 
     mark_environment(vm, environment.parent);
 }

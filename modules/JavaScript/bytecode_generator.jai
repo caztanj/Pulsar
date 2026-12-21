@@ -314,6 +314,7 @@ print :: (program: *Bytecode_Program) {
                 case .SUB_CONST;          print(" SUB_CONST          dest: R%, arg1: R%, imm: % (value: %)", instruction.dest, instruction.arg1, instruction.imm, program.constants[instruction.imm]);
                 case .SET_PROTOTYPE;      print(" SET_PROTOTYPE      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .GET_PROTOTYPE;      print(" GET_PROTOTYPE      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
+                case .SET_HOME_OBJECT;    print(" SET_HOME_OBJECT    dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .SUPER_CALL;         print(" SUPER_CALL         dest: R%, arg1: R%, arg2: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .ADD_REG_REG;        print(" ADD_REG_REG        dest: R%, arg1: R%, arg2: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .JUMP_IF_LESS_THAN;  print(" JUMP_IF_LESS_THAN  arg1: R%, arg2: R%, imm: %", instruction.arg1, instruction.arg2, instruction.imm);
@@ -431,6 +432,7 @@ Op_Code :: enum u8 {
     ARRAY_SLICE;
     SET_PROTOTYPE;
     GET_PROTOTYPE;
+    SET_HOME_OBJECT;
     SUPER_CALL;
     ADD_CONST;
     SUB_CONST;
@@ -3403,6 +3405,11 @@ emit_class_common :: (generator: *Bytecode_Generator, super_class: *Ast_Node, bo
         if it.computed || it.key.kind != .IDENTIFIER {
             key_register    := emit_expression(generator, it.key);
             method_register := emit_expression(generator, it.value);
+            emit_instruction(generator, .{
+                op_code = .SET_HOME_OBJECT,
+                dest    = method_register,
+                arg1    = target_register,
+            });
 
             op := Op_Code.COMPUTED_SET_METHOD;
             if it.method_kind == .GET      op = .COMPUTED_SET_METHOD_GETTER;
@@ -3418,6 +3425,11 @@ emit_class_common :: (generator: *Bytecode_Generator, super_class: *Ast_Node, bo
             emit_instruction(generator, set_method);
         } else {
             method_register := emit_expression(generator, it.value);
+            emit_instruction(generator, .{
+                op_code = .SET_HOME_OBJECT,
+                dest    = method_register,
+                arg1    = target_register,
+            });
             key_identifier  := cast(*Ast_Identifier) it.key;
 
             prop_name := key_identifier.name;
@@ -4166,6 +4178,13 @@ emit_object_literal_helper :: (generator: *Bytecode_Generator, object_literal: *
             emit_instruction(generator, spread_instruction);
         } else {
             value_register := emit_expression(generator, it.value);
+            if (it.flags & (.METHOD | .GETTER | .SETTER)) != 0 {
+                emit_instruction(generator, .{
+                    op_code = .SET_HOME_OBJECT,
+                    dest    = value_register,
+                    arg1    = register,
+                });
+            }
 
             is_computed := (it.flags & .COMPUTED) != 0;
             is_getter   := (it.flags & .GETTER) != 0;

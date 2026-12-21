@@ -75,4 +75,66 @@ test_object :: () {
         expect_global("argumentAfter", .NUMBER, 1.0);
         expect_global("mappedAfterUpdate", .NUMBER, 2.0);
     });
+
+    test("super resolves via home object on object literals and classes", () => {
+        code := #string JS
+            function identity(value) {
+                return value;
+            }
+
+            var written = "";
+            var prototypeObject = {
+                describe() {
+                    return " proto";
+                },
+                record(label, value) {
+                    written = label + " " + value;
+                }
+            };
+
+            var targetObject = {
+                get ['a']() { return 'a' + super.describe(); },
+                get [identity('b')]() { return 'b' + super.describe(); },
+                get [0]() { return '0' + super.describe(); },
+                get [identity(1)]() { return '1' + super.describe(); },
+                set ['x'](value) { super.record('x', value); },
+                callDescribe() { return 'method' + super.describe(); }
+            };
+
+            Object.setPrototypeOf(targetObject, prototypeObject);
+            var childObject = Object.create(targetObject);
+
+            var getterA = targetObject.a;
+            var getterB = targetObject.b;
+            var getter0 = targetObject[0];
+            var getter1 = targetObject[1];
+            var childGetterA = childObject.a;
+            var methodResult = targetObject.callDescribe();
+            targetObject.x = 7;
+
+            class Base {
+                label() { return "base"; }
+                static staticLabel() { return "static-base"; }
+            }
+
+            class Derived extends Base {
+                label() { return super.label() + "-derived"; }
+                static staticLabel() { return super.staticLabel() + "-derived"; }
+            }
+
+            var instanceLabel = new Derived().label();
+            var classLabel = Derived.staticLabel();
+        JS;
+
+        run_test(code);
+        expect_global("getterA", .STRING, "a proto");
+        expect_global("getterB", .STRING, "b proto");
+        expect_global("getter0", .STRING, "0 proto");
+        expect_global("getter1", .STRING, "1 proto");
+        expect_global("childGetterA", .STRING, "a proto");
+        expect_global("methodResult", .STRING, "method proto");
+        expect_global("written", .STRING, "x 7");
+        expect_global("instanceLabel", .STRING, "base-derived");
+        expect_global("classLabel", .STRING, "static-base-derived");
+    });
 }

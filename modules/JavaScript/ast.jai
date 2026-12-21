@@ -256,6 +256,7 @@ Ast_Object_Property_Flags :: enum_flags u8 {
     COMPUTED;
     GETTER;
     SETTER;
+    METHOD;
 }
 
 Ast_Object_Property :: struct {
@@ -2588,6 +2589,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     skip_whitespace_and_comments(parser);
 
                     value: *Ast_Node;
+                    is_method := false;
 
                     if is_getter || is_setter {
                         consume(parser, "(");
@@ -2617,6 +2619,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         value = parse_expression(parser);
                     } else if match(parser, "(") {
+                        is_method = true;
                         function_expression := new_node(parser, Ast_Function_Expression);
                         function_expression.kind = .FUNCTION_EXPRESSION;
                         function_expression.is_async = is_async;
@@ -2677,6 +2680,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                     if is_computed property_flags |= .COMPUTED;
                     if is_getter   property_flags |= .GETTER;
                     if is_setter   property_flags |= .SETTER;
+                    if is_method   property_flags |= .METHOD;
 
                     property := Ast_Object_Property.{
                         key            = key_text,
