@@ -274,7 +274,8 @@ optimize_node :: (node: *Ast_Node) -> *Ast_Node {
         case .THIS_EXPRESSION;  #through;
         case .IMPORT_STATEMENT; #through;
         case .BREAK_STATEMENT;  #through;
-        case .CONTINUE_STATEMENT;
+        case .CONTINUE_STATEMENT; #through;
+        case .EMPTY_STATEMENT;
 
         case .IMPORT_EXPRESSION;
             import_expression := cast(*Ast_Import_Expression) node;

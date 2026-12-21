@@ -211,7 +211,8 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
         if found {
             array_add(*global_map, index);
         } else {
-            array_add(*vm.program.globals, global_name);
+            array_add(*vm.program.globals, copy_string(global_name,, context.default_allocator));
+            array_add(*vm.program.declared_globals, false);
             new_index := vm.program.globals.count - 1;
             array_add(*global_map, new_index);
             for realm: vm.realms {
@@ -275,6 +276,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                 case .SUB_CONST;
                     if instruction.imm < constant_map.count instruction.imm = cast(u16) constant_map[instruction.imm];
                 case .LOAD_GLOBAL; #through;
+                case .LOAD_GLOBAL_SAFE; #through;
                 case .STORE_GLOBAL;
                     if instruction.imm < global_map.count instruction.imm = cast(u16) global_map[instruction.imm];
                 case .GET_FIELD; #through;

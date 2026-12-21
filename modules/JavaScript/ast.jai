@@ -78,6 +78,7 @@ Ast_Kind :: enum {
     METHOD_DEFINITION;
     SUPER_EXPRESSION;
     LABELED_STATEMENT;
+    EMPTY_STATEMENT;
 }
 
 Ast_Spread_Element :: struct {
@@ -229,7 +230,9 @@ Ast_Literal_BigInt :: struct {
 Ast_Literal_String :: struct {
     using #as base: Ast_Node;
 
-    value: string;
+    value:            string;
+    raw:              string;
+    is_parenthesized: bool;
 }
 
 Ast_Literal_RegExp :: struct {
@@ -632,6 +635,21 @@ parse_number_literal :: (text: string) -> float64 {
     return result;
 }
 
+has_strict_directive :: (statements: [] *Ast_Node) -> bool {
+    for statement: statements {
+        if !statement break;
+        if statement.kind != .EXPRESSION_STATEMENT break;
+
+        expression_statement := cast(*Ast_Expression_Statement) statement;
+        if !expression_statement.expression || expression_statement.expression.kind != .LITERAL_STRING break;
+
+        string_literal := cast(*Ast_Literal_String) expression_statement.expression;
+        if string_literal.is_parenthesized break;
+        if string_literal.raw == "\"use strict\"" || string_literal.raw == "'use strict'" return true;
+    }
+    return false;
+}
+
 #scope_file
 
 has_use_strict_directive :: (tokens: [] Token) -> bool {
@@ -640,23 +658,32 @@ has_use_strict_directive :: (tokens: [] Token) -> bool {
         token_index += 1;
     }
     while token_index < tokens.count {
-        if tokens[token_index].type == .STRING {
-            string_text := tokens[token_index].text;
-            if string_text == "\"use strict\"" || string_text == "'use strict'" {
-                return true;
-            }
+        if tokens[token_index].type != .STRING break;
+
+        string_token := tokens[token_index];
+        token_index += 1;
+        while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
             token_index += 1;
-            while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
-                token_index += 1;
-            }
-            if token_index < tokens.count && tokens[token_index].type == .PUNCTUATION && tokens[token_index].text == ";" {
-                token_index += 1;
-            }
-            while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
-                token_index += 1;
-            }
-        } else {
-            break;
+        }
+
+        ends_statement := false;
+        if token_index >= tokens.count {
+            ends_statement = true;
+        } else if tokens[token_index].type == .PUNCTUATION && tokens[token_index].text == ";" {
+            ends_statement = true;
+            token_index += 1;
+        } else if tokens[token_index].type == .PUNCTUATION && tokens[token_index].text == "}" {
+            ends_statement = true;
+        } else if tokens[token_index].line > string_token.line {
+            ends_statement = true;
+        }
+        if !ends_statement break;
+
+        if string_token.text == "\"use strict\"" || string_token.text == "'use strict'" {
+            return true;
+        }
+        while token_index < tokens.count && (tokens[token_index].type == .WHITESPACE || tokens[token_index].type == .COMMENT) {
+            token_index += 1;
         }
     }
     return false;
@@ -808,8 +835,10 @@ parse_statement :: (parser: *Parser) -> *Ast_Node {
     }
 
     if token.type == .PUNCTUATION && token.text == ";" {
+        empty_node := new_node(parser, Ast_Node);
+        empty_node.kind = .EMPTY_STATEMENT;
         advance(parser);
-        return null;
+        return empty_node;
     }
 
     return parse_expression_statement(parser);
@@ -910,19 +939,16 @@ parse_switch_statement :: (parser: *Parser) -> *Ast_Switch_Statement {
     return node;
 }
 
-parse_block_statement :: (parser: *Parser) -> *Ast_Block_Statement {
+parse_block_statement :: (parser: *Parser, is_function_body := false) -> *Ast_Block_Statement {
     node := new_node(parser, Ast_Block_Statement);
     node.kind = .BLOCK_STATEMENT;
 
     consume(parser, "{");
 
     old_is_strict := parser.is_strict;
-    if !parser.is_strict {
-        token_index := parser.current;
-        while token_index < parser.tokens.count && (parser.tokens[token_index].type == .WHITESPACE || parser.tokens[token_index].type == .COMMENT) {
-            token_index += 1;
-        }
-        if token_index < parser.tokens.count && parser.tokens[token_index].type == .STRING && (parser.tokens[token_index].text == "\"use strict\"" || parser.tokens[token_index].text == "'use strict'") {
+    if is_function_body && !parser.is_strict && parser.current < parser.tokens.count {
+        remaining_tokens := array_view(parser.tokens, parser.current, parser.tokens.count - parser.current);
+        if has_use_strict_directive(remaining_tokens) {
             parser.is_strict = true;
         }
     }
@@ -1406,7 +1432,7 @@ parse_function_declaration :: (parser: *Parser, is_async: bool = false) -> *Ast_
 
     skip_whitespace_and_comments(parser);
 
-    function_declaration.body = parse_block_statement(parser);
+    function_declaration.body = parse_block_statement(parser, is_function_body = true);
     validate_function_parameters(parser, function_declaration.parameters, xx function_declaration.body, function_declaration.is_async, function_declaration.is_generator);
 
     return function_declaration;
@@ -1606,18 +1632,7 @@ validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body
 
     if body.kind == .BLOCK_STATEMENT {
         block_statement := cast(*Ast_Block_Statement) body;
-        if block_statement.body.count > 0 {
-            first_statement := block_statement.body[0];
-            if first_statement.kind == .EXPRESSION_STATEMENT {
-                expression_statement := cast(*Ast_Expression_Statement) first_statement;
-                if expression_statement.expression && expression_statement.expression.kind == .LITERAL_STRING {
-                    string_literal := cast(*Ast_Literal_String) expression_statement.expression;
-                    if string_literal.value == "use strict" {
-                        is_strict = true;
-                    }
-                }
-            }
-        }
+        is_strict = has_strict_directive(block_statement.body);
     }
 
     if is_strict {
@@ -2089,6 +2104,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
         node.line   = token.line;
         node.column = token.column;
         node.value  = unescape_string(slice(token.text, 1, token.text.count - 2));
+        node.raw    = token.text;
 
         return xx node;
     }
@@ -2387,6 +2403,10 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
         consume(parser, ")");
 
+        if expression && expression.kind == .LITERAL_STRING {
+            (cast(*Ast_Literal_String) expression).is_parenthesized = true;
+        }
+
         return expression;
     }
 
@@ -2606,7 +2626,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
                         skip_whitespace_and_comments(parser);
                         consume(parser, ")");
                         skip_whitespace_and_comments(parser);
-                        function_expression.body = parse_block_statement(parser);
+                        function_expression.body = parse_block_statement(parser, is_function_body = true);
 
                         value = xx function_expression;
                     } else if match(parser, ":") {
@@ -2641,7 +2661,7 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
 
                         consume(parser, ")");
                         skip_whitespace_and_comments(parser);
-                        function_expression.body = parse_block_statement(parser);
+                        function_expression.body = parse_block_statement(parser, is_function_body = true);
                         validate_function_parameters(parser, function_expression.parameters, xx function_expression.body, function_expression.is_async, function_expression.is_generator);
 
                         value = xx function_expression;
@@ -2785,7 +2805,7 @@ parse_function_expression :: (parser: *Parser, is_async: bool = false) -> *Ast_F
 
     skip_whitespace_and_comments(parser);
 
-    node.body = parse_block_statement(parser);
+    node.body = parse_block_statement(parser, is_function_body = true);
     validate_function_parameters(parser, node.parameters, xx node.body, node.is_async, node.is_generator);
 
     return node;
@@ -2795,7 +2815,7 @@ parse_arrow_body :: (parser: *Parser) -> *Ast_Node {
     skip_whitespace_and_comments(parser);
 
     if check(parser, "{") {
-        return xx parse_block_statement(parser);
+        return xx parse_block_statement(parser, is_function_body = true);
     } else {
         return parse_expression(parser);
     }
@@ -3379,7 +3399,7 @@ parse_method_definition :: (parser: *Parser) -> *Ast_Method_Definition {
     consume(parser, ")");
     skip_whitespace_and_comments(parser);
 
-    function_expression.body = parse_block_statement(parser);
+    function_expression.body = parse_block_statement(parser, is_function_body = true);
     validate_function_parameters(parser, function_expression.parameters, xx function_expression.body, function_expression.is_async, function_expression.is_generator);
     node.value = xx function_expression;
 

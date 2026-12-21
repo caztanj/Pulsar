@@ -961,24 +961,6 @@ collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_leve
     }
 }
 
-has_strict_directive :: (statements: [] *Ast_Node) -> bool {
-    for statements {
-        if !it continue;
-        if it.kind == .EXPRESSION_STATEMENT {
-            expr_stmt := cast(*Ast_Expression_Statement) it;
-            if expr_stmt.expression && expr_stmt.expression.kind == .LITERAL_STRING {
-                str_lit := cast(*Ast_Literal_String) expr_stmt.expression;
-                if str_lit.value == "use strict" return true;
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
-    }
-    return false;
-}
-
 allocate_register :: inline (generator: *Bytecode_Generator, destination_register: s32) -> u16 {
     if destination_register != -1 return cast(u16) destination_register;
 
@@ -1075,6 +1057,7 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
             index := add_global(generator, name, is_declared = true);
 
             instruction.op_code = .STORE_GLOBAL;
+            instruction.arg2 = 1;
             instruction.imm = cast(s32) index;
             if generator.current_function {
                 emit_instruction(generator, instruction);
@@ -1125,33 +1108,11 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
             emit_instruction(generator, instruction);
 
         case .NOT_FOUND;
-            is_global := generator.current_function && (generator.current_function.flags & .TOP_LEVEL);
+            index := add_global(generator, name, is_declared = false);
 
-            if is_global {
-                index := add_global(generator, name, is_declared = true);
-
-                instruction.op_code = .STORE_GLOBAL;
-                instruction.imm = cast(s32) index;
-                emit_instruction(generator, instruction);
-            } else {
-                index := allocate_register(generator, -1);
-                while generator.locals.count <= index array_add(*generator.locals, "");
-                generator.locals[index] = name;
-
-                if generator.function_scope {
-                    array_add(*generator.function_scope.variables, name);
-                    array_add(*generator.function_scope.indices, index);
-                    array_add(*generator.function_scope.is_const, false);
-                }
-
-                instruction.op_code = .STORE_LOCAL;
-                instruction.imm = cast(s32) index;
-
-                if generator.current_function {
-                    emit_instruction(generator, instruction);
-                    if index >= generator.current_function.locals_count generator.current_function.locals_count = index + 1;
-                }
-            }
+            instruction.op_code = .STORE_GLOBAL;
+            instruction.imm = cast(s32) index;
+            emit_instruction(generator, instruction);
     }
 }
 
@@ -1436,6 +1397,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
     if node.line > 0 then generator.current_line = cast(u32) node.line;
 
     if #complete node.kind == {
+        case .EMPTY_STATEMENT;
         case .VARIABLE_DECLARATOR;
         case .VARIABLE_DECLARATION;
             variable_declaration := cast(*Ast_Variable_Declaration) node;
@@ -2044,14 +2006,32 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .NEW_ITERATION_ENV });
 
+            loop_scope: *Lexical_Scope;
+            if is_lexical {
+                loop_scope = New(Lexical_Scope,, temp);
+                loop_scope.variables.allocator = temp;
+                loop_scope.indices.allocator = temp;
+                loop_scope.is_const.allocator = temp;
+                loop_scope.parent = generator.current_scope;
+                generator.current_scope = loop_scope;
+            }
+
             if for_of_statement.left.kind == .VARIABLE_DECLARATION {
                 variable_declaration := cast(*Ast_Variable_Declaration) for_of_statement.left;
-                if variable_declaration.declarations.count > 0 emit_store(generator, variable_declaration.declarations[0].identifier, value_register);
+                is_const := variable_declaration.declaration_type == "const";
+                is_var := variable_declaration.declaration_type == "var";
+                if variable_declaration.declarations.count > 0 {
+                    emit_store(generator, variable_declaration.declarations[0].identifier, value_register, is_declaration = true, is_const = is_const, is_var = is_var);
+                }
             } else {
                 emit_store(generator, for_of_statement.left, value_register);
             }
 
             emit_statement(generator, for_of_statement.body);
+
+            if is_lexical {
+                generator.current_scope = loop_scope.parent;
+            }
 
             continue_target := generator.current_function.instructions.count;
             if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
@@ -2152,14 +2132,32 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .NEW_ITERATION_ENV });
 
+            loop_scope: *Lexical_Scope;
+            if is_lexical {
+                loop_scope = New(Lexical_Scope,, temp);
+                loop_scope.variables.allocator = temp;
+                loop_scope.indices.allocator = temp;
+                loop_scope.is_const.allocator = temp;
+                loop_scope.parent = generator.current_scope;
+                generator.current_scope = loop_scope;
+            }
+
             if for_in_statement.left.kind == .VARIABLE_DECLARATION {
                 variable_declaration := cast(*Ast_Variable_Declaration) for_in_statement.left;
-                if variable_declaration.declarations.count > 0 emit_store(generator, variable_declaration.declarations[0].identifier, value_register);
+                is_const := variable_declaration.declaration_type == "const";
+                is_var := variable_declaration.declaration_type == "var";
+                if variable_declaration.declarations.count > 0 {
+                    emit_store(generator, variable_declaration.declarations[0].identifier, value_register, is_declaration = true, is_const = is_const, is_var = is_var);
+                }
             } else {
                 emit_store(generator, for_in_statement.left, value_register);
             }
 
             emit_statement(generator, for_in_statement.body);
+
+            if is_lexical {
+                generator.current_scope = loop_scope.parent;
+            }
 
             continue_target := generator.current_function.instructions.count;
             if is_lexical array_add(*generator.current_function.instructions, Instruction.{ op_code = .POP_ENV });
@@ -3396,6 +3394,7 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
 
         case .CLASS_DECLARATION;
         case .CLASS_BODY;
+        case .EMPTY_STATEMENT;
     }
 
     return 0;
@@ -3431,23 +3430,12 @@ emit_class_declaration :: (generator: *Bytecode_Generator, node: *Ast_Class_Decl
 
             emit_instruction(generator, store_instruction);
         } else {
-            global_index := -1;
-
-            for generator.program.globals {
-                if it == identifier.name {
-                    global_index = it_index;
-                    break;
-                }
-            }
-
-            if global_index == -1 {
-                array_add(*generator.program.globals, copy_string(identifier.name,, context.default_allocator));
-                global_index = generator.program.globals.count - 1;
-            }
+            global_index := add_global(generator, identifier.name, is_declared = true);
 
             store_instruction := Instruction.{
                 op_code = .STORE_GLOBAL,
                 arg1    = constructor_register,
+                arg2    = 1,
                 imm     = cast(s32) global_index,
             };
 

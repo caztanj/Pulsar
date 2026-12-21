@@ -1136,7 +1136,11 @@ get_or_add_global_index :: (vm: *Vm, name: string) -> int {
     found, index := get_global_index(vm, name);
     if found return index;
 
-    array_add(*vm.program.globals, copy_string(name));
+    {
+        push_allocator(context.default_allocator);
+        array_add(*vm.program.globals, copy_string(name));
+        array_add(*vm.program.declared_globals, false);
+    }
     new_index := vm.program.globals.count - 1;
     for r: vm.realms {
         if r.globals.count < vm.program.globals.count {
@@ -2385,8 +2389,14 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", global_name));
                         }
                     } else {
-                        vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
-                        last_value                                 = vm.current_realm.globals[instruction.imm];
+                        is_declaration := instruction.arg2 != 0;
+                        is_strict := (function.flags & .IS_STRICT) != 0;
+                        if !is_declaration && is_strict && vm.current_realm.globals[instruction.imm].type == .EMPTY {
+                            throw_exception(vm, tprint("ReferenceError: % is not defined", global_name));
+                        } else {
+                            vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
+                            last_value                                 = vm.current_realm.globals[instruction.imm];
+                        }
                     }
 
                 case .LOAD_LOCAL;
