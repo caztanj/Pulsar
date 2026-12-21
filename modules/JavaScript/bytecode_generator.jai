@@ -547,6 +547,7 @@ Bytecode_Generator :: struct {
     in_parameter_initializer:     bool;
     is_direct_eval_function_code: bool;
     parameter_names:              [..] string;
+    completion_register:          s32 = -1;
 }
 
 Value_Type :: enum u8 {
@@ -611,7 +612,7 @@ PIC_SIZE :: 4;
 
 #scope_module
 
-generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name: string, is_strict := false) -> *Bytecode_Function {
+generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name: string, is_strict := false, track_completion := false) -> *Bytecode_Function {
     generator: Bytecode_Generator;
     generator.function_scope = New(Lexical_Scope,, temp);
     generator.function_scope.variables.allocator = temp;
@@ -636,9 +637,19 @@ generate_module_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, name
         module_function.flags |= .IS_STRICT;
     }
 
+    if track_completion {
+        completion_register := allocate_register(*generator, -1);
+        generator.completion_register = cast(s32) completion_register;
+        load_const(*generator, completion_register, .{ type = .UNDEFINED });
+    }
+
     for ast.statements collect_globals(*generator, it);
     for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*generator, it);
     for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*generator, it);
+
+    if track_completion {
+        emit_instruction(*generator, .{ op_code = .RETURN, arg1 = cast(u16) generator.completion_register });
+    }
 
     module_function.locals_count = max(module_function.locals_count, generator.next_register);
 
@@ -700,12 +711,18 @@ generate_eval_bytecode :: (ast: *Ast_Program, program: *Bytecode_Program, info: 
     array_add(*eval_generator.program.functions, eval_function);
     eval_generator.current_function = eval_function;
 
+    completion_register := allocate_register(*eval_generator, -1);
+    eval_generator.completion_register = cast(s32) completion_register;
+    load_const(*eval_generator, completion_register, .{ type = .UNDEFINED });
+
     if !is_strict && info.is_top_level {
         for ast.statements collect_globals(*eval_generator, it, is_top_level = true);
     }
 
     for ast.statements if it && it.kind == .FUNCTION_DECLARATION emit_statement(*eval_generator, it);
     for ast.statements if it && it.kind != .FUNCTION_DECLARATION emit_statement(*eval_generator, it);
+
+    emit_instruction(*eval_generator, .{ op_code = .RETURN, arg1 = cast(u16) eval_generator.completion_register });
 
     eval_function.locals_count = max(eval_function.locals_count, eval_generator.next_register);
 
@@ -2134,7 +2151,14 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
         case .EXPRESSION_STATEMENT;
             expression_statement := cast(*Ast_Expression_Statement) node;
-            emit_expression(generator, expression_statement.expression);
+            expression_register := emit_expression(generator, expression_statement.expression);
+            if generator.completion_register != -1 {
+                emit_instruction(generator, .{
+                    op_code = .MOVE,
+                    dest    = cast(u16) generator.completion_register,
+                    arg1    = expression_register,
+                });
+            }
 
         case .BLOCK_STATEMENT;
             block_statement := cast(*Ast_Block_Statement) node;
@@ -2154,6 +2178,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             if_statement := cast(*Ast_If_Statement) node;
 
             condition_register := emit_expression(generator, if_statement.condition);
+
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
 
             jump_if_false_instruction := Instruction.{
                 op_code = .JUMP_IF_FALSE,
@@ -2197,6 +2225,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             generator.pending_label = "";
 
             array_add(*generator.loop_stack, loop_context);
+
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
 
             loop_start_index := generator.current_function.instructions.count;
 
@@ -2258,6 +2290,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             array_add(*generator.loop_stack, loop_context);
 
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
+
             loop_start_index := generator.current_function.instructions.count;
 
             emit_statement(generator, do_while_statement.body);
@@ -2297,6 +2333,9 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                 op_code = .PUSH_WITH,
                 arg1    = object_register,
             });
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
             generator.with_depth += 1;
             emit_statement(generator, with_statement.body);
             generator.with_depth -= 1;
@@ -2316,6 +2355,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             }
 
             if for_statement.init emit_statement(generator, for_statement.init);
+
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
 
             loop_start_index := generator.current_function.instructions.count;
 
@@ -2487,6 +2530,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
 
             iterable_register := emit_expression(generator, for_of_statement.right);
 
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
+
             value_register := generator.next_register;
 
             generator.next_register += 1;
@@ -2602,6 +2649,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             }
 
             object_register := emit_expression(generator, for_in_statement.right);
+
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
 
             iterable_register := generator.next_register;
             generator.next_register += 1;
@@ -2946,6 +2997,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             catch_register: u16 = 65535;
             jump_over_catch_index := -1;
 
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
+
             if try_statement.catch_block {
                 try_context_index := generator.current_function.instructions.count;
 
@@ -3000,6 +3055,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                     emit_instruction(generator, instruction);
                 }
 
+                if generator.completion_register != -1 {
+                    load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+                }
+
                 emit_statement(generator, cast(*Ast_Node) try_statement.catch_block);
 
                 generator.current_scope = catch_scope.parent;
@@ -3026,7 +3085,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                 finally_block_pc := generator.current_function.instructions.count;
                 generator.current_function.instructions[jump_to_finally_index].imm = cast(s32) finally_block_pc;
 
+                saved_completion_register := generator.completion_register;
+                generator.completion_register = -1;
                 emit_statement(generator, cast(*Ast_Node) try_statement.finally_block);
+                generator.completion_register = saved_completion_register;
 
                 jump_if_false_index := generator.current_function.instructions.count;
                 array_add(*generator.current_function.instructions, Instruction.{ op_code = .JUMP_IF_FALSE, arg1 = has_exception_register });
@@ -3040,6 +3102,10 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
             switch_statement := cast(*Ast_Switch_Statement) node;
 
             discriminant_register := emit_expression(generator, switch_statement.discriminant);
+
+            if generator.completion_register != -1 {
+                load_const(generator, cast(u16) generator.completion_register, .{ type = .UNDEFINED });
+            }
 
             loop_context := Loop_Context.{
                 is_switch                = true,

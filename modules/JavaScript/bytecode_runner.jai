@@ -4616,7 +4616,7 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
 
         if !has_error {
             push_allocator(context.default_allocator);
-            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict);
+            eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = is_caller_strict, track_completion = true);
         }
     }
 

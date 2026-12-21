@@ -210,4 +210,33 @@ test_vm_basic :: () {
         expect_global("asyncRejected", .BOOLEAN, true);
         expect_global("globalUnchanged", .BOOLEAN, true);
     });
+
+    test("eval tracks completion values for empty and control flow statements", () => {
+        code := #string JS
+            var doWhileResult = eval("do ; while(false)");
+            var whileResult = eval("while(false);");
+            var forResult = eval("for(false;false;false);");
+            var ifResult = eval("if (false) ;");
+            var switchResult = eval("switch(1){}");
+            var varResult = eval("var declaredValue = 1");
+            var blockResult = eval("{}");
+            var emptyResult = eval(";");
+            var priorValueResult = eval("1; var anotherDeclaredValue = 2;");
+            var finallyResult = eval("try { 1; } finally { 2; }");
+            var indirectDoWhileResult = (0, eval)("do ; while(false)");
+        JS;
+
+        run_test(code);
+        expect_global("doWhileResult", .UNDEFINED, null);
+        expect_global("whileResult", .UNDEFINED, null);
+        expect_global("forResult", .UNDEFINED, null);
+        expect_global("ifResult", .UNDEFINED, null);
+        expect_global("switchResult", .UNDEFINED, null);
+        expect_global("varResult", .UNDEFINED, null);
+        expect_global("blockResult", .UNDEFINED, null);
+        expect_global("emptyResult", .UNDEFINED, null);
+        expect_global("priorValueResult", .NUMBER, 1.0);
+        expect_global("finallyResult", .NUMBER, 1.0);
+        expect_global("indirectDoWhileResult", .UNDEFINED, null);
+    });
 }
