@@ -240,7 +240,8 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
         }
 
         is_whitespace_line_terminator, _ := is_line_terminator(cursor, end_pointer);
-        if is_space(cursor.*) || is_whitespace_line_terminator {
+        is_whitespace_character, _ := is_whitespace(cursor, end_pointer);
+        if is_whitespace_character || is_whitespace_line_terminator {
             start_pointer := cursor;
 
             while cursor < end_pointer {
@@ -253,11 +254,14 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
                     }
                     line  += 1;
                     column = 1;
-                } else if is_space(cursor.*) {
-                    column += 1;
-                    cursor += 1;
                 } else {
-                    break;
+                    is_loop_whitespace_character, whitespace_length := is_whitespace(cursor, end_pointer);
+                    if is_loop_whitespace_character {
+                        column += 1;
+                        cursor += whitespace_length;
+                    } else {
+                        break;
+                    }
                 }
             }
 
@@ -434,6 +438,25 @@ add_token :: inline (tokens: *[..] Token, type: Token_Type, data: *u8, length: i
     };
 
     array_add(tokens, token);
+}
+
+is_whitespace :: inline (pointer: *u8, end_pointer: *u8) -> is_whitespace_character: bool, bytes_count: int {
+    if pointer >= end_pointer return false, 0;
+    character := pointer.*;
+    if character == #char " " || character == #char "\t" || character == 0x0B || character == 0x0C return true, 1;
+    if character == 0xC2 && pointer + 1 < end_pointer && (pointer + 1).* == 0xA0 return true, 2;
+    if pointer + 2 < end_pointer {
+        second := (pointer + 1).*;
+        third := (pointer + 2).*;
+        if character == 0xE1 && second == 0x9A && third == 0x80 return true, 3;
+        if character == 0xE2 {
+            if second == 0x80 && ((third >= 0x80 && third <= 0x8A) || third == 0xAF) return true, 3;
+            if second == 0x81 && third == 0x9F return true, 3;
+        }
+        if character == 0xE3 && second == 0x80 && third == 0x80 return true, 3;
+        if character == 0xEF && second == 0xBB && third == 0xBF return true, 3;
+    }
+    return false, 0;
 }
 
 is_line_terminator :: inline (pointer: *u8, end_pointer: *u8) -> is_line_terminator_character: bool, bytes_count: int {

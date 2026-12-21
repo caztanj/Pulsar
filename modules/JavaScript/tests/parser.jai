@@ -162,4 +162,31 @@ test_parser :: () {
         expect_equals(declaration_1.declarations[1].identifier.line, 1);
         expect_equals(declaration_1.declarations[1].identifier.column, 29);
     });
+
+    test("tokenizes all ECMAScript whitespace and line terminator characters", () => {
+        code := #string JS
+            var results = [
+                eval("1\u0009+\u00091"),
+                eval("1\u000B+\u000B1"),
+                eval("1\u000C+\u000C1"),
+                eval("1\u0020+\u00201"),
+                eval("1\u00A0+\u00A01"),
+                eval("1\u1680+\u16801"),
+                eval("1\u2000+\u20001"),
+                eval("1\u202F+\u202F1"),
+                eval("1\u205F+\u205F1"),
+                eval("1\u3000+\u30001"),
+                eval("1\uFEFF+\uFEFF1"),
+                eval("1\u2028+\u20281"),
+                eval("1\u2029+\u20291"),
+            ];
+            var allEqualTwo = true;
+            for (var index = 0; index < results.length; index++) {
+                if (results[index] !== 2) allEqualTwo = false;
+            }
+        JS;
+
+        run_test(code);
+        expect_global("allEqualTwo", .BOOLEAN, true);
+    });
 }
