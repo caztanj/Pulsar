@@ -1158,6 +1158,8 @@ get_or_add_global_index :: (vm: *Vm, name: string) -> int {
         push_allocator(context.default_allocator);
         array_add(*vm.program.globals, copy_string(name));
         array_add(*vm.program.declared_globals, false);
+        array_add(*vm.program.lexical_globals, false);
+        array_add(*vm.program.script_var_globals, false);
     }
     new_index := vm.program.globals.count - 1;
     for r: vm.realms {
@@ -1179,6 +1181,109 @@ get_or_add_global_index :: (vm: *Vm, name: string) -> int {
         }
     }
     return new_index;
+}
+
+get_global_object :: (vm: *Vm) -> *Gc_Object {
+    found, index := get_global_index(vm, "globalThis");
+    if found && index < vm.current_realm.globals.count {
+        global_value := vm.current_realm.globals[index];
+        if global_value.type == .OBJECT && global_value.object {
+            return global_value.object;
+        }
+    }
+    return null;
+}
+
+global_has_own_property :: (vm: *Vm, global_object: *Gc_Object, name: string) -> bool {
+    found_global, global_index := get_global_index(vm, name);
+    target_realm := ifx global_object && global_object.realm then global_object.realm else vm.current_realm;
+    if found_global && global_index < target_realm.globals.count && target_realm.globals[global_index].type != .EMPTY {
+        return true;
+    }
+
+    if global_object && global_object.shape {
+        offset_pointer := table_find_pointer(*global_object.shape.property_offsets, name);
+        if offset_pointer && offset_pointer.* < global_object.fields.count && global_object.fields[offset_pointer.*].type != .EMPTY {
+            return true;
+        }
+        if global_object.shape.has_accessors {
+            getter_offset := table_find_pointer(*global_object.shape.property_offsets, tprint("%__getter__", name));
+            if getter_offset && getter_offset.* < global_object.fields.count && global_object.fields[getter_offset.*].type != .EMPTY {
+                return true;
+            }
+            setter_offset := table_find_pointer(*global_object.shape.property_offsets, tprint("%__setter__", name));
+            if setter_offset && setter_offset.* < global_object.fields.count && global_object.fields[setter_offset.*].type != .EMPTY {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+global_has_lexical_declaration :: (vm: *Vm, name: string) -> bool {
+    found, index := get_global_index(vm, name);
+    return found && index < vm.program.lexical_globals.count && vm.program.lexical_globals[index];
+}
+
+get_global_property_attributes :: (vm: *Vm, global_object: *Gc_Object, name: string) -> writable: bool, enumerable: bool, configurable: bool {
+    writable := true;
+    enumerable := false;
+    configurable := true;
+
+    if name == "Infinity" || name == "NaN" || name == "undefined" {
+        writable = false;
+        enumerable = false;
+        configurable = false;
+    } else {
+        found, global_index := get_global_index(vm, name);
+        if found && global_index < vm.program.script_var_globals.count && vm.program.script_var_globals[global_index] {
+            writable = true;
+            enumerable = true;
+            configurable = false;
+        }
+    }
+
+    if global_object && global_object.shape && global_object.shape.has_attributes {
+        found_writable, writable_value := lookup_property(vm, global_object, make_attr_name("attr_writable_", name));
+        if found_writable && writable_value.type == .BOOLEAN {
+            writable = writable_value.boolean;
+        }
+        found_enumerable, enumerable_value := lookup_property(vm, global_object, make_attr_name("attr_enumerable_", name));
+        if found_enumerable && enumerable_value.type == .BOOLEAN {
+            enumerable = enumerable_value.boolean;
+        }
+        found_configurable, configurable_value := lookup_property(vm, global_object, make_attr_name("attr_configurable_", name));
+        if found_configurable && configurable_value.type == .BOOLEAN {
+            configurable = configurable_value.boolean;
+        }
+    }
+
+    return writable, enumerable, configurable;
+}
+
+set_global_property_attributes :: (vm: *Vm, global_object: *Gc_Object, name: string, writable: bool, enumerable: bool, configurable: bool) {
+    if !global_object return;
+    set_own_property(vm, global_object, make_attr_name("attr_writable_", name), Value.{ type = .BOOLEAN, boolean = writable });
+    set_own_property(vm, global_object, make_attr_name("attr_enumerable_", name), Value.{ type = .BOOLEAN, boolean = enumerable });
+    set_own_property(vm, global_object, make_attr_name("attr_configurable_", name), Value.{ type = .BOOLEAN, boolean = configurable });
+}
+
+clear_global_property_attributes :: (vm: *Vm, global_object: *Gc_Object, name: string) {
+    if !global_object || !global_object.shape return;
+    keys: [5] string = .[
+        make_attr_name("attr_writable_", name),
+        make_attr_name("attr_enumerable_", name),
+        make_attr_name("attr_configurable_", name),
+        tprint("%__getter__", name),
+        tprint("%__setter__", name),
+    ];
+    for key: keys {
+        offset_pointer := table_find_pointer(*global_object.shape.property_offsets, key);
+        if offset_pointer && offset_pointer.* < global_object.fields.count {
+            global_object.fields[offset_pointer.*] = .{ type = .EMPTY };
+        }
+    }
 }
 
 init_common_vm_globals :: (vm: *Vm) {
@@ -2074,9 +2179,16 @@ delete_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     if object.kind == .GLOBAL_PROXY {
         if name == "undefined" || name == "NaN" || name == "Infinity" return false;
 
+        if global_has_own_property(vm, object, name) {
+            _, _, configurable := get_global_property_attributes(vm, object, name);
+            if !configurable return false;
+        }
+
         found, index := get_global_index(vm, name);
+        target_realm := ifx object.realm then object.realm else vm.current_realm;
         if found {
-            vm.current_realm.globals[index] = .{ type = .EMPTY };
+            target_realm.globals[index] = .{ type = .EMPTY };
+            clear_global_property_attributes(vm, object, name);
             return true;
         }
     }
@@ -2422,11 +2534,28 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     } else {
                         is_declaration := instruction.arg2 != 0;
                         is_strict := (function.flags & .IS_STRICT) != 0;
-                        if !is_declaration && is_strict && vm.current_realm.globals[instruction.imm].type == .EMPTY {
+                        was_empty := vm.current_realm.globals[instruction.imm].type == .EMPTY;
+                        if !is_declaration && is_strict && was_empty {
                             throw_exception(vm, tprint("ReferenceError: % is not defined", global_name));
                         } else {
+                            if !is_declaration && !was_empty {
+                                global_object := get_global_object(vm);
+                                if global_object && global_object.shape && global_object.shape.has_attributes {
+                                    writable, _, _ := get_global_property_attributes(vm, global_object, global_name);
+                                    if !writable {
+                                        if is_strict {
+                                            throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", global_name));
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
                             vm.current_realm.globals[instruction.imm] = registers_data[instruction.arg1];
                             last_value                                 = vm.current_realm.globals[instruction.imm];
+                            if !is_declaration && was_empty {
+                                global_object := get_global_object(vm);
+                                set_global_property_attributes(vm, global_object, global_name, writable = true, enumerable = true, configurable = true);
+                            }
                         }
                     }
 
@@ -2738,10 +2867,34 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         property_name := vm.program.property_names[instruction.imm];
 
                         if object.kind == .GLOBAL_PROXY {
-                            global_index := get_or_add_global_index(vm, property_name);
-                            target_realm := ifx object.realm then object.realm else vm.current_realm;
+                            is_strict := (function.flags & .IS_STRICT) != 0;
+                            if property_name == "Infinity" || property_name == "NaN" || property_name == "undefined" {
+                                if is_strict {
+                                    throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", property_name));
+                                }
+                                break;
+                            }
 
+                            if global_has_own_property(vm, object, property_name) {
+                                writable, _, _ := get_global_property_attributes(vm, object, property_name);
+                                if !writable {
+                                    if is_strict {
+                                        throw_exception(vm, tprint("TypeError: Cannot assign to read-only property '%' of object '#<Object>'", property_name));
+                                    }
+                                    break;
+                                }
+                            }
+
+                            target_realm := ifx object.realm then object.realm else vm.current_realm;
+                            found_existing, existing_index := get_global_index(vm, property_name);
+                            is_new_property := !found_existing || target_realm.globals[existing_index].type == .EMPTY;
+
+                            global_index := get_or_add_global_index(vm, property_name);
                             target_realm.globals[global_index] = registers_data[instruction.arg1];
+
+                            if is_new_property {
+                                set_global_property_attributes(vm, object, property_name, writable = true, enumerable = true, configurable = true);
+                            }
                         } else {
                             pic_set_field :: (vm: *Vm, object: *Gc_Object, offset: s32, value: Value) #expand {
                                 if offset < object.fields.count {
@@ -2929,9 +3082,18 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     if name == "undefined" || name == "NaN" || name == "Infinity" {
                         success = false;
                     } else {
-                        found, index := get_global_index(vm, name);
-                        if found {
-                            vm.current_realm.globals[index] = .{ type = .EMPTY };
+                        global_object := get_global_object(vm);
+                        if global_has_own_property(vm, global_object, name) {
+                            _, _, configurable := get_global_property_attributes(vm, global_object, name);
+                            if !configurable {
+                                success = false;
+                            } else {
+                                found, index := get_global_index(vm, name);
+                                if found {
+                                    vm.current_realm.globals[index] = .{ type = .EMPTY };
+                                }
+                                clear_global_property_attributes(vm, global_object, name);
+                            }
                         }
                     }
 
@@ -4076,6 +4238,21 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 }
                             }
 
+                            if curr_obj.kind == .GLOBAL_PROXY {
+                                target_realm := ifx curr_obj.realm then curr_obj.realm else vm.current_realm;
+                                for global_index: 0..target_realm.globals.count - 1 {
+                                    if target_realm.globals[global_index].type == .EMPTY continue;
+                                    if global_index >= vm.program.globals.count continue;
+                                    global_name := vm.program.globals[global_index];
+                                    _, is_enumerable, _ := get_global_property_attributes(vm, curr_obj, global_name);
+                                    if is_enumerable && !table_contains(*seen_keys, global_name) {
+                                        value := Value.{ type = .STRING, s = global_name };
+                                        array_add(*result.elements, value);
+                                        table_add(*seen_keys, global_name, true);
+                                    }
+                                }
+                            }
+
                             curr_obj = curr_obj.prototype;
                         }
                     }
@@ -4358,6 +4535,28 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     set_own_property(vm, target_environment.eval_scope, property_name, registers_data[instruction.arg1]);
                     last_value = registers_data[instruction.arg1];
 
+                case .EVAL_SCOPE_DELETE;
+                    property_name := vm.program.property_names[instruction.imm];
+                    handled := false;
+                    current_environment := environment;
+                    while current_environment != null {
+                        if current_environment.eval_scope {
+                            found_property, _ := lookup_property(vm, current_environment.eval_scope, property_name);
+                            if found_property {
+                                deleted := delete_property(vm, current_environment.eval_scope, property_name);
+                                registers_data[instruction.dest] = .{ type = .BOOLEAN, boolean = deleted };
+                                registers_data[instruction.arg1] = .{ type = .BOOLEAN, boolean = true };
+                                last_value = registers_data[instruction.dest];
+                                handled = true;
+                                break;
+                            }
+                        }
+                        current_environment = current_environment.parent;
+                    }
+                    if !handled {
+                        registers_data[instruction.arg1] = .{ type = .BOOLEAN, boolean = false };
+                    }
+
                 case .GENERATOR_START;
                     if generator {
                         generator.generator_pc = cast(int) (pc_pointer - instructions_pointer);
@@ -4488,6 +4687,13 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
     old_globals_count := vm.program.globals.count;
     eval_function: *Bytecode_Function;
     eval_is_strict := info.is_strict;
+    function_names: [..] string;
+    function_names.allocator = context.default_allocator;
+    defer {
+        for name: function_names if name.data free(name.data);
+        array_free(function_names);
+    }
+
     var_names: [..] string;
     var_names.allocator = context.default_allocator;
     defer {
@@ -4549,6 +4755,25 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
             if !validate_global_eval_declarations(vm, ast.statements) return .{};
         }
 
+        for < statement: ast.statements {
+            if statement && statement.kind == .FUNCTION_DECLARATION {
+                function_declaration := cast(*Ast_Function_Declaration) statement;
+                if function_declaration.identifier {
+                    function_name := function_declaration.identifier.name;
+                    already_added := false;
+                    for existing_name: function_names {
+                        if existing_name == function_name {
+                            already_added = true;
+                            break;
+                        }
+                    }
+                    if !already_added {
+                        array_add(*function_names, copy_string(function_name,, context.default_allocator));
+                    }
+                }
+            }
+        }
+
         for var_name: temp_var_names {
             array_add(*var_names, copy_string(var_name,, context.default_allocator));
         }
@@ -4590,6 +4815,10 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
 
     if !eval_function return .{ type = .UNDEFINED };
 
+    if !eval_is_strict && info.is_top_level {
+        instantiate_global_eval_bindings(vm, function_names, var_names);
+    }
+
     if !eval_is_strict && !info.is_top_level && var_names.count > 0 {
         if !caller_environment.eval_scope {
             caller_environment.eval_scope = allocate_object(vm);
@@ -4614,56 +4843,13 @@ perform_direct_eval :: (vm: *Vm, caller_environment: *Environment, info_index: u
     return result;
 }
 
-get_global_object :: (vm: *Vm) -> *Gc_Object {
-    found, index := get_global_index(vm, "globalThis");
-    if found && index < vm.current_realm.globals.count {
-        global_value := vm.current_realm.globals[index];
-        if global_value.type == .OBJECT && global_value.object {
-            return global_value.object;
-        }
-    }
-    return null;
-}
-
-global_has_own_property :: (vm: *Vm, global_object: *Gc_Object, name: string) -> bool {
-    found_global, global_index := get_global_index(vm, name);
-    if found_global && global_index < vm.current_realm.globals.count && vm.current_realm.globals[global_index].type != .EMPTY {
-        return true;
-    }
-
-    if global_object && global_object.shape {
-        offset_pointer := table_find_pointer(*global_object.shape.property_offsets, name);
-        if offset_pointer && offset_pointer.* < global_object.fields.count && global_object.fields[offset_pointer.*].type != .EMPTY {
-            return true;
-        }
-        if global_object.shape.has_accessors {
-            getter_offset := table_find_pointer(*global_object.shape.property_offsets, tprint("%__getter__", name));
-            if getter_offset && getter_offset.* < global_object.fields.count && global_object.fields[getter_offset.*].type != .EMPTY {
-                return true;
-            }
-            setter_offset := table_find_pointer(*global_object.shape.property_offsets, tprint("%__setter__", name));
-            if setter_offset && setter_offset.* < global_object.fields.count && global_object.fields[setter_offset.*].type != .EMPTY {
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
 can_declare_global_function :: (vm: *Vm, global_object: *Gc_Object, name: string) -> bool {
     if name == "NaN" || name == "Infinity" || name == "undefined" {
         return false;
     }
 
     if global_has_own_property(vm, global_object, name) {
-        configurable := true;
-        if global_object && global_object.shape && global_object.shape.has_attributes {
-            found_configurable, configurable_value := lookup_property(vm, global_object, make_attr_name("attr_configurable_", name));
-            if found_configurable && configurable_value.type == .BOOLEAN {
-                configurable = configurable_value.boolean;
-            }
-        }
+        writable, enumerable, configurable := get_global_property_attributes(vm, global_object, name);
         if configurable return true;
 
         if global_object && global_object.shape && global_object.shape.has_accessors {
@@ -4677,18 +4863,6 @@ can_declare_global_function :: (vm: *Vm, global_object: *Gc_Object, name: string
             }
         }
 
-        writable := true;
-        enumerable := false;
-        if global_object && global_object.shape && global_object.shape.has_attributes {
-            found_writable, writable_value := lookup_property(vm, global_object, make_attr_name("attr_writable_", name));
-            if found_writable && writable_value.type == .BOOLEAN {
-                writable = writable_value.boolean;
-            }
-            found_enumerable, enumerable_value := lookup_property(vm, global_object, make_attr_name("attr_enumerable_", name));
-            if found_enumerable && enumerable_value.type == .BOOLEAN {
-                enumerable = enumerable_value.boolean;
-            }
-        }
         return writable && enumerable;
     }
 
@@ -4700,8 +4874,48 @@ can_declare_global_var :: (vm: *Vm, global_object: *Gc_Object, name: string) -> 
     return !(global_object && global_object.is_non_extensible);
 }
 
+instantiate_global_eval_bindings :: (vm: *Vm, function_names: [] string, var_names: [] string) {
+    global_object := get_global_object(vm);
+
+    for function_name: function_names {
+        has_existing := global_has_own_property(vm, global_object, function_name);
+        _, _, is_configurable := get_global_property_attributes(vm, global_object, function_name);
+        if !has_existing || is_configurable {
+            clear_global_property_attributes(vm, global_object, function_name);
+            set_global_property_attributes(vm, global_object, function_name, writable = true, enumerable = true, configurable = true);
+        }
+    }
+
+    for var_name: var_names {
+        is_function_name := false;
+        for function_name: function_names {
+            if function_name == var_name {
+                is_function_name = true;
+                break;
+            }
+        }
+        if is_function_name continue;
+        if !global_has_own_property(vm, global_object, var_name) {
+            global_index := get_or_add_global_index(vm, var_name);
+            vm.current_realm.globals[global_index] = .{ type = .UNDEFINED };
+            set_global_property_attributes(vm, global_object, var_name, writable = true, enumerable = true, configurable = true);
+        }
+    }
+}
+
 validate_global_eval_declarations :: (vm: *Vm, statements: [] *Ast_Node) -> bool {
     global_object := get_global_object(vm);
+    var_names: [..] string;
+    var_names.allocator = temp;
+    collect_var_declared_names(statements, *var_names);
+
+    for var_name: var_names {
+        if global_has_lexical_declaration(vm, var_name) {
+            throw_exception(vm, tprint("SyntaxError: Identifier '%' has already been declared", var_name));
+            return false;
+        }
+    }
+
     declared_function_names: [..] string;
     declared_function_names.allocator = temp;
 
@@ -4726,10 +4940,6 @@ validate_global_eval_declarations :: (vm: *Vm, statements: [] *Ast_Node) -> bool
             }
         }
     }
-
-    var_names: [..] string;
-    var_names.allocator = temp;
-    collect_var_declared_names(statements, *var_names);
 
     for var_name: var_names {
         is_function_name := false;
@@ -4768,6 +4978,19 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
     error_message: string;
     old_globals_count := vm.program.globals.count;
     eval_func: *Bytecode_Function;
+    eval_is_strict := false;
+    function_names: [..] string;
+    function_names.allocator = context.default_allocator;
+    defer {
+        for name: function_names if name.data free(name.data);
+        array_free(function_names);
+    }
+    var_names: [..] string;
+    var_names.allocator = context.default_allocator;
+    defer {
+        for name: var_names if name.data free(name.data);
+        array_free(var_names);
+    }
     {
         state := get_temporary_storage_mark();
         defer set_temporary_storage_mark(state);
@@ -4787,9 +5010,35 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
         }
 
         if !has_error {
-            eval_is_strict := has_strict_directive(ast.statements);
+            eval_is_strict = has_strict_directive(ast.statements);
             if !eval_is_strict {
                 if !validate_global_eval_declarations(vm, ast.statements) return .{};
+
+                for < statement: ast.statements {
+                    if statement && statement.kind == .FUNCTION_DECLARATION {
+                        function_declaration := cast(*Ast_Function_Declaration) statement;
+                        if function_declaration.identifier {
+                            function_name := function_declaration.identifier.name;
+                            already_added := false;
+                            for existing_name: function_names {
+                                if existing_name == function_name {
+                                    already_added = true;
+                                    break;
+                                }
+                            }
+                            if !already_added {
+                                array_add(*function_names, copy_string(function_name,, context.default_allocator));
+                            }
+                        }
+                    }
+                }
+
+                temp_var_names: [..] string;
+                temp_var_names.allocator = temp;
+                collect_var_declared_names(ast.statements, *temp_var_names);
+                for var_name: temp_var_names {
+                    array_add(*var_names, copy_string(var_name,, context.default_allocator));
+                }
             }
             push_allocator(context.default_allocator);
             eval_func = generate_module_bytecode(ast, vm.program, "eval", is_strict = eval_is_strict, track_completion = true);
@@ -4831,6 +5080,10 @@ eval_stub :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value 
     }
 
     if !eval_func return .{ type = .UNDEFINED };
+
+    if !eval_is_strict {
+        instantiate_global_eval_bindings(vm, function_names, var_names);
+    }
 
     result := execute_function(vm, eval_func, .[], .{});
     return result;

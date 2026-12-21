@@ -569,4 +569,76 @@ test_vm_basic :: () {
         expect_global("beforePrototypeIsUndefined", .BOOLEAN, true);
         expect_global("afterPrototype", .NUMBER, 262.0);
     });
+
+    test("eval manages global property descriptors, lexical collisions, and deletable local bindings", () => {
+        code := #string JS
+            var existingGlobal = 23;
+            let lexicalGlobal = 99;
+            eval("var existingGlobal = 45;");
+            var existingDescriptor = Object.getOwnPropertyDescriptor(globalThis, "existingGlobal");
+            var existingPreserved = existingDescriptor.value === 45 && existingDescriptor.writable === true && existingDescriptor.enumerable === true && existingDescriptor.configurable === false;
+
+            eval("function directFunction() { return 11; }");
+            var directFunctionDescriptor = Object.getOwnPropertyDescriptor(globalThis, "directFunction");
+            var directFunctionValid = directFunctionDescriptor.writable === true && directFunctionDescriptor.enumerable === true && directFunctionDescriptor.configurable === true && globalThis.propertyIsEnumerable("directFunction");
+
+            (0, eval)("function indirectFunction() { return 22; }");
+            var indirectFunctionDescriptor = Object.getOwnPropertyDescriptor(globalThis, "indirectFunction");
+            var indirectFunctionValid = indirectFunctionDescriptor.writable === true && indirectFunctionDescriptor.enumerable === true && indirectFunctionDescriptor.configurable === true;
+
+            eval("var directVar = 33;");
+            var directVarDescriptor = Object.getOwnPropertyDescriptor(globalThis, "directVar");
+            var directVarValid = directVarDescriptor.writable === true && directVarDescriptor.enumerable === true && directVarDescriptor.configurable === true;
+
+            var foundDirectFunctionInForIn = false;
+            var foundDirectVarInForIn = false;
+            for (var key in globalThis) {
+                if (key === "directFunction") foundDirectFunctionInForIn = true;
+                if (key === "directVar") foundDirectVarInForIn = true;
+            }
+
+            Object.defineProperty(globalThis, "configurableTarget", { enumerable: false, writable: false, configurable: true });
+            eval("function configurableTarget() { return 44; }");
+            var configurableDescriptor = Object.getOwnPropertyDescriptor(globalThis, "configurableTarget");
+            var configurableUpdated = configurableDescriptor.writable === true && configurableDescriptor.enumerable === true && configurableDescriptor.configurable === true;
+
+            Object.defineProperty(globalThis, "nonConfigurableTarget", { enumerable: true, writable: true, configurable: false });
+            eval("function nonConfigurableTarget() { return 55; }");
+            var nonConfigurableDescriptor = Object.getOwnPropertyDescriptor(globalThis, "nonConfigurableTarget");
+            var nonConfigurablePreserved = nonConfigurableDescriptor.writable === true && nonConfigurableDescriptor.enumerable === true && nonConfigurableDescriptor.configurable === false;
+
+            var directLexicalCollisionThrew = false;
+            var indirectLexicalCollisionThrew = false;
+            var strictLexicalSucceeded = false;
+            try { eval("var lexicalGlobal;"); } catch (error) { directLexicalCollisionThrew = error instanceof SyntaxError; }
+            try { (0, eval)("var lexicalGlobal;"); } catch (error) { indirectLexicalCollisionThrew = error instanceof SyntaxError; }
+            try { eval("'use strict'; var lexicalGlobal = 1;"); strictLexicalSucceeded = true; } catch (error) {}
+
+            var deletedLocalVar = false;
+            var deletedLocalVarMissing = false;
+            var deletedLocalFunction = false;
+            var deletedLocalFunctionMissing = false;
+            (function() {
+                eval("var localEvalVar = 1; deletedLocalVar = delete localEvalVar; try { localEvalVar; } catch (error) { deletedLocalVarMissing = error instanceof ReferenceError; }");
+                eval("function localEvalFunction() { return 2; } deletedLocalFunction = delete localEvalFunction; try { localEvalFunction; } catch (error) { deletedLocalFunctionMissing = error instanceof ReferenceError; }");
+            })();
+        JS;
+
+        run_test(code);
+        expect_global("existingPreserved", .BOOLEAN, true);
+        expect_global("directFunctionValid", .BOOLEAN, true);
+        expect_global("indirectFunctionValid", .BOOLEAN, true);
+        expect_global("directVarValid", .BOOLEAN, true);
+        expect_global("foundDirectFunctionInForIn", .BOOLEAN, true);
+        expect_global("foundDirectVarInForIn", .BOOLEAN, true);
+        expect_global("configurableUpdated", .BOOLEAN, true);
+        expect_global("nonConfigurablePreserved", .BOOLEAN, true);
+        expect_global("directLexicalCollisionThrew", .BOOLEAN, true);
+        expect_global("indirectLexicalCollisionThrew", .BOOLEAN, true);
+        expect_global("strictLexicalSucceeded", .BOOLEAN, true);
+        expect_global("deletedLocalVar", .BOOLEAN, true);
+        expect_global("deletedLocalVarMissing", .BOOLEAN, true);
+        expect_global("deletedLocalFunction", .BOOLEAN, true);
+        expect_global("deletedLocalFunctionMissing", .BOOLEAN, true);
+    });
 }

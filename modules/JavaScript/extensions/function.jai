@@ -284,6 +284,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                     if instruction.imm < constant_map.count instruction.imm = cast(u16) constant_map[instruction.imm];
                 case .LOAD_GLOBAL; #through;
                 case .LOAD_GLOBAL_SAFE; #through;
+                case .DELETE_GLOBAL; #through;
                 case .STORE_GLOBAL;
                     if instruction.imm < global_map.count instruction.imm = cast(u16) global_map[instruction.imm];
                 case .GET_FIELD; #through;
@@ -294,6 +295,7 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                 case .EVAL_SCOPE_LOAD; #through;
                 case .EVAL_SCOPE_STORE; #through;
                 case .EVAL_SCOPE_DEFINE; #through;
+                case .EVAL_SCOPE_DELETE; #through;
                 case .DELETE_PROPERTY;
                     if instruction.imm < property_map.count instruction.imm = cast(u16) property_map[instruction.imm];
                 case .DIRECT_EVAL;

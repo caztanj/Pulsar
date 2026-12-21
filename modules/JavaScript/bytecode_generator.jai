@@ -151,6 +151,8 @@ deinit :: (program: *Bytecode_Program) {
     array_free(program.constants);
     array_free(program.globals);
     array_free(program.declared_globals);
+    array_free(program.lexical_globals);
+    array_free(program.script_var_globals);
     array_free(program.property_names);
     array_free(program.deferred_functions);
     array_free(program.direct_eval_infos);
@@ -292,6 +294,7 @@ print :: (program: *Bytecode_Program) {
                 case .EVAL_SCOPE_LOAD;          print(" EVAL_SCOPE_LOAD    dest: R%, found: R%, depth: %, imm: % (name: %)", instruction.dest, instruction.arg1, instruction.arg2, instruction.imm, program.property_names[instruction.imm]);
                 case .EVAL_SCOPE_STORE;         print(" EVAL_SCOPE_STORE   arg1: R%, stored: R%, imm: % (name: %)", instruction.arg1, instruction.arg2, instruction.imm, program.property_names[instruction.imm]);
                 case .EVAL_SCOPE_DEFINE;        print(" EVAL_SCOPE_DEFINE  arg1: R%, imm: % (name: %)", instruction.arg1, instruction.imm, program.property_names[instruction.imm]);
+                case .EVAL_SCOPE_DELETE;        print(" EVAL_SCOPE_DELETE  dest: R%, deleted: R%, imm: % (name: %)", instruction.dest, instruction.arg1, instruction.imm, program.property_names[instruction.imm]);
                 case .GENERATOR_START;          print(" GENERATOR_START");
                 case .LOAD_NEW_TARGET;          print(" LOAD_NEW_TARGET    dest: R%", instruction.dest);
             }
@@ -425,6 +428,7 @@ Op_Code :: enum u8 {
     EVAL_SCOPE_LOAD;
     EVAL_SCOPE_STORE;
     EVAL_SCOPE_DEFINE;
+    EVAL_SCOPE_DELETE;
     GENERATOR_START;
     LOAD_NEW_TARGET;
 }
@@ -505,8 +509,10 @@ Direct_Eval_Info :: struct {
 Bytecode_Program :: struct {
     functions:        [..] *Bytecode_Function;
     constants:        [..] Value;
-    globals:          [..] string;
-    declared_globals: [..] bool;
+    globals:            [..] string;
+    declared_globals:   [..] bool;
+    lexical_globals:    [..] bool;
+    script_var_globals: [..] bool;
 
     property_names:      [..] string;
     property_names_hash: Table(string, int);
@@ -789,10 +795,16 @@ collect_var_declared_names :: (statements: [] *Ast_Node, names: *[..] string) {
     }
 }
 
-add_global :: (generator: *Bytecode_Generator, name: string, is_declared := false) -> int {
+add_global :: (generator: *Bytecode_Generator, name: string, is_declared := false, is_lexical := false, is_script_var := false) -> int {
     for global: generator.program.globals if global == name {
         if is_declared && it_index < generator.program.declared_globals.count {
             generator.program.declared_globals[it_index] = true;
+        }
+        if is_lexical && it_index < generator.program.lexical_globals.count {
+            generator.program.lexical_globals[it_index] = true;
+        }
+        if is_script_var && it_index < generator.program.script_var_globals.count {
+            generator.program.script_var_globals[it_index] = true;
         }
         return it_index;
     }
@@ -800,6 +812,8 @@ add_global :: (generator: *Bytecode_Generator, name: string, is_declared := fals
     index := generator.program.globals.count;
     array_add(*generator.program.globals, copy_string(name,, context.default_allocator));
     array_add(*generator.program.declared_globals, is_declared);
+    array_add(*generator.program.lexical_globals, is_lexical);
+    array_add(*generator.program.script_var_globals, is_script_var);
     return index;
 }
 
@@ -1343,22 +1357,40 @@ collect_identifiers :: (node: *Ast_Node, identifiers: *[..] string) {
 collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_level: bool = false) {
     if !node return;
 
+    is_eval := generator.current_function != null && (generator.current_function.flags & .EVAL_CODE) != 0;
+
     if node.kind == {
         case .VARIABLE_DECLARATION;
             variable_declaration := cast(*Ast_Variable_Declaration) node;
 
-            if variable_declaration.declaration_type == "var" || is_top_level {
+            if variable_declaration.declaration_type == "var" {
                 identifiers: [..] string;
                 identifiers.allocator = temp;
 
                 for variable_declaration.declarations collect_identifiers(it.identifier, *identifiers);
 
                 for identifiers {
-                    add_global(generator, it, is_declared = true);
+                    add_global(generator, it, is_declared = !is_eval, is_script_var = !is_eval);
+                }
+            } else if is_top_level && !is_eval {
+                identifiers: [..] string;
+                identifiers.allocator = temp;
+
+                for variable_declaration.declarations collect_identifiers(it.identifier, *identifiers);
+
+                for identifiers {
+                    add_global(generator, it, is_declared = true, is_lexical = true);
                 }
             }
 
             for variable_declaration.declarations if it.init collect_globals(generator, it.init, false);
+
+        case .CLASS_DECLARATION;
+            class_declaration := cast(*Ast_Class_Declaration) node;
+            if is_top_level && !is_eval && class_declaration.identifier && class_declaration.identifier.kind == .IDENTIFIER {
+                identifier := cast(*Ast_Identifier) class_declaration.identifier;
+                add_global(generator, identifier.name, is_declared = true, is_lexical = true);
+            }
 
         case .IDENTIFIER;
             identifier := cast(*Ast_Identifier) node;
@@ -1385,7 +1417,7 @@ collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_leve
             function_declaration := cast(*Ast_Function_Declaration) node;
 
             if generator.current_function.name == "main" || (generator.current_function.name.count > 0 && generator.current_function.name[0] == "/") {
-                add_global(generator, function_declaration.identifier.name, is_declared = true);
+                add_global(generator, function_declaration.identifier.name, is_declared = !is_eval, is_script_var = !is_eval);
             }
 
         case .EXPRESSION_STATEMENT;
@@ -1643,7 +1675,7 @@ store_local_or_global :: (generator: *Bytecode_Generator, name: string, register
         is_eval := generator.current_function && ((generator.current_function.flags & .EVAL_CODE) != 0);
         is_global := generator.current_function && (generator.current_function.flags & .TOP_LEVEL) && (target_scope == generator.function_scope) && (!is_eval || is_var);
         if is_global {
-            index := add_global(generator, name, is_declared = true);
+            index := add_global(generator, name, is_declared = !is_eval, is_lexical = !is_eval && !is_var, is_script_var = !is_eval && is_var);
 
             instruction.op_code = .STORE_GLOBAL;
             instruction.arg2 = 1;
@@ -2045,7 +2077,7 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                 is_const := variable_declaration.declaration_type == "const";
                 is_var := variable_declaration.declaration_type == "var";
 
-                if generator.is_direct_eval_function_code && is_var && !it.init {
+                if is_var && !it.init && !generator.is_strict && generator.current_function && (generator.current_function.flags & .EVAL_CODE) != 0 {
                     continue;
                 }
 
@@ -5570,6 +5602,23 @@ emit_unary_expression_helper :: (generator: *Bytecode_Generator, unary_expressio
             identifier := cast(*Ast_Identifier) unary_expression.right;
             location := resolve_variable(generator, identifier.name);
             if location.type == .GLOBAL || location.type == .NOT_FOUND {
+                eval_jump_index := -1;
+                if generator.in_direct_eval_scope {
+                    eval_deleted_register := allocate_register(generator, -1);
+                    eval_property_index := get_property_index(generator, identifier.name);
+                    emit_instruction(generator, .{
+                        op_code = .EVAL_SCOPE_DELETE,
+                        dest    = register,
+                        arg1    = eval_deleted_register,
+                        imm     = cast(s32) eval_property_index,
+                    });
+                    eval_jump_index = generator.current_function.instructions.count;
+                    emit_instruction(generator, .{
+                        op_code = .JUMP_IF_TRUE,
+                        arg1    = eval_deleted_register,
+                    });
+                }
+
                 global_index := ifx location.type == .GLOBAL then location.index else add_global(generator, identifier.name, is_declared = false);
                 instruction := Instruction.{
                     op_code = .DELETE_GLOBAL,
@@ -5577,6 +5626,10 @@ emit_unary_expression_helper :: (generator: *Bytecode_Generator, unary_expressio
                     imm     = cast(s32) global_index,
                 };
                 emit_instruction(generator, instruction);
+
+                if eval_jump_index != -1 {
+                    generator.current_function.instructions[eval_jump_index].imm = cast(s32) generator.current_function.instructions.count;
+                }
             } else {
                 index := generator.program.constants.count;
                 array_add(*generator.program.constants, .{ type = .BOOLEAN, boolean = false });

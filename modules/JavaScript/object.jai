@@ -59,7 +59,7 @@ lookup_property :: (vm: *Vm, object: *Gc_Object, name: string, imm: int = -1, ha
                 if current.kind == .MAP return true, .{ type = .NUMBER, number = cast(float64) (current.map_entries.count / 2) };
             }
 
-            if current.kind == .GLOBAL_PROXY {
+            if current.kind == .GLOBAL_PROXY && !is_internal_property_key(name) {
                 found_global, global_index := get_global_index(vm, name);
                 target_realm := ifx current.realm then current.realm else vm.current_realm;
                 if found_global && target_realm.globals[global_index].type != .EMPTY return true, target_realm.globals[global_index];
@@ -204,7 +204,7 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
         }
     }
 
-    if object.kind == .GLOBAL_PROXY {
+    if object.kind == .GLOBAL_PROXY && !is_internal_property_key(name) {
         found_global, global_index := get_global_index(vm, name);
         target_realm := ifx object.realm then object.realm else vm.current_realm;
         if found_global && target_realm.globals[global_index].type != .EMPTY return true;
@@ -266,6 +266,10 @@ has_property :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
     }
 
     return false;
+}
+
+is_internal_property_key :: inline (name: string) -> bool {
+    return starts_with(name, "attr_") || ends_with(name, "__getter__") || ends_with(name, "__setter__");
 }
 
 make_attr_name :: inline (prefix: string, name: string) -> string {
@@ -428,12 +432,24 @@ set_object_property :: (vm: *Vm, object: *Gc_Object, name: string, value: Value,
         }
     }
 
-    if object.kind == .GLOBAL_PROXY {
+    if object.kind == .GLOBAL_PROXY && !is_internal_property_key(name) {
         if name == "Infinity" || name == "NaN" || name == "undefined" return;
 
-        index := get_or_add_global_index(vm, name);
         target_realm := ifx object.realm then object.realm else vm.current_realm;
+        if !is_own && global_has_own_property(vm, object, name) {
+            writable, _, _ := get_global_property_attributes(vm, object, name);
+            if !writable return;
+        }
+
+        found_existing, existing_index := get_global_index(vm, name);
+        is_new_property := !found_existing || target_realm.globals[existing_index].type == .EMPTY;
+
+        index := get_or_add_global_index(vm, name);
         target_realm.globals[index] = value;
+
+        if !is_own && is_new_property {
+            set_global_property_attributes(vm, object, name, writable = true, enumerable = true, configurable = true);
+        }
         return;
     }
 

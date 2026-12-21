@@ -487,18 +487,40 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
         found_writable, writable_value := lookup_property(vm, descriptor_value.object, "writable");
         found_configurable, configurable_value := lookup_property(vm, descriptor_value.object, "configurable");
 
-        // Validate non-configurable redefinition
-        if target_value.object.shape && target_value.object.shape.has_attributes {
-            found_existing_configurable, existing_configurable_value := lookup_property(vm, target_value.object, make_attr_name("attr_configurable_", name));
-            if found_existing_configurable && existing_configurable_value.type == .BOOLEAN && !existing_configurable_value.boolean {
+        if target_value.object.kind == .GLOBAL_PROXY || (target_value.object.shape && target_value.object.shape.has_attributes) {
+            existing_configurable := true;
+            existing_enumerable := true;
+            existing_writable := true;
+            should_validate := false;
+
+            if target_value.object.kind == .GLOBAL_PROXY {
+                if global_has_own_property(vm, target_value.object, name) {
+                    existing_writable, existing_enumerable, existing_configurable = get_global_property_attributes(vm, target_value.object, name);
+                    should_validate = !existing_configurable;
+                }
+            } else {
+                found_existing_configurable, existing_configurable_value := lookup_property(vm, target_value.object, make_attr_name("attr_configurable_", name));
+                if found_existing_configurable && existing_configurable_value.type == .BOOLEAN && !existing_configurable_value.boolean {
+                    existing_configurable = false;
+                    should_validate = true;
+                    found_existing_enumerable, existing_enumerable_value := lookup_property(vm, target_value.object, make_attr_name("attr_enumerable_", name));
+                    if found_existing_enumerable && existing_enumerable_value.type == .BOOLEAN {
+                        existing_enumerable = existing_enumerable_value.boolean;
+                    }
+                    found_existing_writable, existing_writable_value := lookup_property(vm, target_value.object, make_attr_name("attr_writable_", name));
+                    if found_existing_writable && existing_writable_value.type == .BOOLEAN {
+                        existing_writable = existing_writable_value.boolean;
+                    }
+                }
+            }
+
+            if should_validate {
                 if found_configurable && is_truthy(configurable_value) {
                     throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                     return .{};
                 }
 
                 if found_enumerable {
-                    found_existing_enumerable, existing_enumerable_value := lookup_property(vm, target_value.object, make_attr_name("attr_enumerable_", name));
-                    existing_enumerable := ifx found_existing_enumerable && existing_enumerable_value.type == .BOOLEAN then existing_enumerable_value.boolean else true;
                     if is_truthy(enumerable_value) != existing_enumerable {
                         throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                         return .{};
@@ -506,7 +528,7 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                 }
 
                 has_existing_accessor := false;
-                if target_value.object.shape.has_accessors {
+                if target_value.object.shape && target_value.object.shape.has_accessors {
                     _, found_getter := shape_lookup_property(target_value.object.shape, tprint("%__getter__", name), -1);
                     _, found_setter := shape_lookup_property(target_value.object.shape, tprint("%__setter__", name), -1);
                     has_existing_accessor = found_getter || found_setter;
@@ -522,8 +544,6 @@ object_define_property :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bo
                         throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
                         return .{};
                     }
-                    found_existing_writable, existing_writable_value := lookup_property(vm, target_value.object, make_attr_name("attr_writable_", name));
-                    existing_writable := ifx found_existing_writable && existing_writable_value.type == .BOOLEAN then existing_writable_value.boolean else true;
                     if !existing_writable {
                         if found_writable && is_truthy(writable_value) {
                             throw_exception(vm, tprint("TypeError: Cannot redefine non-configurable property '%'", name));
@@ -697,42 +717,39 @@ object_get_own_property_descriptor :: (vm: *Vm, this: Value, arguments: [] Value
         configurable := true;
         writable := true;
 
-        if name == "cause" || name == "message" || name == "name" || name == "length" || name == "prototype" || name == "constructor" || starts_with(name, "@@") {
-            enumerable = false;
-        }
         if object.kind == .GLOBAL_PROXY {
-            enumerable = false; // Built-ins are non-enumerable on global object
-            if name == "Infinity" || name == "NaN" || name == "undefined" {
-                writable = false;
+            writable, enumerable, configurable = get_global_property_attributes(vm, object, name);
+        } else {
+            if name == "cause" || name == "message" || name == "name" || name == "length" || name == "prototype" || name == "constructor" || starts_with(name, "@@") {
+                enumerable = false;
+            }
+
+            if ((object.kind == .ARRAY || is_typed_array(object.kind)) && name == "length") || ((target_value.type == .FUNCTION || target_value.type == .NATIVE_FUNCTION) && name == "prototype") {
                 configurable = false;
             }
-        }
 
-        if ((object.kind == .ARRAY || is_typed_array(object.kind)) && name == "length") || ((target_value.type == .FUNCTION || target_value.type == .NATIVE_FUNCTION) && name == "prototype") {
-            configurable = false;
-        }
-
-        if (target_value.type == .FUNCTION || target_value.type == .NATIVE_FUNCTION) && (name == "length" || name == "name") {
-            writable = false;
-        }
-        if (target_value.type == .NATIVE_FUNCTION && name == "prototype") || name == "@@Symbol.toStringTag" || ((object == vm.async_generator_prototype || object == vm.generator_prototype) && name == "constructor") {
-            writable = false;
-        }
-
-        if object.shape && object.shape.has_attributes {
-            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
-            if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN {
-                enumerable = enumerable_attribute_value.boolean;
+            if (target_value.type == .FUNCTION || target_value.type == .NATIVE_FUNCTION) && (name == "length" || name == "name") {
+                writable = false;
+            }
+            if (target_value.type == .NATIVE_FUNCTION && name == "prototype") || name == "@@Symbol.toStringTag" || ((object == vm.async_generator_prototype || object == vm.generator_prototype) && name == "constructor") {
+                writable = false;
             }
 
-            found_writable_attribute, writable_attribute_value := lookup_property(vm, object, make_attr_name("attr_writable_", name));
-            if found_writable_attribute && writable_attribute_value.type == .BOOLEAN {
-                writable = writable_attribute_value.boolean;
-            }
+            if object.shape && object.shape.has_attributes {
+                found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", name));
+                if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN {
+                    enumerable = enumerable_attribute_value.boolean;
+                }
 
-            found_configurable_attribute, configurable_attribute_value := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
-            if found_configurable_attribute && configurable_attribute_value.type == .BOOLEAN {
-                configurable = configurable_attribute_value.boolean;
+                found_writable_attribute, writable_attribute_value := lookup_property(vm, object, make_attr_name("attr_writable_", name));
+                if found_writable_attribute && writable_attribute_value.type == .BOOLEAN {
+                    writable = writable_attribute_value.boolean;
+                }
+
+                found_configurable_attribute, configurable_attribute_value := lookup_property(vm, object, make_attr_name("attr_configurable_", name));
+                if found_configurable_attribute && configurable_attribute_value.type == .BOOLEAN {
+                    configurable = configurable_attribute_value.boolean;
+                }
             }
         }
 
@@ -983,9 +1000,12 @@ object_property_is_enumerable :: (vm: *Vm, this: Value, arguments: [] Value, is_
 
     if target_object.kind == .GLOBAL_PROXY {
         found_global, global_index := get_global_index(vm, name);
-        if found_global && vm.current_realm.globals[global_index].type != .EMPTY {
-            found = true;
+        target_realm := ifx target_object.realm then target_object.realm else vm.current_realm;
+        if found_global && target_realm.globals[global_index].type != .EMPTY {
+            _, enumerable, _ := get_global_property_attributes(vm, target_object, name);
+            return .{ type = .BOOLEAN, boolean = enumerable };
         }
+        return .{ type = .BOOLEAN, boolean = false };
     }
 
     if !found return .{ type = .BOOLEAN, boolean = false };
