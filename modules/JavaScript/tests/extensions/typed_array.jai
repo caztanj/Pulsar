@@ -133,4 +133,83 @@ test_typed_array :: () {
         expect_global("sub_first", .NUMBER, 0.0);
         expect_global("sub_last", .NUMBER, 18.0);
     });
+
+    test("resizable buffer typed array destructuring bounds checks", () => {
+        code := #string JS
+            const byteBuffer = new ArrayBuffer(4, { maxByteLength: 8 });
+            const fixedView = new Uint8Array(byteBuffer, 0, 4);
+            const offsetView = new Uint8Array(byteBuffer, 2, 2);
+            const trackingView = new Uint8Array(byteBuffer, 0);
+            const trackingOffsetView = new Uint8Array(byteBuffer, 2);
+            const writerView = new Uint8Array(byteBuffer);
+            writerView[0] = 1;
+            writerView[1] = 2;
+            writerView[2] = 3;
+            writerView[3] = 4;
+
+            let [firstByte, secondByte, thirdByte, fourthByte, pastEndByte] = fixedView;
+
+            byteBuffer.resize(3);
+            let fixedThrew = false;
+            try {
+                let [valueA] = fixedView;
+            } catch (error) {
+                fixedThrew = error instanceof TypeError;
+            }
+
+            let offsetThrew = false;
+            try {
+                let [valueB] = offsetView;
+            } catch (error) {
+                offsetThrew = error instanceof TypeError;
+            }
+
+            let [tracked0, tracked1, tracked2, tracked3] = trackingView;
+            let [trackedOffset0, trackedOffset1] = trackingOffsetView;
+
+            byteBuffer.resize(0);
+            let zeroTrackingOffsetThrew = false;
+            try {
+                let [valueC] = trackingOffsetView;
+            } catch (error) {
+                zeroTrackingOffsetThrew = error instanceof TypeError;
+            }
+            let [zeroTracked] = trackingView;
+
+            byteBuffer.resize(6);
+            let [regrown0, regrown1, regrown2, regrown3] = fixedView;
+
+            const bigIntBuffer = new ArrayBuffer(32, { maxByteLength: 64 });
+            const bigIntFixed = new BigInt64Array(bigIntBuffer, 0, 4);
+            bigIntFixed[0] = BigInt(7);
+            bigIntFixed[1] = BigInt(9);
+            let [bigFirst, bigSecond] = bigIntFixed;
+            let bigSum = Number(bigFirst) + Number(bigSecond);
+            bigIntBuffer.resize(16);
+            let bigThrew = false;
+            try {
+                let [bigValue] = bigIntFixed;
+            } catch (error) {
+                bigThrew = error instanceof TypeError;
+            }
+        JS;
+
+        run_test(code);
+        expect_global("firstByte", .NUMBER, 1.0);
+        expect_global("fourthByte", .NUMBER, 4.0);
+        expect_global("pastEndByte", .UNDEFINED, null);
+        expect_global("fixedThrew", .BOOLEAN, true);
+        expect_global("offsetThrew", .BOOLEAN, true);
+        expect_global("tracked0", .NUMBER, 1.0);
+        expect_global("tracked2", .NUMBER, 3.0);
+        expect_global("tracked3", .UNDEFINED, null);
+        expect_global("trackedOffset0", .NUMBER, 3.0);
+        expect_global("trackedOffset1", .UNDEFINED, null);
+        expect_global("zeroTrackingOffsetThrew", .BOOLEAN, true);
+        expect_global("zeroTracked", .UNDEFINED, null);
+        expect_global("regrown0", .NUMBER, 0.0);
+        expect_global("regrown3", .NUMBER, 0.0);
+        expect_global("bigSum", .NUMBER, 16.0);
+        expect_global("bigThrew", .BOOLEAN, true);
+    });
 }

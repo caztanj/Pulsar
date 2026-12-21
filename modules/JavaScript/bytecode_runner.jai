@@ -333,6 +333,8 @@ call_value :: (vm: *Vm, this: Value, callee: Value, arguments: [] Value, is_new:
                     if current_prototype == vm.int32_array_prototype         { typed_kind = .INT32_ARRAY; element_size = 4; break; }
                     if current_prototype == vm.float32_array_prototype       { typed_kind = .FLOAT32_ARRAY; element_size = 4; break; }
                     if current_prototype == vm.float64_array_prototype       { typed_kind = .FLOAT64_ARRAY; element_size = 8; break; }
+                    if current_prototype == vm.bigint64_array_prototype      { typed_kind = .BIGINT64_ARRAY; element_size = 8; break; }
+                    if current_prototype == vm.biguint64_array_prototype     { typed_kind = .BIGUINT64_ARRAY; element_size = 8; break; }
                     current_prototype = current_prototype.prototype;
                 }
 
@@ -1903,11 +1905,31 @@ get_typed_array_buffer_data :: inline (object: *Gc_Object) -> *u8, int {
     return object.primitive_value.s.data, object.primitive_value.s.count;
 }
 
+get_typed_array_element_size :: inline (kind: Gc_Object_Kind) -> int {
+    if kind == .UINT16_ARRAY || kind == .INT16_ARRAY return 2;
+    if kind == .UINT32_ARRAY || kind == .INT32_ARRAY || kind == .FLOAT32_ARRAY return 4;
+    if kind == .FLOAT64_ARRAY || kind == .BIGINT64_ARRAY || kind == .BIGUINT64_ARRAY return 8;
+    return 1;
+}
+
+is_typed_array_out_of_bounds :: inline (object: *Gc_Object) -> bool {
+    if !object.viewed_array_buffer return false;
+    if object.viewed_array_buffer.is_detached return true;
+
+    buffer_length := object.viewed_array_buffer.primitive_value.s.count;
+    byte_offset := object.viewed_byte_offset;
+    if byte_offset > buffer_length return true;
+
+    if object.viewed_fixed_length >= 0 {
+        fixed_byte_length := object.viewed_fixed_length * get_typed_array_element_size(object.kind);
+        if byte_offset + fixed_byte_length > buffer_length return true;
+    }
+
+    return false;
+}
+
 get_typed_array_length :: inline (object: *Gc_Object) -> int {
-    element_size := 1;
-    if object.kind == .UINT16_ARRAY || object.kind == .INT16_ARRAY element_size = 2;
-    else if object.kind == .UINT32_ARRAY || object.kind == .INT32_ARRAY || object.kind == .FLOAT32_ARRAY element_size = 4;
-    else if object.kind == .FLOAT64_ARRAY || object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY element_size = 8;
+    element_size := get_typed_array_element_size(object.kind);
 
     if object.viewed_array_buffer {
         if object.viewed_array_buffer.is_detached return 0;
@@ -1929,6 +1951,39 @@ get_typed_array_length :: inline (object: *Gc_Object) -> int {
 
     length := object.primitive_value.s.count;
     return length / element_size;
+}
+
+get_typed_array_value :: inline (object: *Gc_Object, index: int) -> Value {
+    if object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY {
+        data, _ := get_typed_array_buffer_data(object);
+        if !data return .{ type = .BIGINT, bigint_val = 0 };
+        total_length := get_typed_array_length(object);
+        if index < 0 || index >= total_length return .{ type = .BIGINT, bigint_val = 0 };
+        if object.kind == .BIGINT64_ARRAY {
+            return .{ type = .BIGINT, bigint_val = (cast(*s64) data)[index] };
+        }
+        return .{ type = .BIGINT, bigint_val = cast,no_check(s64) (cast(*u64) data)[index] };
+    }
+
+    return .{ type = .NUMBER, number = get_typed_array_element(object, index) };
+}
+
+set_typed_array_value :: inline (object: *Gc_Object, index: int, value: Value) {
+    if object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY {
+        data, _ := get_typed_array_buffer_data(object);
+        if !data return;
+        total_length := get_typed_array_length(object);
+        if index < 0 || index >= total_length return;
+        integer_value := ifx value.type == .BIGINT then value.bigint_val else cast,no_check(s64) value_to_number(value);
+        if object.kind == .BIGINT64_ARRAY {
+            (cast(*s64) data)[index] = integer_value;
+        } else {
+            (cast(*u64) data)[index] = cast,no_check(u64) integer_value;
+        }
+        return;
+    }
+
+    set_typed_array_element(object, index, value_to_number(value));
 }
 
 get_typed_array_element :: inline (object: *Gc_Object, index: int) -> float64 {
@@ -2864,7 +2919,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                     if is_typed_array(object.kind) {
                                         length := get_typed_array_length(object);
                                         if index >= 0 && index < length {
-                                            registers_data[instruction.dest] = .{ type = .NUMBER, number = get_typed_array_element(object, index) };
+                                            registers_data[instruction.dest] = get_typed_array_value(object, index);
                                         } else {
                                             registers_data[instruction.dest] = .{ type = .UNDEFINED };
                                         }
@@ -2966,7 +3021,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                 if is_typed_array(object.kind) {
                                     length := get_typed_array_length(object);
                                     if index < length {
-                                        set_typed_array_element(object, index, value_to_number(value));
+                                        set_typed_array_value(object, index, value);
                                     }
                                     last_value = value;
                                     break;
@@ -3430,6 +3485,17 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     value_to_check := *registers_data[instruction.arg1];
                     if value_to_check.type == .UNDEFINED || value_to_check.type == .NULL {
                         throw_exception(vm, "TypeError: Cannot destructure 'undefined' or 'null'");
+                        break;
+                    }
+
+                case .REQUIRE_ITERABLE;
+                    value_to_check := *registers_data[instruction.arg1];
+                    if value_to_check.type == .UNDEFINED || value_to_check.type == .NULL {
+                        throw_exception(vm, "TypeError: Cannot destructure 'undefined' or 'null'");
+                        break;
+                    }
+                    if value_to_check.type == .OBJECT && value_to_check.object && is_typed_array(value_to_check.object.kind) && is_typed_array_out_of_bounds(value_to_check.object) {
+                        throw_exception(vm, "TypeError: TypedArray is out of bounds or detached");
                         break;
                     }
 
@@ -3978,12 +4044,16 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         } else {
                             pc_pointer = instructions_pointer + instruction.imm;
                         }
-                    } else if iterable.type == .OBJECT && is_typed_array(iterable.object.kind) && iterable.object {
+                    } else if iterable.type == .OBJECT && iterable.object && is_typed_array(iterable.object.kind) {
                         object := iterable.object;
+                        if is_typed_array_out_of_bounds(object) {
+                            throw_exception(vm, "TypeError: TypedArray is out of bounds or detached");
+                            break;
+                        }
                         index  := cast(int) index_reg.number;
 
                         if index < get_typed_array_length(object) {
-                            registers_data[instruction.dest] = .{ type = .NUMBER, number = get_typed_array_element(object, index) };
+                            registers_data[instruction.dest] = get_typed_array_value(object, index);
                             index_reg.number += 1.0;
                         } else {
                             pc_pointer = instructions_pointer + instruction.imm;
