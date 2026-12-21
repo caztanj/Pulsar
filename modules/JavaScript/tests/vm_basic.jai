@@ -490,4 +490,30 @@ test_vm_basic :: () {
         expect_global("blockedVarDirectThrew", .BOOLEAN, true);
         expect_global("blockedVarIndirectThrew", .BOOLEAN, true);
     });
+
+    test("eval rejects illegal return statements and truncated control statements", () => {
+        code := #string JS
+            var globalReturnThrew = false;
+            var arrowReturnThrew = false;
+            var functionReturnThrew = false;
+            var indirectReturnThrew = false;
+            var directForThrew = false;
+            var indirectForThrew = false;
+
+            try { eval("return;"); } catch (error) { globalReturnThrew = error instanceof SyntaxError; }
+            try { (() => eval("return;"))(); } catch (error) { arrowReturnThrew = error instanceof SyntaxError; }
+            try { (function() { eval("return;"); })(); } catch (error) { functionReturnThrew = error instanceof SyntaxError; }
+            try { (0, eval)("return;"); } catch (error) { indirectReturnThrew = error instanceof SyntaxError; }
+            try { eval("for(;false;)"); } catch (error) { directForThrew = error instanceof SyntaxError; }
+            try { (0, eval)("for(;false;)"); } catch (error) { indirectForThrew = error instanceof SyntaxError; }
+        JS;
+
+        run_test(code);
+        expect_global("globalReturnThrew", .BOOLEAN, true);
+        expect_global("arrowReturnThrew", .BOOLEAN, true);
+        expect_global("functionReturnThrew", .BOOLEAN, true);
+        expect_global("indirectReturnThrew", .BOOLEAN, true);
+        expect_global("directForThrew", .BOOLEAN, true);
+        expect_global("indirectForThrew", .BOOLEAN, true);
+    });
 }

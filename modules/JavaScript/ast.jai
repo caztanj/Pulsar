@@ -966,6 +966,10 @@ parse_block_statement :: (parser: *Parser, is_function_body := false) -> *Ast_Bl
     }
     defer parser.is_strict = old_is_strict;
 
+    old_in_function_body := parser.in_function_body;
+    if is_function_body parser.in_function_body = true;
+    defer parser.in_function_body = old_in_function_body;
+
     while !is_at_end(parser) {
         skip_whitespace_and_comments(parser);
         if check(parser, "}") break;
@@ -996,12 +1000,21 @@ parse_if_statement :: (parser: *Parser) -> *Ast_Node {
 
     skip_whitespace_and_comments(parser);
 
+    if is_at_end(parser) {
+        report_parse_error(parser, Token.{ line = node.line, column = node.column }, "Unexpected end of input");
+        return null;
+    }
+
     node.then_branch = parse_statement(parser);
 
     skip_whitespace_and_comments(parser);
 
     if match(parser, "else") {
         skip_whitespace_and_comments(parser);
+        if is_at_end(parser) {
+            report_parse_error(parser, Token.{ line = node.line, column = node.column }, "Unexpected end of input");
+            return null;
+        }
         node.else_branch = parse_statement(parser);
     }
 
@@ -1022,6 +1035,11 @@ parse_while_statement :: (parser: *Parser) -> *Ast_Node {
     consume(parser, ")");
 
     skip_whitespace_and_comments(parser);
+
+    if is_at_end(parser) {
+        report_parse_error(parser, Token.{ line = node.line, column = node.column }, "Unexpected end of input");
+        return null;
+    }
 
     node.body = parse_statement(parser);
 
@@ -1075,6 +1093,10 @@ parse_with_statement :: (parser: *Parser) -> *Ast_Node {
     consume(parser, ")");
 
     skip_whitespace_and_comments(parser);
+    if is_at_end(parser) {
+        report_parse_error(parser, Token.{ line = node.line, column = node.column }, "Unexpected end of input");
+        return null;
+    }
     node.body = parse_statement(parser);
 
     return xx node;
@@ -1227,7 +1249,16 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
 
         skip_whitespace_and_comments(parser);
 
+        if is_at_end(parser) {
+            report_parse_error(parser, start_token, "Unexpected end of input");
+            return null;
+        }
+
         body_expression := parse_statement(parser);
+        if !body_expression && !parser.has_error {
+            report_parse_error(parser, start_token, "Unexpected end of input");
+            return null;
+        }
         if is_for_of {
             (cast(*Ast_For_Of_Statement) node).body = body_expression;
         } else {
@@ -1280,7 +1311,16 @@ parse_for_statement :: (parser: *Parser) -> *Ast_Node {
 
     skip_whitespace_and_comments(parser);
 
+    if is_at_end(parser) {
+        report_parse_error(parser, start_token, "Unexpected end of input");
+        return null;
+    }
+
     node.body = parse_statement(parser);
+    if !node.body && !parser.has_error {
+        report_parse_error(parser, start_token, "Unexpected end of input");
+        return null;
+    }
 
     return xx node;
 }
@@ -1698,6 +1738,11 @@ validate_function_parameters :: (parser: *Parser, parameters: [] *Ast_Node, body
 }
 
 parse_return_statement :: (parser: *Parser) -> *Ast_Node {
+    if !parser.in_function_body {
+        report_parse_error(parser, peek(parser), "Illegal return statement");
+        return null;
+    }
+
     return_statement := new_node(parser, Ast_Return_Statement);
     return_statement.kind = .RETURN_STATEMENT;
 
@@ -3704,4 +3749,5 @@ Parser :: struct {
     is_strict: bool = false;
     allow_module_declarations: bool = true;
     allow_new_target: bool = false;
+    in_function_body: bool = false;
 }
