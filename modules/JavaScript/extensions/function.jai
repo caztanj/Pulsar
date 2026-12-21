@@ -279,6 +279,9 @@ function_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool
                     if instruction.imm < global_map.count instruction.imm = cast(u16) global_map[instruction.imm];
                 case .GET_FIELD; #through;
                 case .SET_FIELD; #through;
+                case .WITH_LOAD; #through;
+                case .WITH_RESOLVE; #through;
+                case .WITH_STORE; #through;
                 case .DELETE_PROPERTY;
                     if instruction.imm < property_map.count instruction.imm = cast(u16) property_map[instruction.imm];
                 case .LOAD_FUNC;

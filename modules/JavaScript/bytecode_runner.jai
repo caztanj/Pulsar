@@ -705,6 +705,7 @@ deinit :: (vm: *Vm) {
 
     array_free(vm.try_context_stack);
     array_free(vm.call_stack);
+    array_free(vm.with_objects);
 
     free(vm);
 }
@@ -874,6 +875,7 @@ Call_Frame :: struct {
     pc_end:               *Instruction;
     dest_register:        u16;
     initial_try_count:    s64;
+    initial_with_count:   int;
     generator:            *Gc_Object;
     realm:                *Realm;
     callee_value:         Value;
@@ -1005,6 +1007,7 @@ Vm :: struct {
 
     try_context_stack: [..] Try_Context;
     call_stack:        [..] *Environment;
+    with_objects:      [..] *Gc_Object;
     call_frames:        [..] Call_Frame;
 
     current_function: *Bytecode_Function;
@@ -1034,6 +1037,7 @@ Environment :: struct {
 Try_Context :: struct {
     catch_pc:  int;
     catch_reg: u16;
+    with_stack_count: int;
 }
 
 Promise_Status :: enum {
@@ -2080,6 +2084,22 @@ clean_up_frame_environments :: (vm: *Vm, environment: *Environment, base_environ
     }
 }
 
+with_has_binding :: (vm: *Vm, object: *Gc_Object, name: string) -> bool {
+    found := has_property(vm, object, name);
+    if vm.has_exception || !found return false;
+
+    unscopables := get_property_or_undefined(vm, object, "@@Symbol.unscopables");
+    if vm.has_exception return false;
+
+    if (unscopables.type == .OBJECT || unscopables.type == .ARRAY || unscopables.type == .FUNCTION || unscopables.type == .NATIVE_FUNCTION) && unscopables.object {
+        blocked := get_property_or_undefined(vm, unscopables.object, name);
+        if vm.has_exception return false;
+        if is_truthy(blocked) return false;
+    }
+
+    return true;
+}
+
 execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, initial_call_final_arguments: [] Value, initial_this_value: Value, initial_generator: *Gc_Object, initial_parent_environment: *Environment, initial_callee_value: Value, $profile: bool) -> Value {
     start_frame_count := vm.call_frames.count;
 
@@ -2105,7 +2125,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
     try_stack: *[..] Try_Context;
 
+    initial_with_count_entry := vm.with_objects.count;
+    defer vm.with_objects.count = initial_with_count_entry;
+
     initial_try_count: s64;
+    initial_with_count: int;
 
     constants_data: *Value;
 
@@ -2166,6 +2190,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
             try_stack         = *vm.try_context_stack;
             initial_try_count = try_stack.count;
+            initial_with_count = vm.with_objects.count;
 
             if generator {
                 registers      = generator.generator_registers;
@@ -2528,6 +2553,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         frame.pc_end               = pc_end;
                         frame.dest_register        = instruction.dest;
                         frame.initial_try_count    = initial_try_count;
+                        frame.initial_with_count   = initial_with_count;
                         frame.generator            = generator;
                         frame.realm                = vm.current_realm;
                         frame.callee_value         = callee_value;
@@ -3007,9 +3033,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     if vm.call_frames.count == start_frame_count {
                         try_stack.count = initial_try_count;
+                        vm.with_objects.count = initial_with_count;
                         return return_value;
                     } else {
                         try_stack.count = initial_try_count;
+                        vm.with_objects.count = initial_with_count;
                         vm.call_frames.count -= 1;
                         frame := *vm.call_frames.data[vm.call_frames.count];
 
@@ -3021,6 +3049,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         registers_data       = frame.registers_data;
                         try_stack            = *vm.try_context_stack;
                         initial_try_count    = frame.initial_try_count;
+                        initial_with_count   = frame.initial_with_count;
                         constants_data       = vm.program.constants.data;
                         instructions_pointer = frame.instructions_pointer;
                         pc_pointer           = frame.pc_pointer;
@@ -3323,6 +3352,80 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             registers_data[instruction.dest] = Value.{ type = .NULL };
                         }
                     }
+                case .PUSH_WITH;
+                    value := registers_data[instruction.arg1];
+                    if value.type == .NULL || value.type == .UNDEFINED {
+                        throw_exception(vm, "TypeError: Cannot convert undefined or null to object");
+                        break;
+                    }
+                    if value.type == .BOOLEAN || value.type == .NUMBER || value.type == .STRING || value.type == .BIGINT || value.type == .SYMBOL {
+                        value = object_constructor(vm, .{}, .[value], false);
+                        if vm.has_exception break;
+                    }
+                    array_add(*vm.with_objects, value.object);
+
+                case .POP_WITH;
+                    if vm.with_objects.count > initial_with_count vm.with_objects.count -= 1;
+
+                case .WITH_LOAD;
+                    property_name := vm.program.property_names[instruction.imm];
+                    found_binding := false;
+                    object_index := vm.with_objects.count - 1;
+                    while object_index >= initial_with_count {
+                        with_object := vm.with_objects[object_index];
+                        if with_has_binding(vm, with_object, property_name) {
+                            loaded_value := get_property_or_undefined(vm, with_object, property_name);
+                            if vm.has_exception break;
+                            registers_data[instruction.dest] = loaded_value;
+                            registers_data[instruction.arg1] = .{ type = .BOOLEAN, boolean = true };
+                            last_value = loaded_value;
+                            found_binding = true;
+                            break;
+                        }
+                        if vm.has_exception break;
+                        object_index -= 1;
+                    }
+                    if !found_binding && !vm.has_exception {
+                        registers_data[instruction.arg1] = .{ type = .BOOLEAN, boolean = false };
+                    }
+
+                case .WITH_RESOLVE;
+                    property_name := vm.program.property_names[instruction.imm];
+                    registers_data[instruction.dest] = .{ type = .UNDEFINED };
+                    object_index := vm.with_objects.count - 1;
+                    while object_index >= initial_with_count {
+                        with_object := vm.with_objects[object_index];
+                        if with_has_binding(vm, with_object, property_name) {
+                            registers_data[instruction.dest] = .{ type = .OBJECT, object = with_object };
+                            break;
+                        }
+                        if vm.has_exception break;
+                        object_index -= 1;
+                    }
+
+                case .WITH_STORE;
+                    holder := registers_data[instruction.dest];
+                    if holder.type == .OBJECT && holder.object {
+                        property_name := vm.program.property_names[instruction.imm];
+                        set_object_property(vm, holder.object, property_name, registers_data[instruction.arg1]);
+                        if vm.has_exception break;
+                        registers_data[instruction.arg2] = .{ type = .BOOLEAN, boolean = true };
+                        last_value = registers_data[instruction.arg1];
+                    } else {
+                        registers_data[instruction.arg2] = .{ type = .BOOLEAN, boolean = false };
+                    }
+
+                case .TO_PROPERTY_KEY;
+                    raw_value := registers_data[instruction.arg1];
+                    if raw_value.type == .SYMBOL {
+                        registers_data[instruction.dest] = raw_value;
+                    } else {
+                        key_string := value_to_property_key(vm, raw_value);
+                        if vm.has_exception break;
+                        registers_data[instruction.dest] = .{ type = .STRING, s = allocate_string(vm, key_string) };
+                    }
+                    last_value = registers_data[instruction.dest];
+
                 case .REQUIRE_OBJECT_COERCIBLE;
                     value_to_check := *registers_data[instruction.arg1];
                     if value_to_check.type == .UNDEFINED || value_to_check.type == .NULL {
@@ -3777,6 +3880,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     try_context := Try_Context.{
                         catch_pc  = cast(int) instruction.imm,
                         catch_reg = instruction.arg1,
+                        with_stack_count = vm.with_objects.count,
                     };
 
                     array_add(try_stack, try_context);
@@ -4065,6 +4169,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
             if try_stack.count > initial_try_count {
                 try_context := try_stack.data[try_stack.count - 1];
                 try_stack.count -= 1;
+                vm.with_objects.count = try_context.with_stack_count;
                 pc_pointer = instructions_pointer + try_context.catch_pc;
                 if try_context.catch_reg != 65535 registers_data[try_context.catch_reg] = vm.exception;
                 vm.has_exception = false;
@@ -4078,9 +4183,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                 if vm.call_frames.count == start_frame_count {
                     try_stack.count = initial_try_count;
+                    vm.with_objects.count = initial_with_count;
                     return .{};
                 } else {
                     try_stack.count = initial_try_count;
+                    vm.with_objects.count = initial_with_count;
                     vm.call_frames.count -= 1;
                     frame := *vm.call_frames.data[vm.call_frames.count];
 
@@ -4092,6 +4199,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     registers_data       = frame.registers_data;
                     try_stack            = *vm.try_context_stack;
                     initial_try_count    = frame.initial_try_count;
+                    initial_with_count   = frame.initial_with_count;
                     constants_data       = vm.program.constants.data;
                     instructions_pointer = frame.instructions_pointer;
                     pc_pointer           = frame.pc_pointer;
@@ -4114,9 +4222,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
             if vm.call_frames.count == start_frame_count {
                 try_stack.count = initial_try_count;
+                vm.with_objects.count = initial_with_count;
                 return return_value;
             } else {
                 try_stack.count = initial_try_count;
+                vm.with_objects.count = initial_with_count;
                 vm.call_frames.count -= 1;
                 frame := *vm.call_frames.data[vm.call_frames.count];
 
@@ -4128,6 +4238,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                 registers_data       = frame.registers_data;
                 try_stack            = *vm.try_context_stack;
                 initial_try_count    = frame.initial_try_count;
+                initial_with_count   = frame.initial_with_count;
                 constants_data       = vm.program.constants.data;
                 instructions_pointer = frame.instructions_pointer;
                 pc_pointer           = frame.pc_pointer;

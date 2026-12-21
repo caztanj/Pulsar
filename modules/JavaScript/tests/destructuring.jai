@@ -64,4 +64,52 @@ test_destructuring :: () {
         expect_global("a", .NUMBER, 1);
         expect_global("b", .NUMBER, 2);
     });
+
+    test("with statement dynamic binding order in computed destructuring", () => {
+        code := #string JS
+            var log = [];
+            var sourceKey = {
+                toString: () => {
+                    log.push("sourceKey");
+                    return "p";
+                }
+            };
+            var source = {
+                get p() {
+                    log.push("get source");
+                    return undefined;
+                }
+            };
+            var environmentProxy = new Proxy({}, {
+                has(target, propertyKey) {
+                    log.push("binding::" + propertyKey);
+                    return false;
+                }
+            });
+            var defaultValue = 0;
+            var variableTarget;
+
+            with (environmentProxy) {
+                var {
+                    [sourceKey]: variableTarget = defaultValue
+                } = source;
+            }
+
+            var joinedLog = log.join(",");
+
+            var targetObject = { existing: 10 };
+            var readValue = 0;
+            with (targetObject) {
+                readValue = existing;
+                existing = 42;
+            }
+            var updatedValue = targetObject.existing;
+        JS;
+
+        run_test(code);
+        expect_global("joinedLog", .STRING, "binding::source,binding::sourceKey,sourceKey,binding::variableTarget,get source,binding::defaultValue");
+        expect_global("variableTarget", .NUMBER, 0.0);
+        expect_global("readValue", .NUMBER, 10.0);
+        expect_global("updatedValue", .NUMBER, 42.0);
+    });
 }

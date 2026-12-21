@@ -487,6 +487,7 @@ mark_roots :: (vm: *Vm, $is_minor: bool) {
     }
 
     for vm.call_stack     mark_environment(vm, it);
+    for vm.with_objects   mark_object(vm, it, is_minor);
     for vm.loaded_modules mark_value(vm, it.exports, is_minor);
 
     if vm.current_exports mark_object(vm, vm.current_exports, is_minor);

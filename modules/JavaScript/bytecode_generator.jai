@@ -315,6 +315,12 @@ print :: (program: *Bytecode_Program) {
                 case .SET_PROTOTYPE;      print(" SET_PROTOTYPE      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .GET_PROTOTYPE;      print(" GET_PROTOTYPE      dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .SET_HOME_OBJECT;    print(" SET_HOME_OBJECT    dest: R%, arg1: R%", instruction.dest, instruction.arg1);
+                case .PUSH_WITH;          print(" PUSH_WITH          arg1: R%", instruction.arg1);
+                case .POP_WITH;           print(" POP_WITH");
+                case .WITH_LOAD;          print(" WITH_LOAD          dest: R%, found: R%, imm: % (name: %)", instruction.dest, instruction.arg1, instruction.imm, program.property_names[instruction.imm]);
+                case .WITH_RESOLVE;       print(" WITH_RESOLVE       dest: R%, imm: % (name: %)", instruction.dest, instruction.imm, program.property_names[instruction.imm]);
+                case .WITH_STORE;         print(" WITH_STORE         holder: R%, arg1: R%, stored: R%, imm: % (name: %)", instruction.dest, instruction.arg1, instruction.arg2, instruction.imm, program.property_names[instruction.imm]);
+                case .TO_PROPERTY_KEY;    print(" TO_PROPERTY_KEY    dest: R%, arg1: R%", instruction.dest, instruction.arg1);
                 case .SUPER_CALL;         print(" SUPER_CALL         dest: R%, arg1: R%, arg2: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .ADD_REG_REG;        print(" ADD_REG_REG        dest: R%, arg1: R%, arg2: R%", instruction.dest, instruction.arg1, instruction.arg2);
                 case .JUMP_IF_LESS_THAN;  print(" JUMP_IF_LESS_THAN  arg1: R%, arg2: R%, imm: %", instruction.arg1, instruction.arg2, instruction.imm);
@@ -433,6 +439,12 @@ Op_Code :: enum u8 {
     SET_PROTOTYPE;
     GET_PROTOTYPE;
     SET_HOME_OBJECT;
+    PUSH_WITH;
+    POP_WITH;
+    WITH_LOAD;
+    WITH_RESOLVE;
+    WITH_STORE;
+    TO_PROPERTY_KEY;
     SUPER_CALL;
     ADD_CONST;
     SUB_CONST;
@@ -556,6 +568,7 @@ Bytecode_Generator :: struct {
     error_message: string;
 
     try_depth:     int;
+    with_depth:    int;
     pending_label: string;
     is_strict:     bool;
 }
@@ -929,7 +942,10 @@ collect_globals :: (generator: *Bytecode_Generator, node: *Ast_Node, is_top_leve
 
         case .OBJECT_LITERAL;
             object_literal := cast(*Ast_Object_Literal) node;
-            for object_literal.properties collect_globals(generator, it.value);
+            for object_literal.properties {
+                if it.key_expression collect_globals(generator, it.key_expression);
+                collect_globals(generator, it.value);
+            }
 
         case .SWITCH_STATEMENT;
             switch_statement := cast(*Ast_Switch_Statement) node;
@@ -1153,11 +1169,44 @@ load_const :: (generator: *Bytecode_Generator, register: u16, value: Value) {
     emit_instruction(generator, instruction);
 }
 
+emit_with_store_fallback :: (generator: *Bytecode_Generator, holder_register: u16, name: string, value_register: u16, is_declaration: bool, is_const: bool, is_var: bool) {
+    stored_flag_register := allocate_register(generator, -1);
+    property_index := get_property_index(generator, name);
+
+    emit_instruction(generator, .{
+        op_code = .WITH_STORE,
+        dest    = holder_register,
+        arg1    = value_register,
+        arg2    = stored_flag_register,
+        imm     = cast(s32) property_index,
+    });
+
+    jump_index := generator.current_function.instructions.count;
+    emit_instruction(generator, .{
+        op_code = .JUMP_IF_TRUE,
+        arg1    = stored_flag_register,
+    });
+
+    store_local_or_global(generator, name, value_register, is_declaration, is_const, is_var);
+    generator.current_function.instructions[jump_index].imm = cast(s32) generator.current_function.instructions.count;
+}
+
 emit_store :: (generator: *Bytecode_Generator, left: *Ast_Node, value_register: u16, is_declaration := false, is_const := false, is_var := false) {
     if left.kind == {
         case .IDENTIFIER;
             identifier := cast(*Ast_Identifier) left;
-            store_local_or_global(generator, identifier.name, value_register, is_declaration, is_const, is_var);
+            if generator.with_depth > 0 && (is_var || !is_declaration) {
+                holder_register := allocate_register(generator, -1);
+                property_index := get_property_index(generator, identifier.name);
+                emit_instruction(generator, .{
+                    op_code = .WITH_RESOLVE,
+                    dest    = holder_register,
+                    imm     = cast(s32) property_index,
+                });
+                emit_with_store_fallback(generator, holder_register, identifier.name, value_register, is_declaration, is_const, is_var);
+            } else {
+                store_local_or_global(generator, identifier.name, value_register, is_declaration, is_const, is_var);
+            }
 
         case .MEMBER_EXPRESSION;
             member_expression := cast(*Ast_Member_Expression) left;
@@ -1257,7 +1306,7 @@ emit_store :: (generator: *Bytecode_Generator, left: *Ast_Node, value_register: 
 
                     emit_instruction(generator, instruction);
 
-                    emit_store(generator, spread_element.argument, slice_register);
+                    emit_store(generator, spread_element.argument, slice_register, is_declaration, is_const, is_var);
 
                     break;
                 } else {
@@ -1280,7 +1329,7 @@ emit_store :: (generator: *Bytecode_Generator, left: *Ast_Node, value_register: 
 
                     emit_instruction(generator, instruction);
 
-                    emit_store(generator, it, element_value_register);
+                    emit_store(generator, it, element_value_register, is_declaration, is_const, is_var);
                 }
             }
 
@@ -1293,26 +1342,88 @@ emit_store :: (generator: *Bytecode_Generator, left: *Ast_Node, value_register: 
             object_literal := cast(*Ast_Object_Literal) left;
 
             for object_literal.properties {
-                key_register := generator.next_register;
+                key_register: u16;
+                if (it.flags & .COMPUTED) != 0 {
+                    raw_key_register := emit_expression(generator, it.key_expression);
+                    key_register = allocate_register(generator, -1);
+                    emit_instruction(generator, .{
+                        op_code = .TO_PROPERTY_KEY,
+                        dest    = key_register,
+                        arg1    = raw_key_register,
+                    });
+                } else {
+                    key_register = allocate_register(generator, -1);
+                    load_const(generator, key_register, .{ type = .STRING, s = it.key });
+                }
 
-                generator.next_register += 1;
+                binding_identifier: *Ast_Identifier;
+                initializer_expression: *Ast_Node;
+                if it.value.kind == .IDENTIFIER {
+                    binding_identifier = cast(*Ast_Identifier) it.value;
+                } else if it.value.kind == .ASSIGNMENT_EXPRESSION {
+                    assignment := cast(*Ast_Assignment_Expression) it.value;
+                    if assignment.left.kind == .IDENTIFIER {
+                        binding_identifier = cast(*Ast_Identifier) assignment.left;
+                        initializer_expression = assignment.right;
+                    }
+                }
 
-                load_const(generator, key_register, .{ type = .STRING, s = it.key });
+                if binding_identifier != null && generator.with_depth > 0 && (is_var || !is_declaration) {
+                    holder_register := allocate_register(generator, -1);
+                    property_index := get_property_index(generator, binding_identifier.name);
+                    emit_instruction(generator, .{
+                        op_code = .WITH_RESOLVE,
+                        dest    = holder_register,
+                        imm     = cast(s32) property_index,
+                    });
 
-                element_value_register := generator.next_register;
+                    element_value_register := allocate_register(generator, -1);
+                    emit_instruction(generator, .{
+                        op_code = .ARRAY_GET,
+                        dest    = element_value_register,
+                        arg1    = value_register,
+                        arg2    = key_register,
+                    });
 
-                generator.next_register += 1;
+                    if initializer_expression != null {
+                        undefined_register := allocate_register(generator, -1);
+                        load_const(generator, undefined_register, .{ type = .UNDEFINED });
 
-                instruction := Instruction.{
-                    op_code = .ARRAY_GET,
-                    dest    = element_value_register,
-                    arg1    = value_register,
-                    arg2    = key_register,
-                };
+                        compare_register := allocate_register(generator, -1);
+                        emit_instruction(generator, .{
+                            op_code = .STRICT_EQUAL,
+                            dest    = compare_register,
+                            arg1    = element_value_register,
+                            arg2    = undefined_register,
+                        });
 
-                emit_instruction(generator, instruction);
+                        jump_index := generator.current_function.instructions.count;
+                        emit_instruction(generator, .{
+                            op_code = .JUMP_IF_FALSE,
+                            arg1    = compare_register,
+                        });
 
-                emit_store(generator, it.value, element_value_register);
+                        default_value_register := emit_expression(generator, initializer_expression);
+                        emit_instruction(generator, .{
+                            op_code = .MOVE,
+                            dest    = element_value_register,
+                            arg1    = default_value_register,
+                        });
+
+                        generator.current_function.instructions[jump_index].imm = cast(s32) generator.current_function.instructions.count;
+                    }
+
+                    emit_with_store_fallback(generator, holder_register, binding_identifier.name, element_value_register, is_declaration, is_const, is_var);
+                } else {
+                    element_value_register := allocate_register(generator, -1);
+                    emit_instruction(generator, .{
+                        op_code = .ARRAY_GET,
+                        dest    = element_value_register,
+                        arg1    = value_register,
+                        arg2    = key_register,
+                    });
+                    emit_store(generator, it.value, element_value_register, is_declaration, is_const, is_var);
+                }
             }
     }
 }
@@ -1693,8 +1804,17 @@ emit_statement :: (generator: *Bytecode_Generator, node: *Ast_Node) {
                 generator.error_message = "SyntaxError: Strict mode code may not include a with statement";
                 return;
             }
-            emit_expression(generator, with_statement.object);
+            object_register := emit_expression(generator, with_statement.object);
+            emit_instruction(generator, .{
+                op_code = .PUSH_WITH,
+                arg1    = object_register,
+            });
+            generator.with_depth += 1;
             emit_statement(generator, with_statement.body);
+            generator.with_depth -= 1;
+            emit_instruction(generator, .{
+                op_code = .POP_WITH,
+            });
 
         case .FOR_STATEMENT;
             for_statement := cast(*Ast_For_Statement) node;
@@ -2755,6 +2875,50 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
             identifier := cast(*Ast_Identifier) node;
 
             location := resolve_variable(generator, identifier.name);
+
+            if generator.with_depth > 0 {
+                register := allocate_register(generator, destination_register);
+                found_flag_register := allocate_register(generator, -1);
+                property_index := get_property_index(generator, identifier.name);
+
+                emit_instruction(generator, .{
+                    op_code = .WITH_LOAD,
+                    dest    = register,
+                    arg1    = found_flag_register,
+                    imm     = cast(s32) property_index,
+                });
+
+                jump_index := generator.current_function.instructions.count;
+                emit_instruction(generator, .{
+                    op_code = .JUMP_IF_TRUE,
+                    arg1    = found_flag_register,
+                });
+
+                instruction := Instruction.{
+                    dest = register,
+                };
+
+                if location.type == {
+                    case .LOCAL;
+                        instruction.op_code = .LOAD_LOCAL;
+                        instruction.imm = cast(s32) location.index;
+                    case .UPVALUE;
+                        instruction.op_code = .LOAD_UPVALUE;
+                        instruction.imm = (cast(s32) location.level << 16) | cast(s32) location.index;
+                    case .GLOBAL;
+                        instruction.op_code = .LOAD_GLOBAL;
+                        instruction.imm = cast(s32) location.index;
+                    case .NOT_FOUND;
+                        index := add_global(generator, identifier.name, is_declared = false);
+                        instruction.op_code = .LOAD_GLOBAL;
+                        instruction.imm = cast(s32) index;
+                }
+
+                emit_instruction(generator, instruction);
+                generator.current_function.instructions[jump_index].imm = cast(s32) generator.current_function.instructions.count;
+
+                return register;
+            }
 
             if location.type == .LOCAL && !force_new_register && destination_register == -1 return cast(u16) location.index;
 
