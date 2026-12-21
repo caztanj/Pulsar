@@ -86,7 +86,7 @@ http_server_send_response_javascript :: (vm: *Vm, this: Value, arguments: [] Val
     array_add(*wrapper.response_queue, safe_response);
     unlock(*wrapper.response_mutex);
 
-    wakeup_event_loop(*wrapper.server);
+    wake_up_event_loop(*wrapper.server);
 
     return .{ type = .BOOLEAN, boolean = true };
 }
@@ -97,7 +97,7 @@ http_server_shutdown_javascript :: (vm: *Vm, this: Value, arguments: [] Value, i
     if !wrapper || !wrapper.initialized return .{};
 
     wrapper.shutdown_requested = true;
-    wakeup_event_loop(*wrapper.server);
+    wake_up_event_loop(*wrapper.server);
 
     while !wrapper.thread_is_done {
         sleep_milliseconds(1);

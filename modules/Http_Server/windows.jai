@@ -1,17 +1,8 @@
-init :: (server: *Http_Server, port: u16, tls := false, certificate_file := "", private_key_file := "") -> error: bool {
+init :: (server: *Http_Server, port: u16, address := "127.0.0.1", tls := false, certificate_file := "", private_key_file := "", threads := 1) -> error: bool {
     Socket.socket_init();
 
-    server.listening_socket = Socket.socket(Socket.AF_INET, .SOCK_STREAM, Socket.IPPROTO.IPPROTO_TCP);
-    if server.listening_socket == Socket.INVALID_SOCKET return true;
-
-    result := Socket.bind(server.listening_socket, Socket.INADDR_ANY, port);
-    if result != 0 return true;
-
-    result = Socket.listen(server.listening_socket, Socket.SOMAXCONN);
-    if result != 0 return true;
-
-    success := Socket.set_blocking(server.listening_socket, false);
-    if !success return true;
+    error := create_and_bind_listening_socket(server, address, port);
+    if error return true;
 
     wsapollfd := Socket.WSAPOLLFD.{ fd = server.listening_socket, events = Socket.POLLIN };
     array_add(*server.wsapollfds, wsapollfd);
@@ -20,33 +11,18 @@ init :: (server: *Http_Server, port: u16, tls := false, certificate_file := "", 
         server.ssl_ctx = create_ssl_context();
         if server.ssl_ctx == null return true;
 
-        error := configure_ssl_context(server.ssl_ctx, certificate_file, private_key_file);
+        error = configure_ssl_context(server.ssl_ctx, certificate_file, private_key_file);
         if error return true;
     }
 
-    server.wakeup_socket = Socket.socket(Socket.AF_INET, .SOCK_DGRAM, 0);
-    if server.wakeup_socket != Socket.INVALID_SOCKET {
-        addr: Socket.sockaddr_in;
-        addr.sin_family = Socket.AF_INET;
-        addr.sin_port = 0;
-        addr.sin_addr.S_un.S_addr = Socket.inet_addr("127.0.0.1");
+    error = create_wake_up_socket(server);
+    if error return true;
 
-        if Socket.bind(server.wakeup_socket, cast(*Socket.sockaddr)*addr, size_of(type_of(addr))) == 0 {
-            addr_size: s32 = size_of(type_of(addr));
+    wsapollfd_wake_up := Socket.WSAPOLLFD.{ fd = server.wake_up_socket, events = Socket.POLLIN };
 
-            Socket.getsockname(server.wakeup_socket, cast(*Socket.sockaddr)*addr, *addr_size);
+    array_add(*server.wsapollfds, wsapollfd_wake_up);
 
-            server.wakeup_port = Socket.ntohs(addr.sin_port);
-
-            Socket.set_blocking(server.wakeup_socket, false);
-
-            wsapollfd_wakeup := Socket.WSAPOLLFD.{ fd = server.wakeup_socket, events = Socket.POLLIN };
-
-            array_add(*server.wsapollfds, wsapollfd_wakeup);
-        } else {
-            Socket.close_and_reset(*server.wakeup_socket);
-        }
-    }
+    configure_max_clients(server, threads);
 
     server.tls = tls;
     return false;
@@ -64,6 +40,16 @@ http_server_poll :: (server: *Http_Server, peek := false) -> error: bool, [] Htt
 
     array_reset(*server.clients_to_close_in_next_iteration);
 
+    for server.clients_with_pending_reads {
+        client := find_client(server, it);
+        if client {
+            client.is_in_pending_reads = false;
+            parse_requests(server, it);
+        }
+    }
+
+    array_reset_keeping_memory(*server.clients_with_pending_reads);
+
     timeout := process_timeouts_and_get_next_timeout(server);
     if peek || server.events.count > 0 timeout = 0;
 
@@ -73,10 +59,10 @@ http_server_poll :: (server: *Http_Server, peek := false) -> error: bool, [] Htt
     ERROR_EVENTS :: Socket.POLLPRI | Socket.POLLHUP | Socket.POLLERR | Socket.POLLNVAL;
 
     for < server.wsapollfds {
-        if it.fd == server.wakeup_socket {
+        if it.fd == server.wake_up_socket {
             if it.revents & Socket.POLLIN {
                 buffer: [64] u8;
-                Socket.recvfrom(server.wakeup_socket, buffer.data, 64, 0, null, null);
+                Socket.recvfrom(server.wake_up_socket, buffer.data, 64, 0, null, null);
             }
 
             continue;
@@ -97,15 +83,13 @@ http_server_poll :: (server: *Http_Server, peek := false) -> error: bool, [] Htt
         }
 
         if it.revents & Socket.POLLOUT {
-            closed := send_to_client(server, client_id);
+            closed := client_can_send(server, client_id);
             if closed continue;
         }
 
         if it.revents & Socket.POLLIN {
-            closed := read_from_client(server, client_id);
+            closed := client_can_read(server, client_id);
             if closed continue;
-
-            parse_requests(server, client_id);
         }
     }
 
@@ -120,9 +104,14 @@ http_server_poll :: (server: *Http_Server, peek := false) -> error: bool, [] Htt
 Http_Server :: struct {
     listening_socket: Socket.Socket;
 
-    clients: Table(Socket.Socket, Http_Client);
+    clients:     Table(Socket.Socket, Http_Client);
+    max_clients: int;
+
+    next_client_timeout:     Apollo_Time;
+    has_next_client_timeout: bool;
 
     clients_to_close_in_next_iteration:  [..] Socket.Socket;
+    clients_with_pending_reads:          [..] Socket.Socket;
 
     events: [..] Http_Event;
     events.allocator = temp;
@@ -135,8 +124,10 @@ Http_Server :: struct {
     tls:     bool;
     ssl_ctx: *LibreSSL.SSL_CTX;
 
-    wakeup_socket: Socket.Socket;
-    wakeup_port:   u16;
+    gzip_stream: ZLib.z_stream;
+
+    wake_up_socket: Socket.Socket;
+    wake_up_port:   u16;
 }
 
 #scope_module
@@ -149,6 +140,8 @@ add_to_queue :: (server: *Http_Server, client: *Http_Client) -> error: bool {
 }
 
 notify_when_sendable :: (server: *Http_Server, client: *Http_Client) -> error: bool {
+    if client.is_notifying_when_sendable return false;
+
     for * server.wsapollfds {
         if it.fd == client.client_id {
             it.events = Socket.POLLIN | Socket.POLLOUT;
@@ -156,16 +149,22 @@ notify_when_sendable :: (server: *Http_Server, client: *Http_Client) -> error: b
         }
     }
 
+    client.is_notifying_when_sendable = true;
+
     return false;
 }
 
 do_not_notify_when_sendable :: (server: *Http_Server, client: *Http_Client) -> error: bool {
+    if !client.is_notifying_when_sendable return false;
+
     for * server.wsapollfds {
         if it.fd == client.client_id {
             it.events = Socket.POLLIN;
             break;
         }
     }
+
+    client.is_notifying_when_sendable = false;
 
     return false;
 }

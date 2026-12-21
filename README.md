@@ -48,9 +48,10 @@ jai first.jai - test262
 While building this JavaScript environment, we also developed several independent modules. Each module can be used standalone from this project and is easily embeddable into other Jai projects.
 
 - **Http_Client** - Make HTTP requests in Jai. Supports both blocking and concurrent operations.
-- **Http_Server** - An HTTP server for Jai. Implements HTTP/1.1, WebSockets, Server-Sent Events, and TLS.
+- **Http_Server** - An HTTP server for Jai. Implements HTTP/1.1, WebSockets, Server-Sent Events, TLS, and Gzip.
 - **JavaScript** - The core JavaScript bytecode engine.
 - **LibreSSL** - Jai bindings for LibreSSL.
+- **ZLib** - Jai bindings for ZLib.
 
 ## Support
 

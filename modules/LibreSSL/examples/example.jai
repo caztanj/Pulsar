@@ -9,12 +9,11 @@ main :: () {
 
     print("SHA256(\"%\") = ", input);
 
-    for hash {
-        print("%", formatInt(it, base = 16));
-    }
+    for hash print("%", formatInt(it, base = 16));
 
     print("\n");
 }
 
 #import "Basic";
+
 LibreSSL :: #import,dir "..";

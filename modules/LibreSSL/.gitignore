@@ -1,0 +1,12 @@
+.build
+
+windows_*
+linux_*
+macos_*
+
+LibreSSL-*/build
+
+*.exe
+*.pdb
+
+examples/example

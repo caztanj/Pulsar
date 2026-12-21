@@ -1,20 +1,13 @@
 main :: () {
     set_build_options_dc(.{ do_output = false });
 
-    log("Generating bindings for LibreSSL.");
+    arguments := get_build_options().compile_time_command_line;
 
-    args  := get_build_options().compile_time_command_line;
-    arm64 := array_find(args, "arm64");
+    target_arm64 := array_find(arguments, "arm64");
 
-    cpu_target := CPU;
-    os_target  := OS;
+    cpu := ifx target_arm64 CPU.ARM64 else CPU;
 
-    if arm64 {
-        cpu_target = .ARM64;
-        os_target  = .LINUX;
-    }
-
-    platform_identifier   := get_platform_identifier(os_target, cpu_target);
+    platform_identifier   := get_platform_identifier(cpu);
     absolute_include_path := get_absolute_path(sprint("%/include", platform_identifier));
     output_filename       := join(path_strip_filename(#filepath), platform_identifier, ".jai");
 
@@ -24,11 +17,9 @@ main :: () {
     array_add(*options.library_search_paths, platform_identifier);
     array_add(*options.include_paths, absolute_include_path);
 
-    if os_target == .WINDOWS {
-        array_add(*options.extra_clang_arguments, "-DWIN32_LEAN_AND_MEAN");
-    }
+    if OS == .WINDOWS array_add(*options.extra_clang_arguments, "-DWIN32_LEAN_AND_MEAN");
 
-    if os_target == {
+    if OS == {
         case .WINDOWS;
             array_add(*options.libraries, .{ filename = "crypto" });
             array_add(*options.libraries, .{ filename = "ssl" });
@@ -42,7 +33,7 @@ main :: () {
             assert(false);
     }
 
-    if os_target == {
+    if OS == {
         case .WINDOWS; options.footer = WINDOWS_FOOTER;
         case .LINUX;   options.footer = LINUX_FOOTER;
         case .MACOS;   options.footer = MACOS_FOOTER;
@@ -51,8 +42,8 @@ main :: () {
     array_add(*options.source_files, sprint("%/openssl/ssl.h", absolute_include_path));
     array_add(*options.source_files, sprint("%/openssl/err.h", absolute_include_path));
 
-    error := !generate_bindings(options, output_filename);
-    if error exit(1);
+    success := generate_bindings(options, output_filename);
+    if !success exit(1);
 }
 
 visitor :: (decl: *Declaration, parent_decl: *Declaration) -> Declaration_Visit_Result {
@@ -64,21 +55,21 @@ visitor :: (decl: *Declaration, parent_decl: *Declaration) -> Declaration_Visit_
     return .RECURSE;
 }
 
-get_platform_identifier :: (os_target: Operating_System_Tag, cpu_target: CPU_Tag) -> string {
+get_platform_identifier :: (cpu := CPU) -> string {
     operating_system: string;
     architecture:     string;
 
-    if os_target == {
+    if OS == {
         case .WINDOWS; operating_system = "windows";
         case .LINUX;   operating_system = "linux";
         case .MACOS;   operating_system = "macos";
-        case;          assert(false);
+        case;          assert(false, "Unsupported operating system.");
     }
 
-    if cpu_target == {
+    if cpu == {
         case .X64;   architecture = "x64";
         case .ARM64; architecture = "arm64";
-        case;        assert(false);
+        case;        assert(false, "Unsupported architecture.");
     }
 
     return sprint("%_%", operating_system, architecture);
