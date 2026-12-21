@@ -452,4 +452,42 @@ test_vm_basic :: () {
         expect_global("arrowEvalThrew", .BOOLEAN, true);
         expect_global("indirectEvalThrew", .BOOLEAN, true);
     });
+
+    test("eval validates global function and var definability before instantiation", () => {
+        code := #string JS
+            var directFunctionThrew = false;
+            var directGeneratorThrew = false;
+            var indirectFunctionThrew = false;
+            var indirectGeneratorThrew = false;
+            var blockedVarDirectThrew = false;
+            var blockedVarIndirectThrew = false;
+
+            try { eval("function NaN(){}"); } catch (error) { directFunctionThrew = error instanceof TypeError; }
+            try { eval("function* NaN(){}"); } catch (error) { directGeneratorThrew = error instanceof TypeError; }
+            try { (0, eval)("function NaN(){}"); } catch (error) { indirectFunctionThrew = error instanceof TypeError; }
+            try { (0, eval)("function* NaN(){}"); } catch (error) { indirectGeneratorThrew = error instanceof TypeError; }
+
+            try { eval("function shouldNotExistA(){} function NaN(){}"); } catch (error) {}
+            try { eval("var shouldNotExistB; function NaN(){}"); } catch (error) {}
+
+            var descriptorAUndefined = Object.getOwnPropertyDescriptor(globalThis, "shouldNotExistA") === undefined;
+            var descriptorBUndefined = Object.getOwnPropertyDescriptor(globalThis, "shouldNotExistB") === undefined;
+
+            Object.preventExtensions(globalThis);
+            var globalIsNonExtensible = !Object.isExtensible(globalThis);
+            try { eval("var blockedGlobalVar;"); } catch (error) { blockedVarDirectThrew = error instanceof TypeError; }
+            try { (0, eval)("var blockedGlobalVar;"); } catch (error) { blockedVarIndirectThrew = error instanceof TypeError; }
+        JS;
+
+        run_test(code);
+        expect_global("directFunctionThrew", .BOOLEAN, true);
+        expect_global("directGeneratorThrew", .BOOLEAN, true);
+        expect_global("indirectFunctionThrew", .BOOLEAN, true);
+        expect_global("indirectGeneratorThrew", .BOOLEAN, true);
+        expect_global("descriptorAUndefined", .BOOLEAN, true);
+        expect_global("descriptorBUndefined", .BOOLEAN, true);
+        expect_global("globalIsNonExtensible", .BOOLEAN, true);
+        expect_global("blockedVarDirectThrew", .BOOLEAN, true);
+        expect_global("blockedVarIndirectThrew", .BOOLEAN, true);
+    });
 }

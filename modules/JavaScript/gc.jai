@@ -49,6 +49,7 @@ allocate_object :: (vm: *Vm) -> *Gc_Object {
         object.array_length                 = 0;
         object.mapped_registers_data        = null;
         object.mapped_parameter_count       = 0;
+        object.is_non_extensible            = false;
     } else {
         push_allocator(context.default_allocator);
         object       = New(Gc_Object);
@@ -269,6 +270,7 @@ Gc_Object :: struct {
     viewed_byte_offset:  int;
     viewed_fixed_length: int = -1;
     array_length:        u32;
+    is_non_extensible:   bool;
 }
 
 Gc :: struct {

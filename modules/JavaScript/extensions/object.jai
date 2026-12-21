@@ -27,6 +27,7 @@ init_vm_object :: (vm: *Vm) {
     add_static_method(vm, object, "getOwnPropertyNames",      object_get_own_property_names);
     add_static_method(vm, object, "getOwnPropertySymbols",    object_get_own_property_symbols);
     add_static_method(vm, object, "isExtensible",             object_is_extensible);
+    add_static_method(vm, object, "preventExtensions",        object_prevent_extensions);
     add_static_method(vm, object, "is",                       object_is);
 }
 
@@ -777,10 +778,19 @@ object_seal :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
 object_is_extensible :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
     if arguments.count == 0 return .{ type = .BOOLEAN, boolean = false };
     argument := arguments[0];
-    if argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION {
-        return .{ type = .BOOLEAN, boolean = true };
+    if (argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION) && argument.object {
+        return .{ type = .BOOLEAN, boolean = !argument.object.is_non_extensible };
     }
     return .{ type = .BOOLEAN, boolean = false };
+}
+
+object_prevent_extensions :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
+    if arguments.count == 0 return .{ type = .UNDEFINED };
+    argument := arguments[0];
+    if (argument.type == .OBJECT || argument.type == .ARRAY || argument.type == .FUNCTION || argument.type == .NATIVE_FUNCTION) && argument.object {
+        argument.object.is_non_extensible = true;
+    }
+    return argument;
 }
 
 object_is :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
