@@ -41,4 +41,38 @@ test_object :: () {
 
         expect_global_property("desc", .OBJECT, "value", .NUMBER, 2.0);
     });
+
+    test("strict delete on non-configurable mapped arguments throws TypeError", () => {
+        code := #string JS
+            var threwTypeError = false;
+            var sloppyDeleteResult = true;
+            var parameterAfter = 0;
+            var argumentAfter = 0;
+            var mappedAfterUpdate = 0;
+
+            function verifyStrictDelete(firstParameter) {
+                Object.defineProperty(arguments, "0", { configurable: false });
+                var savedArguments = arguments;
+                try {
+                    (function() { "use strict"; delete savedArguments[0]; })();
+                } catch (error) {
+                    threwTypeError = error instanceof TypeError;
+                }
+                sloppyDeleteResult = delete savedArguments[0];
+                parameterAfter = firstParameter;
+                argumentAfter = arguments[0];
+                firstParameter = 2;
+                mappedAfterUpdate = arguments[0];
+            }
+
+            verifyStrictDelete(1);
+        JS;
+
+        run_test(code);
+        expect_global("threwTypeError", .BOOLEAN, true);
+        expect_global("sloppyDeleteResult", .BOOLEAN, false);
+        expect_global("parameterAfter", .NUMBER, 1.0);
+        expect_global("argumentAfter", .NUMBER, 1.0);
+        expect_global("mappedAfterUpdate", .NUMBER, 2.0);
+    });
 }

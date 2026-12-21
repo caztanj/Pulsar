@@ -2773,6 +2773,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         break;
                     }
 
+                    if !success && (function.flags & .IS_STRICT) {
+                        throw_exception(vm, tprint("TypeError: Cannot delete property '%'", property_name));
+                        break;
+                    }
+
                     registers_data[instruction.dest].type = .BOOLEAN;
                     registers_data[instruction.dest].boolean = success;
                     last_value = registers_data[instruction.dest];
