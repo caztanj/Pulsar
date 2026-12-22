@@ -676,4 +676,38 @@ test_vm_basic :: () {
         expect_global("fromFloatMatches", .BOOLEAN, true);
         expect_global("compareWithNumber", .BOOLEAN, true);
     });
+
+    test("throws TypeError when converting Symbol to string via ToString", () => {
+        code := #string JS
+            var leftConcatThrew = false;
+            var rightConcatThrew = false;
+            var leftPrimitiveThrew = false;
+            var rightPrimitiveThrew = false;
+            var templateThrew = false;
+            var newStringThrew = false;
+            var box = {
+                [Symbol.toPrimitive]() {
+                    return Symbol("box");
+                }
+            };
+
+            try { "" + Symbol("a"); } catch (error) { leftConcatThrew = error instanceof TypeError; }
+            try { Symbol("a") + ""; } catch (error) { rightConcatThrew = error instanceof TypeError; }
+            try { "" + box; } catch (error) { rightPrimitiveThrew = error instanceof TypeError; }
+            try { box + ""; } catch (error) { leftPrimitiveThrew = error instanceof TypeError; }
+            try { `${Symbol("c")}`; } catch (error) { templateThrew = error instanceof TypeError; }
+            try { new String(Symbol("d")); } catch (error) { newStringThrew = error instanceof TypeError; }
+
+            var formattedSymbol = String(Symbol("e"));
+        JS;
+
+        run_test(code);
+        expect_global("leftConcatThrew", .BOOLEAN, true);
+        expect_global("rightConcatThrew", .BOOLEAN, true);
+        expect_global("leftPrimitiveThrew", .BOOLEAN, true);
+        expect_global("rightPrimitiveThrew", .BOOLEAN, true);
+        expect_global("templateThrew", .BOOLEAN, true);
+        expect_global("newStringThrew", .BOOLEAN, true);
+        expect_global("formattedSymbol", .STRING, "Symbol(e)");
+    });
 }

@@ -1484,6 +1484,10 @@ abstract_to_string :: (vm: *Vm, value: Value) -> string {
     primitive := to_primitive(vm, value, .STRING);
 
     if vm.has_exception return "";
+    if primitive.type == .SYMBOL {
+        throw_exception(vm, "TypeError: Cannot convert a Symbol value to a string");
+        return "";
+    }
 
     return value_to_string(vm, primitive);
 }
@@ -1548,6 +1552,11 @@ values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .STRING || primitive_b.type == .STRING {
+        if primitive_a.type == .SYMBOL || primitive_b.type == .SYMBOL {
+            throw_exception(vm, "TypeError: Cannot convert a Symbol value to a string");
+            return .{};
+        }
+
         if vm.gc.allocated_string_count > 10000 {
             collect_garbage_major(vm);
         }
@@ -3224,9 +3233,11 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             vm.current_pc       = pc_pointer;
                             registers_data[instruction.dest] = get_property_or_undefined(vm, object, symbol_name, has_receiver = true, receiver = value.*);
                         } else {
+                            property_key := value_to_property_key(vm, property.*);
+                            if vm.has_exception break;
                             vm.current_function = function;
                             vm.current_pc       = pc_pointer;
-                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, abstract_to_string(vm, property.*), has_receiver = true, receiver = value.*);
+                            registers_data[instruction.dest] = get_property_or_undefined(vm, object, property_key, has_receiver = true, receiver = value.*);
                         }
                     } else if value.type == .STRING {
                         if property.type == .NUMBER {
@@ -3314,7 +3325,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                             raw_name  = prop_name;
                             if vm.has_exception break;
                         } else {
-                            prop_name = abstract_to_string(vm, property.*);
+                            prop_name = value_to_property_key(vm, property.*);
                             raw_name  = prop_name;
                             if vm.has_exception break;
                         }

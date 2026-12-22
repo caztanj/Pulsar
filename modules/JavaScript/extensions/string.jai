@@ -40,8 +40,12 @@ string_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
     string_value := "";
 
     if arguments.count > 0 {
-        string_value = abstract_to_string(vm, arguments[0]);
-        if vm.has_exception return .{};
+        if !is_new && arguments[0].type == .SYMBOL {
+            string_value = allocate_string(vm, value_to_string(vm, arguments[0]));
+        } else {
+            string_value = abstract_to_string(vm, arguments[0]);
+            if vm.has_exception return .{};
+        }
     }
 
     if is_new {
