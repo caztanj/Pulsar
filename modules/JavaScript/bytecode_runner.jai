@@ -558,7 +558,7 @@ values_strict_equal :: (a: Value, b: Value) -> bool {
         case .NATIVE_FUNCTION; return false;
         case .GENERATOR;       return false;
         case .SYMBOL;          return false;
-        case .BIGINT;          return a.bigint_val == b.bigint_val;
+        case .BIGINT;          return big_int_equals(a.big_integer, b.big_integer);
     }
 
     return false;
@@ -854,7 +854,10 @@ value_to_string :: (vm: *Vm, value: Value) -> string {
         case .FUNCTION;        return "[object Function]";
         case .NATIVE_FUNCTION; return "[object NativeFunction]";
         case .GENERATOR;       return "[object Generator]";
-        case .BIGINT;          return tprint("%", value.bigint_val);
+        case .BIGINT;
+            formatted := format_big_int_to_string(value.big_integer, 10);
+            if vm return allocate_string(vm, formatted);
+            return formatted;
         case .EMPTY;           return "empty";
     }
 }
@@ -1581,7 +1584,7 @@ values_addition :: (vm: *Vm, a: Value, b: Value) -> Value {
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
         if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
-            return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val + primitive_b.bigint_val };
+            return .{ type = .BIGINT, big_integer = big_int_add(vm, primitive_a.big_integer, primitive_b.big_integer) };
         }
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
@@ -1607,7 +1610,7 @@ values_subtraction :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val - primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, big_integer = big_int_subtract(vm, primitive_a.big_integer, primitive_b.big_integer) };
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1624,7 +1627,7 @@ values_multiply :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val * primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, big_integer = big_int_multiply(vm, primitive_a.big_integer, primitive_b.big_integer) };
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1642,19 +1645,9 @@ values_exponentiation :: (vm: *Vm, a: Value, b: Value) -> Value {
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
         if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
-            if primitive_b.bigint_val < 0 {
-                throw_exception(vm, "RangeError: Exponent must be positive");
-                return .{};
-            }
-            result_bigint: s64 = 1;
-            base_bigint := primitive_a.bigint_val;
-            exponent := primitive_b.bigint_val;
-            while exponent > 0 {
-                if exponent & 1 result_bigint *= base_bigint;
-                base_bigint *= base_bigint;
-                exponent >>= 1;
-            }
-            return .{ type = .BIGINT, bigint_val = result_bigint };
+            result_big_integer, ok := big_int_exponentiate(vm, primitive_a.big_integer, primitive_b.big_integer);
+            if !ok return .{};
+            return .{ type = .BIGINT, big_integer = result_big_integer };
         }
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
@@ -1673,11 +1666,11 @@ values_divide :: (vm: *Vm, a: Value, b: Value) -> Value {
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
         if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
-            if primitive_b.bigint_val == 0 {
+            if big_int_is_zero(primitive_b.big_integer) {
                 throw_exception(vm, "RangeError: Division by zero");
                 return .{};
             }
-            return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val / primitive_b.bigint_val };
+            return .{ type = .BIGINT, big_integer = big_int_divide(vm, primitive_a.big_integer, primitive_b.big_integer) };
         }
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
@@ -1696,11 +1689,11 @@ values_modulo :: (vm: *Vm, a: Value, b: Value) -> Value {
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
         if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
-            if primitive_b.bigint_val == 0 {
+            if big_int_is_zero(primitive_b.big_integer) {
                 throw_exception(vm, "RangeError: Division by zero");
                 return .{};
             }
-            return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val % primitive_b.bigint_val };
+            return .{ type = .BIGINT, big_integer = big_int_modulo(vm, primitive_a.big_integer, primitive_b.big_integer) };
         }
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
@@ -1718,7 +1711,7 @@ values_bitwise_and :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val & primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, big_integer = big_int_bitwise_and(vm, primitive_a.big_integer, primitive_b.big_integer) };
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1755,7 +1748,7 @@ values_bitwise_or :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val | primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, big_integer = big_int_bitwise_or(vm, primitive_a.big_integer, primitive_b.big_integer) };
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1775,7 +1768,7 @@ values_bitwise_xor :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val ^ primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, big_integer = big_int_bitwise_xor(vm, primitive_a.big_integer, primitive_b.big_integer) };
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1795,7 +1788,11 @@ values_left_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val << primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
+            result_big_integer := big_int_left_shift(vm, primitive_a.big_integer, primitive_b.big_integer);
+            if vm.has_exception return .{};
+            return .{ type = .BIGINT, big_integer = result_big_integer };
+        }
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1815,7 +1812,11 @@ values_right_shift :: (vm: *Vm, a: Value, b: Value) -> Value {
     if vm.has_exception return .{};
 
     if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
-        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return .{ type = .BIGINT, bigint_val = primitive_a.bigint_val >> primitive_b.bigint_val };
+        if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT {
+            result_big_integer := big_int_right_shift(vm, primitive_a.big_integer, primitive_b.big_integer);
+            if vm.has_exception return .{};
+            return .{ type = .BIGINT, big_integer = result_big_integer };
+        }
         throw_exception(vm, "TypeError: Cannot mix BigInt and other types, use explicit conversions");
         return .{};
     }
@@ -1852,6 +1853,45 @@ compare_strings :: (string_a: string, string_b: string) -> int {
     return string_a.count - string_b.count;
 }
 
+compare_big_int_primitives :: (left: Value, right: Value) -> ordering: int, is_unordered: bool {
+    if left.type == .BIGINT && right.type == .BIGINT {
+        return big_int_compare(left.big_integer, right.big_integer), false;
+    }
+
+    if left.type == .BIGINT {
+        if right.type == .NUMBER {
+            ordering, is_unordered := big_int_compare_number(left.big_integer, right.number);
+            return ordering, is_unordered;
+        }
+        if right.type == .BOOLEAN {
+            ordering, is_unordered := big_int_compare_number(left.big_integer, ifx right.boolean then 1.0 else 0.0);
+            return ordering, is_unordered;
+        }
+        if right.type == .STRING {
+            is_negative, limbs, ok := parse_string_to_big_int_limbs(right.s);
+            if !ok return 0, true;
+            return big_int_compare_with_limbs(left.big_integer, is_negative, limbs), false;
+        }
+        return 0, true;
+    }
+
+    if left.type == .NUMBER {
+        ordering, is_unordered := big_int_compare_number(right.big_integer, left.number);
+        return -ordering, is_unordered;
+    }
+    if left.type == .BOOLEAN {
+        ordering, is_unordered := big_int_compare_number(right.big_integer, ifx left.boolean then 1.0 else 0.0);
+        return -ordering, is_unordered;
+    }
+    if left.type == .STRING {
+        is_negative, limbs, ok := parse_string_to_big_int_limbs(left.s);
+        if !ok return 0, true;
+        return -big_int_compare_with_limbs(right.big_integer, is_negative, limbs), false;
+    }
+
+    return 0, true;
+}
+
 values_less_than :: (vm: *Vm, a: Value, b: Value) -> bool {
     if a.type == .NUMBER && b.type == .NUMBER {
         if isnan(a.number) || isnan(b.number) return false;
@@ -1863,7 +1903,10 @@ values_less_than :: (vm: *Vm, a: Value, b: Value) -> bool {
     if vm.has_exception return false;
 
     if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) < 0;
-    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val < primitive_b.bigint_val;
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        ordering, is_unordered := compare_big_int_primitives(primitive_a, primitive_b);
+        return !is_unordered && ordering < 0;
+    }
     na := abstract_to_number(vm, primitive_a);
     nb := abstract_to_number(vm, primitive_b);
     if isnan(na) || isnan(nb) return false;
@@ -1881,7 +1924,10 @@ values_greater_than :: (vm: *Vm, a: Value, b: Value) -> bool {
     if vm.has_exception return false;
 
     if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) > 0;
-    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val > primitive_b.bigint_val;
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        ordering, is_unordered := compare_big_int_primitives(primitive_a, primitive_b);
+        return !is_unordered && ordering > 0;
+    }
     na := abstract_to_number(vm, primitive_a);
     nb := abstract_to_number(vm, primitive_b);
     if isnan(na) || isnan(nb) return false;
@@ -1899,7 +1945,10 @@ values_less_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
     if vm.has_exception return false;
 
     if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) <= 0;
-    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val <= primitive_b.bigint_val;
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        ordering, is_unordered := compare_big_int_primitives(primitive_a, primitive_b);
+        return !is_unordered && ordering <= 0;
+    }
     na := abstract_to_number(vm, primitive_a);
     nb := abstract_to_number(vm, primitive_b);
     if isnan(na) || isnan(nb) return false;
@@ -1917,7 +1966,10 @@ values_greater_than_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
     if vm.has_exception return false;
 
     if primitive_a.type == .STRING && primitive_b.type == .STRING return compare_strings(primitive_a.s, primitive_b.s) >= 0;
-    if primitive_a.type == .BIGINT && primitive_b.type == .BIGINT return primitive_a.bigint_val >= primitive_b.bigint_val;
+    if primitive_a.type == .BIGINT || primitive_b.type == .BIGINT {
+        ordering, is_unordered := compare_big_int_primitives(primitive_a, primitive_b);
+        return !is_unordered && ordering >= 0;
+    }
     na := abstract_to_number(vm, primitive_a);
     nb := abstract_to_number(vm, primitive_b);
     if isnan(na) || isnan(nb) return false;
@@ -1951,16 +2003,22 @@ values_equal :: (vm: *Vm, a: Value, b: Value) -> bool {
     if b.type == .BOOLEAN return values_equal(vm, a, .{ type = .NUMBER, number = ifx b.boolean 1.0 else 0.0 });
 
     if a.type == .BIGINT && b.type == .STRING {
-        bigint_value, ok := parse_string_to_bigint(b.s);
-        return ok && a.bigint_val == bigint_value;
+        is_negative, limbs, ok := parse_string_to_big_int_limbs(b.s);
+        return ok && big_int_compare_with_limbs(a.big_integer, is_negative, limbs) == 0;
     }
     if a.type == .STRING && b.type == .BIGINT {
-        bigint_value, ok := parse_string_to_bigint(a.s);
-        return ok && bigint_value == b.bigint_val;
+        is_negative, limbs, ok := parse_string_to_big_int_limbs(a.s);
+        return ok && big_int_compare_with_limbs(b.big_integer, is_negative, limbs) == 0;
     }
 
-    if a.type == .BIGINT && b.type == .NUMBER return cast(float64) a.bigint_val == b.number;
-    if a.type == .NUMBER && b.type == .BIGINT return a.number == cast(float64) b.bigint_val;
+    if a.type == .BIGINT && b.type == .NUMBER {
+        ordering, is_unordered := big_int_compare_number(a.big_integer, b.number);
+        return !is_unordered && ordering == 0;
+    }
+    if a.type == .NUMBER && b.type == .BIGINT {
+        ordering, is_unordered := big_int_compare_number(b.big_integer, a.number);
+        return !is_unordered && ordering == 0;
+    }
 
     return false;
 }
@@ -1986,7 +2044,7 @@ is_truthy :: (value: Value) -> bool {
         case .STRING;          return value.s.count > 0;
         case .GENERATOR;       return true;
         case .SYMBOL;          return true;
-        case .BIGINT;          return value.bigint_val != 0;
+        case .BIGINT;          return !big_int_is_zero(value.big_integer);
         case .EMPTY;           return false;
     }
 
@@ -2080,16 +2138,16 @@ get_typed_array_length :: inline (object: *Gc_Object) -> int {
     return length / element_size;
 }
 
-get_typed_array_value :: inline (object: *Gc_Object, index: int) -> Value {
+get_typed_array_value :: inline (vm: *Vm, object: *Gc_Object, index: int) -> Value {
     if object.kind == .BIGINT64_ARRAY || object.kind == .BIGUINT64_ARRAY {
         data, _ := get_typed_array_buffer_data(object);
-        if !data return .{ type = .BIGINT, bigint_val = 0 };
+        if !data return .{ type = .BIGINT, big_integer = big_int_from_s64(vm, 0) };
         total_length := get_typed_array_length(object);
-        if index < 0 || index >= total_length return .{ type = .BIGINT, bigint_val = 0 };
+        if index < 0 || index >= total_length return .{ type = .BIGINT, big_integer = big_int_from_s64(vm, 0) };
         if object.kind == .BIGINT64_ARRAY {
-            return .{ type = .BIGINT, bigint_val = (cast(*s64) data)[index] };
+            return .{ type = .BIGINT, big_integer = big_int_from_s64(vm, (cast(*s64) data)[index]) };
         }
-        return .{ type = .BIGINT, bigint_val = cast,no_check(s64) (cast(*u64) data)[index] };
+        return .{ type = .BIGINT, big_integer = big_int_from_u64(vm, (cast(*u64) data)[index]) };
     }
 
     return .{ type = .NUMBER, number = get_typed_array_element(object, index) };
@@ -2101,11 +2159,12 @@ set_typed_array_value :: inline (object: *Gc_Object, index: int, value: Value) {
         if !data return;
         total_length := get_typed_array_length(object);
         if index < 0 || index >= total_length return;
-        integer_value := ifx value.type == .BIGINT then value.bigint_val else cast,no_check(s64) value_to_number(value);
         if object.kind == .BIGINT64_ARRAY {
+            integer_value := ifx value.type == .BIGINT then big_int_to_s64(value.big_integer) else cast,no_check(s64) value_to_number(value);
             (cast(*s64) data)[index] = integer_value;
         } else {
-            (cast(*u64) data)[index] = cast,no_check(u64) integer_value;
+            unsigned_value := ifx value.type == .BIGINT then big_int_to_u64(value.big_integer) else cast,no_check(u64) cast,no_check(s64) value_to_number(value);
+            (cast(*u64) data)[index] = unsigned_value;
         }
         return;
     }
@@ -3036,6 +3095,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         registers_data[instruction.dest] = get_property_or_undefined(vm, vm.number_prototype, property_name, instruction.imm);
                     } else if value.type == .BOOLEAN {
                         registers_data[instruction.dest] = get_property_or_undefined(vm, vm.boolean_prototype, property_name, instruction.imm);
+                    } else if value.type == .BIGINT {
+                        registers_data[instruction.dest] = get_property_or_undefined(vm, vm.bigint_prototype, property_name, instruction.imm, has_receiver = true, receiver = value.*);
                     } else {
                         registers_data[instruction.dest] = .{ type = .UNDEFINED };
                     }
@@ -3132,7 +3193,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                     if is_typed_array(object.kind) {
                                         length := get_typed_array_length(object);
                                         if index >= 0 && index < length {
-                                            registers_data[instruction.dest] = get_typed_array_value(object, index);
+                                            registers_data[instruction.dest] = get_typed_array_value(vm, object, index);
                                         } else {
                                             registers_data[instruction.dest] = .{ type = .UNDEFINED };
                                         }
@@ -3544,8 +3605,8 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     if vm.has_exception break;
 
                     if primitive_value.type == .BIGINT {
-                        registers_data[instruction.dest].type       = .BIGINT;
-                        registers_data[instruction.dest].bigint_val = -primitive_value.bigint_val;
+                        registers_data[instruction.dest].type        = .BIGINT;
+                        registers_data[instruction.dest].big_integer = big_int_negate(vm, primitive_value.big_integer);
                     } else {
                         number_value := abstract_to_number(vm, primitive_value);
                         if vm.has_exception break;
@@ -3778,6 +3839,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     if v.type == .NUMBER {
                         v.number += 1;
+                    } else if v.type == .BIGINT {
+                        one_big_integer := big_int_from_s64(vm, 1);
+                        registers_data[instruction.imm] = .{ type = .BIGINT, big_integer = big_int_add(vm, v.big_integer, one_big_integer) };
                     } else {
                         one := Value.{ type = .NUMBER, number = 1 };
 
@@ -3792,6 +3856,9 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
 
                     if v.type == .NUMBER {
                         v.number -= 1;
+                    } else if v.type == .BIGINT {
+                        one_big_integer := big_int_from_s64(vm, 1);
+                        registers_data[instruction.imm] = .{ type = .BIGINT, big_integer = big_int_subtract(vm, v.big_integer, one_big_integer) };
                     } else {
                         one := Value.{ type = .NUMBER, number = 1 };
 
@@ -4282,7 +4349,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         index  := cast(int) index_reg.number;
 
                         if index < get_typed_array_length(object) {
-                            registers_data[instruction.dest] = get_typed_array_value(object, index);
+                            registers_data[instruction.dest] = get_typed_array_value(vm, object, index);
                             index_reg.number += 1.0;
                         } else {
                             pc_pointer = instructions_pointer + instruction.imm;

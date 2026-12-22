@@ -641,4 +641,39 @@ test_vm_basic :: () {
         expect_global("deletedLocalFunction", .BOOLEAN, true);
         expect_global("deletedLocalFunctionMissing", .BOOLEAN, true);
     });
+
+    test("supports arbitrary-precision BigInt arithmetic, bitwise operations, and string conversion", () => {
+        code := #string JS
+            var positiveString = 123456789000000000000000n + "";
+            var negativeString = "" + -123456789000000000000000n;
+            var hexSumMatches = (0xFEDCBA9876543210n + 0xFEDCBA9876543210n) === 0x1FDB97530ECA86420n;
+            var differenceMatches = (100000000000000000000000n - 123456789000000000000000n) === -23456789000000000000000n;
+            var productMatches = (100000000000000000000n * 100000000000000000000n) === 10000000000000000000000000000000000000000n;
+            var quotientMatches = (10000000000000000000000000000000000000000n / 100000000000000000000n) === 100000000000000000000n;
+            var remainderMatches = (123456789000000000000007n % 100000000000000000000000n) === 23456789000000000000007n;
+            var powerMatches = (2n ** 100n) === 1267650600228229401496703205376n;
+            var bitwiseMatches = (((1n << 80n) | 5n) >> 1n) === ((1n << 79n) | 2n);
+            var negativeShiftMatches = (-5n >> 1n) === -3n;
+            var bitwiseAndOrXorMatches = ((0xFFFFFFFFFFFFFFFF00n & 0xFFFFFFFFFFFFFFFF0Fn) === 0xFFFFFFFFFFFFFFFF00n) && ((0x1n << 70n) ^ (0x1n << 70n)) === 0n;
+            var hexToString = 0x1FDB97530ECA86420n.toString(16);
+            var fromFloatMatches = BigInt(1e20) === 100000000000000000000n;
+            var compareWithNumber = (100000000000000000000n == 1e20) && (100000000000000000001n > 1e20);
+        JS;
+
+        run_test(code);
+        expect_global("positiveString", .STRING, "123456789000000000000000");
+        expect_global("negativeString", .STRING, "-123456789000000000000000");
+        expect_global("hexSumMatches", .BOOLEAN, true);
+        expect_global("differenceMatches", .BOOLEAN, true);
+        expect_global("productMatches", .BOOLEAN, true);
+        expect_global("quotientMatches", .BOOLEAN, true);
+        expect_global("remainderMatches", .BOOLEAN, true);
+        expect_global("powerMatches", .BOOLEAN, true);
+        expect_global("bitwiseMatches", .BOOLEAN, true);
+        expect_global("negativeShiftMatches", .BOOLEAN, true);
+        expect_global("bitwiseAndOrXorMatches", .BOOLEAN, true);
+        expect_global("hexToString", .STRING, "1fdb97530eca86420");
+        expect_global("fromFloatMatches", .BOOLEAN, true);
+        expect_global("compareWithNumber", .BOOLEAN, true);
+    });
 }

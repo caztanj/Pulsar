@@ -157,7 +157,11 @@ tokenize :: (code: string) -> error: bool, error_message: string, [] Token {
 
             while cursor < end_pointer {
                 character := cursor.*;
-                if is_alnum(character) || character == #char "." || character == #char "_" {
+                if character == #char "n" {
+                    cursor += 1;
+                    column += 1;
+                    break;
+                } else if is_alnum(character) || character == #char "." || character == #char "_" {
                     cursor += 1;
                     column += 1;
                 } else if (character == #char "-" || character == #char "+") && cursor > start_pointer && ((cursor-1).* == #char "e" || (cursor-1).* == #char "E") {

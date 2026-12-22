@@ -136,12 +136,12 @@ typed_array_constructor_impl :: (vm: *Vm, this: Value, arguments: [] Value, is_n
                 if kind == .BIGINT64_ARRAY {
                     for element_index: 0..length-1 {
                         element_value := first_argument.object.elements[element_index];
-                        (cast(*s64) buffer)[element_index] = ifx element_value.type == .BIGINT then element_value.bigint_val else cast(s64) value_to_number(element_value);
+                        (cast(*s64) buffer)[element_index] = ifx element_value.type == .BIGINT then big_int_to_s64(element_value.big_integer) else cast(s64) value_to_number(element_value);
                     }
                 } else if kind == .BIGUINT64_ARRAY {
                     for element_index: 0..length-1 {
                         element_value := first_argument.object.elements[element_index];
-                        (cast(*u64) buffer)[element_index] = ifx element_value.type == .BIGINT then cast,no_check(u64) element_value.bigint_val else cast,no_check(u64) cast,no_check(s64) value_to_number(element_value);
+                        (cast(*u64) buffer)[element_index] = ifx element_value.type == .BIGINT then big_int_to_u64(element_value.big_integer) else cast,no_check(u64) cast,no_check(s64) value_to_number(element_value);
                     }
                 } else {
                     for element_index: 0..length-1 {

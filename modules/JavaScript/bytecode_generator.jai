@@ -147,6 +147,12 @@ deinit :: (program: *Bytecode_Program) {
         array_free(info.local_levels);
     }
 
+    for program.constants {
+        if it.type == .BIGINT && it.big_integer && it.big_integer.magic == 0 {
+            free(it.big_integer);
+        }
+    }
+
     array_free(program.functions);
     array_free(program.constants);
     array_free(program.globals);
@@ -319,7 +325,7 @@ operator == :: (a: Value, b: Value) -> bool {
         case .STRING;          return a.s                    == b.s;
         case .GENERATOR;       return a.generator_object     == b.generator_object;
         case .SYMBOL;          return a.symbol_object        == b.symbol_object;
-        case .BIGINT;          return a.bigint_val           == b.bigint_val;
+        case .BIGINT;          return big_int_equals(a.big_integer, b.big_integer);
         case .EMPTY;           return true;
     }
 }
@@ -604,7 +610,7 @@ Value :: struct {
         .GENERATOR       ,, generator_object: *Gc_Object;
         .NATIVE_FUNCTION ,, native_function:  Native_Function;
         .SYMBOL          ,, symbol_object:    *Gc_Object;
-        .BIGINT          ,, bigint_val:       s64;
+        .BIGINT          ,, big_integer:      *Gc_Big_Int;
     }
 }
 
@@ -3548,8 +3554,9 @@ emit_expression :: (generator: *Bytecode_Generator, node: *Ast_Node, force_new_r
         case .LITERAL_BIGINT;
             literal_bigint := cast(*Ast_Literal_BigInt) node;
             index          := generator.program.constants.count;
+            is_negative, limbs, _ := parse_string_to_big_int_limbs(literal_bigint.digits_text, allow_sign = false);
 
-            array_add(*generator.program.constants, .{ type = .BIGINT, bigint_val = literal_bigint.value });
+            array_add(*generator.program.constants, .{ type = .BIGINT, big_integer = allocate_big_int_standalone(is_negative, limbs) });
 
             register := allocate_register(generator, destination_register);
 

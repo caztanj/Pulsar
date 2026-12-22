@@ -14,7 +14,7 @@ print :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool = false) -> Va
             case .SYMBOL;
                 if it.symbol_object.primitive_value.type == .STRING print("Symbol(%)", it.symbol_object.primitive_value.s);
                 else print("Symbol()");
-            case .BIGINT;          print("%n", it.bigint_val);
+            case .BIGINT;          print("%n", format_big_int_to_string(it.big_integer, 10));
             case .EMPTY;           print("<empty>");
         }
 

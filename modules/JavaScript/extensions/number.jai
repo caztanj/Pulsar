@@ -91,7 +91,7 @@ number_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
         if vm.has_exception return .{};
 
         if primitive_value.type == .BIGINT {
-            number_value = cast(float64) primitive_value.bigint_val;
+            number_value = big_int_to_float64(primitive_value.big_integer);
         } else {
             number_value = abstract_to_number(vm, primitive_value);
             if vm.has_exception return .{};

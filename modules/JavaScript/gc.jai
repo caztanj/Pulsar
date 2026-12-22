@@ -154,9 +154,13 @@ collect_garbage_major :: (vm: *Vm) {
 
     sweep_environments(vm, true);
     sweep_strings(vm);
+    sweep_big_integers(vm);
 
     if vm.gc.allocated_string_count >= vm.gc.string_threshold / 2 {
         vm.gc.string_threshold = max(10000, vm.gc.allocated_string_count * 2);
+    }
+    if vm.gc.allocated_big_integer_count >= vm.gc.big_integer_threshold / 2 {
+        vm.gc.big_integer_threshold = max(10000, vm.gc.allocated_big_integer_count * 2);
     }
 
     #if TRACE_GARBAGE_COLLECTION {
@@ -293,6 +297,10 @@ Gc :: struct {
     allocated_strings: *String_Header;
     allocated_string_count: int;
     string_threshold:       int;
+
+    allocated_big_integers:      *Gc_Big_Int;
+    allocated_big_integer_count: int;
+    big_integer_threshold:       int;
 }
 
 #scope_module
@@ -309,6 +317,9 @@ init_gc :: (gc: *Gc) {
     gc.allocated_strings      = null;
     gc.allocated_string_count = 0;
     gc.string_threshold       = 10000;
+    gc.allocated_big_integers      = null;
+    gc.allocated_big_integer_count = 0;
+    gc.big_integer_threshold       = 10000;
 }
 
 allocate_environment :: inline (vm: *Vm) -> *Environment {
@@ -596,6 +607,10 @@ mark_value :: (vm: *Vm, value: Value, $is_minor: bool = false) {
                     header.marked = true;
                 }
             }
+        case .BIGINT;
+            if value.big_integer && value.big_integer.magic == BIG_INT_GC_MAGIC {
+                value.big_integer.marked = true;
+            }
     }
 }
 
@@ -623,6 +638,26 @@ sweep_strings :: (vm: *Vm) {
             current_string.marked = false;
         }
         current_string = next;
+    }
+}
+
+sweep_big_integers :: (vm: *Vm) {
+    push_allocator(context.default_allocator);
+    current_big_integer := vm.gc.allocated_big_integers;
+    while current_big_integer {
+        next := current_big_integer.next;
+        if !current_big_integer.marked {
+            if current_big_integer.previous current_big_integer.previous.next = current_big_integer.next;
+            else vm.gc.allocated_big_integers = current_big_integer.next;
+
+            if current_big_integer.next current_big_integer.next.previous = current_big_integer.previous;
+
+            free(current_big_integer);
+            vm.gc.allocated_big_integer_count -= 1;
+        } else {
+            current_big_integer.marked = false;
+        }
+        current_big_integer = next;
     }
 }
 

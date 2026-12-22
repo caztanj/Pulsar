@@ -228,8 +228,8 @@ Ast_Literal_Number :: struct {
 
 Ast_Literal_BigInt :: struct {
     using #as base: Ast_Node;
-    value: s64;
-    text:  string;
+    digits_text: string;
+    text:        string;
 }
 
 Ast_Literal_String :: struct {
@@ -2171,9 +2171,13 @@ parse_primary :: (parser: *Parser) -> *Ast_Node {
             node.column = token.column;
             slice_text := clean_text;
             slice_text.count -= 1;
-            value, _ := parse_string_to_bigint(slice_text);
-            node.value  = value;
-            node.text   = token.text;
+            _, _, valid := parse_string_to_big_int_limbs(slice_text, allow_sign = false);
+            if !valid {
+                report_parse_error(parser, token, "Invalid BigInt literal");
+                return null;
+            }
+            node.digits_text = slice_text;
+            node.text        = token.text;
             return xx node;
         }
 

@@ -17,34 +17,35 @@ bigint_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
         return .{};
     }
 
-    if arguments.count == 0 return .{ type = .BIGINT, bigint_val = 0 };
+    if arguments.count == 0 return .{ type = .BIGINT, big_integer = big_int_from_s64(vm, 0) };
 
     primitive := to_primitive(vm, arguments[0], .NUMBER);
     if vm.has_exception return .{};
 
     if primitive.type == {
         case .NUMBER;
-            if isnan(primitive.number) || isinf(primitive.number) || (cast(float64) (cast(s64) primitive.number) != primitive.number) {
+            result_big_integer, ok := big_int_from_float64(vm, primitive.number);
+            if !ok {
                 throw_exception(vm, "RangeError: The number cannot be converted to a BigInt because it is not an integer");
                 return .{};
             }
 
-            return .{ type = .BIGINT, bigint_val = cast(s64) primitive.number };
+            return .{ type = .BIGINT, big_integer = result_big_integer };
 
         case .BOOLEAN;
-            return .{ type = .BIGINT, bigint_val = ifx primitive.boolean then 1 else 0 };
+            return .{ type = .BIGINT, big_integer = big_int_from_s64(vm, ifx primitive.boolean then 1 else 0) };
 
         case .BIGINT;
             return primitive;
 
         case .STRING;
-            value, success := parse_string_to_bigint(primitive.s);
+            is_negative, limbs, success := parse_string_to_big_int_limbs(primitive.s);
             if !success {
                 throw_exception(vm, "SyntaxError: Cannot convert string to BigInt");
                 return .{};
             }
 
-            return .{ type = .BIGINT, bigint_val = value };
+            return .{ type = .BIGINT, big_integer = allocate_big_int(vm, is_negative, limbs) };
 
         case .SYMBOL;
             throw_exception(vm, "TypeError: Cannot convert a Symbol value to a BigInt");
@@ -59,7 +60,7 @@ bigint_constructor :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) 
             return .{};
     }
 
-    return .{ type = .BIGINT, bigint_val = 0 };
+    return .{ type = .BIGINT, big_integer = big_int_from_s64(vm, 0) };
 }
 
 bigint_this_value :: (vm: *Vm, this: Value) -> Value, error: bool {
@@ -72,38 +73,6 @@ bigint_this_value :: (vm: *Vm, this: Value) -> Value, error: bool {
     throw_exception(vm, "TypeError: BigInt.prototype method called on incompatible receiver");
 
     return .{}, true;
-}
-
-format_bigint_radix :: (vm: *Vm, number: s64, radix: int) -> string {
-    if number == 0 return "0";
-
-    digits := "0123456789abcdefghijklmnopqrstuvwxyz";
-    is_negative := number < 0;
-
-    unsigned_number: u64 = cast(u64) (ifx is_negative then -number else number);
-
-    buffer: [65] u8;
-
-    index     := 65;
-    radix_unsigned_64 := cast(u64) radix;
-
-    while unsigned_number > 0 {
-        remainder := unsigned_number % radix_unsigned_64;
-        unsigned_number /= radix_unsigned_64;
-        index -= 1;
-        buffer[index] = digits[remainder];
-    }
-
-    if is_negative {
-        index -= 1;
-        buffer[index] = "-";
-    }
-
-    result_string: string;
-    result_string.data = buffer.data + index;
-    result_string.count = 65 - index;
-
-    return allocate_string(vm, result_string);
 }
 
 bigint_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Value {
@@ -125,7 +94,7 @@ bigint_to_string :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) ->
         }
     }
 
-    result := format_bigint_radix(vm, value.bigint_val, radix);
+    result := allocate_string(vm, format_big_int_to_string(value.big_integer, radix));
 
     return .{ type = .STRING, s = result };
 }

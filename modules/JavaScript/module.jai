@@ -135,6 +135,7 @@ Permission :: enum_flags {
 
 #load "ast.jai";
 #load "ast_rewriter.jai";
+#load "big_int.jai";
 #load "bytecode_generator.jai";
 #load "bytecode_rewriter.jai";
 #load "bytecode_runner.jai";
