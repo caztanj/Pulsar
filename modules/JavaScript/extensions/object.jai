@@ -244,40 +244,51 @@ object_keys :: (vm: *Vm, this: Value, arguments: [] Value, is_new: bool) -> Valu
     object := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
     if !object return .{ type = .ARRAY, object = result };
 
+    seen_keys: Table(string, bool);
+    seen_keys.allocator = temp;
+
     for object.elements {
-        if it.type == .UNDEFINED || it.type == .EMPTY continue;
+        if it.type == .EMPTY continue;
+        element_key := allocate_string(vm, tprint("%", it_index));
         if object.shape && object.shape.has_attributes {
-            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", tprint("%", it_index)));
+            found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", element_key));
             if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
         }
-        value := Value.{
-            type = .STRING,
-            s    = tprint("%", it_index),
-        };
-
-        array_add(*result.elements, value);
+        if !table_contains(*seen_keys, element_key) {
+            array_add(*result.elements, Value.{ type = .STRING, s = element_key });
+            table_add(*seen_keys, element_key, true);
+        }
     }
 
     if object.shape {
         for object.shape.property_names {
             if starts_with(it, "@@") || starts_with(it, "attr_") continue;
-            if object.shape.has_accessors && (ends_with(it, "__getter__") || ends_with(it, "__setter__")) continue;
-            if it == "cause" || it == "message" || it == "name" || it == "length" || it == "prototype" || it == "constructor" continue;
+            if it_index >= object.fields.count || object.fields[it_index].type == .EMPTY continue;
 
-            if object.shape.has_attributes {
-                found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", it));
-                if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN && !enumerable_attribute_value.boolean continue;
+            property_name := it;
+            if object.shape.has_accessors {
+                if ends_with(it, "__getter__") || ends_with(it, "__setter__") {
+                    property_name = slice(it, 0, it.count - 10);
+                }
             }
 
-            if it_index >= object.fields.count continue;
-            if object.fields[it_index].type == .UNDEFINED continue;
+            is_enumerable := true;
+            if property_name == "cause" || property_name == "message" || property_name == "name" || property_name == "length" || property_name == "prototype" || property_name == "constructor" {
+                is_enumerable = false;
+            }
 
-            value := Value.{
-                type = .STRING,
-                s    = it,
-            };
+            if object.shape.has_attributes {
+                found_enumerable_attribute, enumerable_attribute_value := lookup_property(vm, object, make_attr_name("attr_enumerable_", property_name));
+                if found_enumerable_attribute && enumerable_attribute_value.type == .BOOLEAN {
+                    is_enumerable = enumerable_attribute_value.boolean;
+                }
+            }
 
-            array_add(*result.elements, value);
+            if !is_enumerable continue;
+            if !table_contains(*seen_keys, property_name) {
+                array_add(*result.elements, Value.{ type = .STRING, s = property_name });
+                table_add(*seen_keys, property_name, true);
+            }
         }
     }
 

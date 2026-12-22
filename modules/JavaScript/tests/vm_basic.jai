@@ -710,4 +710,97 @@ test_vm_basic :: () {
         expect_global("newStringThrew", .BOOLEAN, true);
         expect_global("formattedSymbol", .STRING, "Symbol(e)");
     });
+
+    test("spreads iterables via iterator protocol and copies own enumerable data properties", () => {
+        code := #string JS
+            var generatorThrew = false;
+            try {
+                [0, ...function*() { throw new Error("boom"); }()];
+            } catch (error) {
+                generatorThrew = error.message === "boom";
+            }
+
+            function* yieldValues() {
+                yield 1;
+                yield 2;
+            }
+            var yielded = [0, ...yieldValues()];
+            var yieldedValid = yielded.length === 3 && yielded[0] === 0 && yielded[1] === 1 && yielded[2] === 2;
+
+            var customIterable = {};
+            customIterable[Symbol.iterator] = function() {
+                var count = 0;
+                return {
+                    next: function() {
+                        count += 1;
+                        return { done: count === 3, value: count * 10 };
+                    }
+                };
+            };
+            var customSpread = [1, ...customIterable];
+            var customSpreadValid = customSpread.length === 3 && customSpread[0] === 1 && customSpread[1] === 10 && customSpread[2] === 20;
+
+            var nullIterator = {};
+            Object.defineProperty(nullIterator, Symbol.iterator, { get: function() { return null; } });
+            var nullIteratorThrew = false;
+            try { [0, ...nullIterator]; } catch (error) { nullIteratorThrew = error instanceof TypeError; }
+
+            var getterThrowIterator = {};
+            Object.defineProperty(getterThrowIterator, Symbol.iterator, { get: function() { throw new RangeError("getter"); } });
+            var getterIteratorThrew = false;
+            try { [0, ...getterThrowIterator]; } catch (error) { getterIteratorThrew = error instanceof RangeError; }
+
+            var stepThrowIterator = {};
+            stepThrowIterator[Symbol.iterator] = function() { return { next: function() { throw new RangeError("step"); } }; };
+            var stepIteratorThrew = false;
+            try { [0, ...stepThrowIterator]; } catch (error) { stepIteratorThrew = error instanceof RangeError; }
+
+            var valueThrowIterator = {};
+            var poisoned = Object.defineProperty({}, "value", { get: function() { throw new RangeError("value"); } });
+            valueThrowIterator[Symbol.iterator] = function() { return { next: function() { return poisoned; } }; };
+            var valueIteratorThrew = false;
+            try { [0, ...valueThrowIterator]; } catch (error) { valueIteratorThrew = error instanceof RangeError; }
+
+            var undefinedAndHole = [undefined, , 2];
+            var spreadUndefined = [...undefinedAndHole];
+            var undefinedPreserved = spreadUndefined.length === 3 && spreadUndefined[0] === undefined && spreadUndefined[1] === undefined && spreadUndefined[2] === 2;
+
+            var callOrder = [];
+            var customSymbol = Symbol("sym");
+            var orderedSource = { get z() { callOrder.push("z"); return 1; }, get a() { callOrder.push("a"); return 2; } };
+            Object.defineProperty(orderedSource, 1, { get: function() { callOrder.push(1); return 3; }, enumerable: true });
+            Object.defineProperty(orderedSource, customSymbol, { get: function() { callOrder.push("sym"); return 4; }, enumerable: true });
+            Object.defineProperty(orderedSource, "hidden", { value: 5, enumerable: false });
+            Object.defineProperty(orderedSource, "frozen", { value: 6, enumerable: true, writable: false, configurable: true });
+            orderedSource.emptyValue = undefined;
+            var copied = { ...orderedSource };
+            var orderValid = callOrder.length === 4 && callOrder[0] === 1 && callOrder[1] === "z" && callOrder[2] === "a" && callOrder[3] === "sym";
+            var hiddenSkipped = !copied.hasOwnProperty("hidden");
+            var undefinedCopied = copied.hasOwnProperty("emptyValue") && copied.emptyValue === undefined;
+            var frozenDescriptor = Object.getOwnPropertyDescriptor(copied, "frozen");
+            var frozenIsWritable = frozenDescriptor.writable === true && frozenDescriptor.enumerable === true && frozenDescriptor.configurable === true;
+            var getterDescriptor = Object.getOwnPropertyDescriptor(copied, "z");
+            var getterBecameData = getterDescriptor.value === 1 && getterDescriptor.writable === true && getterDescriptor.enumerable === true && getterDescriptor.configurable === true;
+
+            var keyGetterCalled = false;
+            var keySource = { get k() { keyGetterCalled = true; return 1; }, u: undefined };
+            var keysLengthValid = Object.keys(keySource).length === 2 && !keyGetterCalled;
+        JS;
+
+        run_test(code);
+        expect_global("generatorThrew", .BOOLEAN, true);
+        expect_global("yieldedValid", .BOOLEAN, true);
+        expect_global("customSpreadValid", .BOOLEAN, true);
+        expect_global("nullIteratorThrew", .BOOLEAN, true);
+        expect_global("getterIteratorThrew", .BOOLEAN, true);
+        expect_global("stepIteratorThrew", .BOOLEAN, true);
+        expect_global("valueIteratorThrew", .BOOLEAN, true);
+        expect_global("undefinedPreserved", .BOOLEAN, true);
+        expect_global("orderValid", .BOOLEAN, true);
+        expect_global("hiddenSkipped", .BOOLEAN, true);
+        expect_global("undefinedCopied", .BOOLEAN, true);
+        expect_global("frozenIsWritable", .BOOLEAN, true);
+        expect_global("getterBecameData", .BOOLEAN, true);
+        expect_global("keysLengthValid", .BOOLEAN, true);
+    });
 }

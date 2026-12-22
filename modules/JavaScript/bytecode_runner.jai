@@ -3193,7 +3193,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     property := *registers_data[instruction.arg2];
 
                     if value.type == .OBJECT || value.type == .ARRAY || value.type == .SYMBOL || value.type == .FUNCTION || value.type == .NATIVE_FUNCTION || value.type == .GENERATOR {
-                        object := value.object;
+                        object := ifx value.type == .GENERATOR then value.generator_object else value.object;
 
                         if property.type == .NUMBER {
                             index  := cast(int) property.number;
@@ -3272,7 +3272,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     index  := instruction.imm;
 
                     if object {
-                        while object.elements.count <= index array_add(*object.elements, .{});
+                        while object.elements.count <= index array_add(*object.elements, .{ type = .EMPTY });
 
                         object.elements[index] = registers_data[instruction.arg2];
 
@@ -3311,7 +3311,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                     last_value = value;
                                     break;
                                 } else if instruction.op_code == .COMPUTED_SET && !(object.shape && (object.shape.has_accessors || object.shape.has_attributes)) {
-                                    while object.elements.count <= index array_add(*object.elements, .{});
+                                    while object.elements.count <= index array_add(*object.elements, .{ type = .EMPTY });
                                     object.elements[index] = value;
                                     if object.mapped_registers_data && index < object.mapped_parameter_count {
                                         object.mapped_registers_data[index] = value;
@@ -4269,7 +4269,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                         curr_obj := ifx argument.type == .GENERATOR then argument.generator_object else argument.object;
                         while curr_obj {
                             for curr_obj.elements {
-                                if it.type == .UNDEFINED || it.type == .EMPTY continue;
+                                if it.type == .EMPTY continue;
                                 if curr_obj.shape && curr_obj.shape.has_attributes {
                                     found_enum_attr, enum_attr_val := lookup_property(vm, curr_obj, make_attr_name("attr_enumerable_", tprint("%", it_index)));
                                     if found_enum_attr && enum_attr_val.type == .BOOLEAN && !enum_attr_val.boolean continue;
@@ -4294,7 +4294,7 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                                         }
                                     }
                                     if it_index >= curr_obj.fields.count continue;
-                                    if curr_obj.fields[it_index].type == .UNDEFINED || curr_obj.fields[it_index].type == .EMPTY continue;
+                                    if curr_obj.fields[it_index].type == .EMPTY continue;
 
                                     is_enum := true;
                                     if prop_name == "cause" || prop_name == "message" || prop_name == "name" || prop_name == "length" || prop_name == "prototype" || prop_name == "constructor" || curr_obj.kind == .GLOBAL_PROXY {
@@ -4383,51 +4383,25 @@ execute_function_internal :: (vm: *Vm, initial_function: *Bytecode_Function, ini
                     iterable    := *registers_data[instruction.arg2];
 
                     if (array_value.type == .ARRAY || (array_value.type == .OBJECT && array_value.object.kind == .ARRAY)) && array_value.object {
-                        object := array_value.object;
-
-                        if (iterable.type == .ARRAY || (iterable.type == .OBJECT && iterable.object.kind == .ARRAY)) && iterable.object {
-                            for iterable.object.elements {
-                                if it.type != .UNDEFINED {
-                                    array_add(*object.elements, it);
-                                    write_barrier(vm, object, it);
-                                }
-                            }
-                        } else if iterable.type == .STRING {
-                            for index: 0..iterable.s.count - 1 {
-                                value := Value.{
-                                    type = .STRING,
-                                    s    = slice(iterable.s, index, 1),
-                                };
-
-                                array_add(*object.elements, value);
-                                write_barrier(vm, object, value);
-                            }
-                        }
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
+                        append_iterable_to_array(vm, array_value.object, iterable.*);
+                        constants_data = vm.program.constants.data;
+                        globals_data   = vm.current_realm.globals.data;
+                        if vm.has_exception break;
                     }
 
                 case .OBJECT_SPREAD;
                     destination_object := registers_data[instruction.dest].object;
                     source_value       := *registers_data[instruction.arg1];
 
-                    if destination_object && (source_value.type == .OBJECT || source_value.type == .ARRAY) && source_value.object {
-                        source_object := source_value.object;
-
-                        if source_object.shape {
-                            for source_object.shape.property_names {
-                                if it_index < source_object.fields.count {
-                                    if source_object.fields[it_index].type != .UNDEFINED {
-                                        set_object_property(vm, destination_object, it, source_object.fields[it_index]);
-                                    }
-                                }
-                            }
-                        }
-
-                        for source_object.elements {
-                            if it.type != .UNDEFINED {
-                                key_string := tprint("%", it_index);
-                                set_object_property(vm, destination_object, key_string, it);
-                            }
-                        }
+                    if destination_object {
+                        vm.current_function = function;
+                        vm.current_pc       = pc_pointer;
+                        copy_data_properties(vm, destination_object, source_value.*);
+                        constants_data = vm.program.constants.data;
+                        globals_data   = vm.current_realm.globals.data;
+                        if vm.has_exception break;
                     }
 
                 case .ARRAY_PUSH;
@@ -5296,6 +5270,7 @@ generator_next :: (vm: *Vm, this: Value, final_arguments: [] Value, is_new: bool
             return promise_value;
         }
         throw_exception(vm, exc);
+        return .{};
     }
 
     is_done         := generator_object.generator_closed;
@@ -5368,4 +5343,302 @@ append_stack_frame :: (vm: *Vm, builder: *String_Builder, function: *Bytecode_Fu
     }
 
     print_to_builder(builder, "    at % (line %)\n", name, line);
+}
+
+append_iterable_to_array :: (vm: *Vm, target_array: *Gc_Object, iterable: Value) {
+    if iterable.type == .UNDEFINED || iterable.type == .NULL {
+        throw_exception(vm, "TypeError: Spread syntax requires iterable to be not null or undefined");
+        return;
+    }
+
+    lookup_object: *Gc_Object;
+    if iterable.type == {
+        case .OBJECT; #through;
+        case .ARRAY; #through;
+        case .FUNCTION; #through;
+        case .NATIVE_FUNCTION; #through;
+        case .SYMBOL;
+            lookup_object = iterable.object;
+        case .GENERATOR;
+            lookup_object = iterable.generator_object;
+        case .STRING;
+            lookup_object = vm.string_prototype;
+        case .NUMBER;
+            lookup_object = vm.number_prototype;
+        case .BOOLEAN;
+            lookup_object = vm.boolean_prototype;
+        case .BIGINT;
+            lookup_object = vm.bigint_prototype;
+        case;
+            throw_exception(vm, "TypeError: object is not iterable");
+            return;
+    }
+
+    found_method, iterator_method := lookup_property(vm, lookup_object, "@@Symbol.iterator", has_receiver = true, receiver = iterable);
+    if vm.has_exception return;
+
+    if !found_method || iterator_method.type == .UNDEFINED {
+        if iterable.type == .STRING {
+            byte_index := 0;
+            while byte_index < iterable.s.count {
+                lead_byte := iterable.s[byte_index];
+                character_length := 1;
+                if lead_byte < 0x80 {
+                    character_length = 1;
+                } else if (lead_byte & 0xE0) == 0xC0 {
+                    character_length = 2;
+                } else if (lead_byte & 0xF0) == 0xE0 {
+                    character_length = 3;
+                } else if (lead_byte & 0xF8) == 0xF0 {
+                    character_length = 4;
+                }
+                if byte_index + character_length > iterable.s.count {
+                    character_length = iterable.s.count - byte_index;
+                }
+                character_value := Value.{
+                    type = .STRING,
+                    s    = allocate_string(vm, slice(iterable.s, byte_index, character_length)),
+                };
+                array_add(*target_array.elements, character_value);
+                write_barrier(vm, target_array, character_value);
+                byte_index += character_length;
+            }
+            return;
+        }
+
+        throw_exception(vm, "TypeError: object is not iterable");
+        return;
+    }
+
+    if iterator_method.type != .FUNCTION && iterator_method.type != .NATIVE_FUNCTION {
+        throw_exception(vm, "TypeError: Symbol.iterator is not a function");
+        return;
+    }
+
+    iterator := call_value(vm, iterable, iterator_method, .[]);
+    if vm.has_exception return;
+
+    iterator_object: *Gc_Object;
+    if iterator.type == .OBJECT || iterator.type == .ARRAY || iterator.type == .FUNCTION || iterator.type == .NATIVE_FUNCTION {
+        iterator_object = iterator.object;
+    } else if iterator.type == .GENERATOR {
+        iterator_object = iterator.generator_object;
+    }
+
+    if !iterator_object {
+        throw_exception(vm, "TypeError: Result of the Symbol.iterator method is not an object");
+        return;
+    }
+
+    found_next, next_method := lookup_property(vm, iterator_object, "next", has_receiver = true, receiver = iterator);
+    if vm.has_exception return;
+
+    if !found_next || (next_method.type != .FUNCTION && next_method.type != .NATIVE_FUNCTION) {
+        throw_exception(vm, "TypeError: iterator next is not a function");
+        return;
+    }
+
+    while true {
+        next_result := call_value(vm, iterator, next_method, .[]);
+        if vm.has_exception return;
+
+        result_object: *Gc_Object;
+        if next_result.type == .OBJECT || next_result.type == .ARRAY || next_result.type == .FUNCTION || next_result.type == .NATIVE_FUNCTION {
+            result_object = next_result.object;
+        } else if next_result.type == .GENERATOR {
+            result_object = next_result.generator_object;
+        }
+
+        if !result_object {
+            throw_exception(vm, "TypeError: Iterator result is not an object");
+            return;
+        }
+
+        found_done, done_value := lookup_property(vm, result_object, "done", has_receiver = true, receiver = next_result);
+        if vm.has_exception return;
+        if found_done && is_truthy(done_value) break;
+
+        found_value, element_value := lookup_property(vm, result_object, "value", has_receiver = true, receiver = next_result);
+        if vm.has_exception return;
+        if !found_value element_value = .{ type = .UNDEFINED };
+
+        array_add(*target_array.elements, element_value);
+        write_barrier(vm, target_array, element_value);
+    }
+}
+
+parse_array_index_key :: (key: string) -> bool, u32 {
+    if key.count == 0 return false, 0;
+    if key.count > 1 && key[0] == #char "0" return false, 0;
+
+    parsed_value: u64 = 0;
+    for byte_index: 0..key.count - 1 {
+        character := key[byte_index];
+        if character < #char "0" || character > #char "9" return false, 0;
+        parsed_value = parsed_value * 10 + cast(u64) (character - #char "0");
+        if parsed_value >= 0xFFFF_FFFF return false, 0;
+    }
+
+    return true, cast(u32) parsed_value;
+}
+
+has_own_property_for_spread :: (object: *Gc_Object, key: string) -> bool {
+    is_array_index, parsed_index := parse_array_index_key(key);
+    if is_array_index && cast(int) parsed_index < object.elements.count {
+        if object.elements[cast(int) parsed_index].type != .EMPTY return true;
+    }
+
+    if object.shape {
+        offset_pointer := table_find_pointer(*object.shape.property_offsets, key);
+        if offset_pointer && offset_pointer.* < object.fields.count && object.fields[offset_pointer.*].type != .EMPTY {
+            return true;
+        }
+        if object.shape.has_accessors {
+            getter_offset := table_find_pointer(*object.shape.property_offsets, tprint("%__getter__", key));
+            if getter_offset && getter_offset.* < object.fields.count && object.fields[getter_offset.*].type != .EMPTY {
+                return true;
+            }
+            setter_offset := table_find_pointer(*object.shape.property_offsets, tprint("%__setter__", key));
+            if setter_offset && setter_offset.* < object.fields.count && object.fields[setter_offset.*].type != .EMPTY {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+copy_single_data_property :: (vm: *Vm, destination_object: *Gc_Object, source_object: *Gc_Object, source_value: Value, key: string) {
+    if !has_own_property_for_spread(source_object, key) return;
+
+    is_enumerable := true;
+    if source_object.shape && source_object.shape.has_attributes {
+        found_enumerable, enumerable_value := lookup_property(vm, source_object, make_attr_name("attr_enumerable_", key));
+        if found_enumerable && enumerable_value.type == .BOOLEAN {
+            is_enumerable = enumerable_value.boolean;
+        }
+    }
+    if !is_enumerable return;
+
+    found_value, property_value := lookup_property(vm, source_object, key, has_receiver = true, receiver = source_value);
+    if vm.has_exception return;
+    if !found_value property_value = .{ type = .UNDEFINED };
+
+    if destination_object.shape && destination_object.shape.has_accessors {
+        getter_offset := table_find_pointer(*destination_object.shape.property_offsets, tprint("%__getter__", key));
+        if getter_offset && getter_offset.* < destination_object.fields.count {
+            destination_object.fields[getter_offset.*] = .{ type = .EMPTY };
+        }
+        setter_offset := table_find_pointer(*destination_object.shape.property_offsets, tprint("%__setter__", key));
+        if setter_offset && setter_offset.* < destination_object.fields.count {
+            destination_object.fields[setter_offset.*] = .{ type = .EMPTY };
+        }
+    }
+
+    set_own_property(vm, destination_object, key, property_value);
+}
+
+copy_data_properties :: (vm: *Vm, destination_object: *Gc_Object, source_value: Value) {
+    if source_value.type == .UNDEFINED || source_value.type == .NULL return;
+
+    if source_value.type == .STRING {
+        for character_index: 0..source_value.s.count - 1 {
+            key_string := allocate_string(vm, tprint("%", character_index));
+            character_value := Value.{
+                type = .STRING,
+                s    = allocate_string(vm, slice(source_value.s, character_index, 1)),
+            };
+            set_own_property(vm, destination_object, key_string, character_value);
+        }
+        return;
+    }
+
+    source_object: *Gc_Object;
+    if source_value.type == {
+        case .OBJECT; #through;
+        case .ARRAY; #through;
+        case .FUNCTION; #through;
+        case .NATIVE_FUNCTION;
+            source_object = source_value.object;
+        case .GENERATOR;
+            source_object = source_value.generator_object;
+    }
+    if !source_object return;
+
+    seen_keys: Table(string, bool);
+    seen_keys.allocator = temp;
+
+    numeric_keys: [..] Indexed_Property_Key;
+    numeric_keys.allocator = temp;
+
+    string_keys: [..] string;
+    string_keys.allocator = temp;
+
+    symbol_keys: [..] string;
+    symbol_keys.allocator = temp;
+
+    for element_value, element_index: source_object.elements {
+        if element_value.type == .EMPTY continue;
+        key_string := allocate_string(vm, tprint("%", element_index));
+        if !table_contains(*seen_keys, key_string) {
+            table_add(*seen_keys, key_string, true);
+            array_add(*numeric_keys, .{ index = cast(u32) element_index, key = key_string });
+        }
+    }
+
+    if source_object.shape {
+        for raw_key, field_index: source_object.shape.property_names {
+            if starts_with(raw_key, "attr_") continue;
+            if field_index >= source_object.fields.count || source_object.fields[field_index].type == .EMPTY continue;
+
+            property_key := raw_key;
+            if source_object.shape.has_accessors {
+                if ends_with(raw_key, "__getter__") || ends_with(raw_key, "__setter__") {
+                    property_key = slice(raw_key, 0, raw_key.count - 10);
+                }
+            }
+
+            if table_contains(*seen_keys, property_key) continue;
+            table_add(*seen_keys, property_key, true);
+
+            if starts_with(property_key, "@@") {
+                array_add(*symbol_keys, property_key);
+            } else {
+                is_array_index, parsed_index := parse_array_index_key(property_key);
+                if is_array_index {
+                    array_add(*numeric_keys, .{ index = parsed_index, key = property_key });
+                } else {
+                    array_add(*string_keys, property_key);
+                }
+            }
+        }
+    }
+
+    for sort_index: 1..numeric_keys.count - 1 {
+        current_entry := numeric_keys[sort_index];
+        insert_index := sort_index;
+        while insert_index > 0 && numeric_keys[insert_index - 1].index > current_entry.index {
+            numeric_keys[insert_index] = numeric_keys[insert_index - 1];
+            insert_index -= 1;
+        }
+        numeric_keys[insert_index] = current_entry;
+    }
+
+    for entry: numeric_keys {
+        copy_single_data_property(vm, destination_object, source_object, source_value, entry.key);
+        if vm.has_exception return;
+    }
+    for property_key: string_keys {
+        copy_single_data_property(vm, destination_object, source_object, source_value, property_key);
+        if vm.has_exception return;
+    }
+    for property_key: symbol_keys {
+        copy_single_data_property(vm, destination_object, source_object, source_value, property_key);
+        if vm.has_exception return;
+    }
+}
+
+Indexed_Property_Key :: struct {
+    index: u32;
+    key:   string;
 }

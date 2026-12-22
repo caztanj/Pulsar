@@ -8,7 +8,7 @@ init_vm_iterator :: (vm: *Vm) {
     }
 
     object, prototype := add_global_object(vm, "Iterator", iterator_constructor, *vm.iterator_prototype, length = 0.0);
-    if !object return;
+    if !prototype prototype = vm.iterator_prototype;
 
     if !already_initialized {
         delete_property(vm, prototype, "constructor");
@@ -22,6 +22,9 @@ init_vm_iterator :: (vm: *Vm) {
             set_object_property(vm, iterator_value.object, "name", Value.{ type = .STRING, s = "[Symbol.iterator]" });
         }
     }
+
+    if vm.generator_prototype vm.generator_prototype.prototype = vm.iterator_prototype;
+    if !object return;
 
     add_static_method(vm, object, "from",   iterator_from,   length = 1.0);
     add_static_method(vm, object, "concat", iterator_concat, length = 0.0);
